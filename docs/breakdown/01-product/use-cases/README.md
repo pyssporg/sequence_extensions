@@ -1,10 +1,10 @@
 # 01-product/use-cases — Use Cases
 
-The capability leaves — execution use cases `CP-016`..`CP-030` under `core/execution/`, inspection use cases `CP-045`..`CP-052` under `core/inspection/`, workflow journeys `CP-036`..`CP-044` under `gui/workflow/`, and graph interactions `CP-053`..`CP-054` under `gui/graph/` — plus the catalog that groups them.
+The capability leaves — execution use cases `CP-016`..`CP-030` under `core/execution/`, inspection use cases `CP-045`, `CP-049`, `CP-051`, and `CP-055` under `core/inspection/`, workflow journeys `CP-036`..`CP-044` under `gui/workflow/`, and graph interactions `CP-053` under `gui/graph/` — plus the catalog that groups them.
 
 ## Ask
 
-"What must a user be able to do, seen from outside?" — the execution journeys (`CP-016`..`CP-030`, under `core/execution/`), the inspection journeys (`CP-045`..`CP-052`, under `core/inspection/`), the workflow journeys (`CP-036`..`CP-044`, under `gui/workflow/`, and `CP-053`..`CP-054` under `gui/graph/`), and the catalog at `INFO-010`.
+"What must a user be able to do, seen from outside?" — the execution journeys (`CP-016`..`CP-030`, under `core/execution/`), the inspection journeys (`CP-045`, `CP-049`, `CP-051`, `CP-055`, under `core/inspection/`), the workflow journeys (`CP-036`..`CP-044`, under `gui/workflow/`, and `CP-053` under `gui/graph/`), and the catalog at `INFO-010`.
 
 ## When to Read
 

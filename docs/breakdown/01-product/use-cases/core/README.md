@@ -4,4 +4,4 @@ The execution and inspection capabilities a program calls directly. Core leaves 
 
 ## How to read this folder
 
-Enter through `INDEX.md`; `execution/` holds the run engine, `inspection/` holds the pre-run inspection.
+Enter through `INDEX.md`; `execution/` holds the run engine and `inspection/` holds the pre-run inspection.

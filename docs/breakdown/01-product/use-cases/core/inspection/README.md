@@ -1,6 +1,6 @@
 # Inspection — library use cases
 
-The programmatic capability: inspect a flow, resolve declared-cheap bodies, report a blocked frontier, keep values provisional, declare safe bodies, resolve one node on demand, re-resolve with parameters, and bound an expansion. Each leaf owns one capability at the library border.
+The programmatic capability: inspect a flow, control what may run, re-inspect with changed parameters, and save the chosen scope as a baseline. Each leaf owns one capability at the library border.
 
 ## How to read this folder
 

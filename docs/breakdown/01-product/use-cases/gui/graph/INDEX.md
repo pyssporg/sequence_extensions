@@ -9,6 +9,5 @@ summary: The browser graph interactions for seeing and expanding a deeper flow g
 
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with pb-registers. -->
-- **CP-053** [See nested nodes in the graph](see-nested-nodes-in-the-graph.md) — The browser shows inner nodes, blocked stops, and truncation before a run
-- **CP-054** [Expand a node from the graph](expand-a-node-from-the-graph.md) — The browser opens one chosen node and shows its children
+- **CP-053** [Explore a deeper graph in the browser](explore-a-deeper-graph-in-the-browser.md) — The browser shows inner nodes, partial markers, and expands a chosen node
 <!-- pb:index:end -->
