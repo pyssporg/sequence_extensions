@@ -11,14 +11,27 @@ status: current
 
 ## Purpose
 
-The caller deciding whether to trust an overview uses this capability to see the nodes a cheap body creates; without it, the graph understates the run.
+The caller deciding whether to trust an overview uses this capability to see
+the nodes a cheap body creates; without it, the graph understates the run.
 
 ---
 
-A caller sees the nodes a cheap node body creates, several levels deep, while expensive nodes remain unexecuted.
+A caller sees the nodes a cheap node body creates, several levels deep, while
+expensive nodes remain unexecuted.
 
-- The request is "show me what is inside this node."
-- The goal is to judge the nested fan-out and its inputs without spending the run.
-- The observable outcome is inner nodes with their identity, parameters, and policy, while expensive nodes remain single boxes.
-- Where it fits: after (See the graph before anything runs) `CP-038`, before (Execute a flow and watch it run) `CP-040`, alongside (Inspect a flow before a run) `CP-045`; the browser renders the same expansion in (See nested nodes in the graph) `CP-053`.
-- Where it strains: an unresolved expensive dependency hides its subtree, and no engine capability exists yet.
+**The request** is "show me what is inside this node."
+
+**The goal** is to judge the nested fan-out and its inputs without spending the
+run.
+
+**The observable outcome** is inner nodes with their identity, parameters,
+and policy, while expensive nodes remain single boxes.
+
+**Where it fits.** It fits after
+(See the graph before anything runs) `CP-038`, before
+(Execute a flow and watch it run) `CP-040`, alongside
+(Inspect a flow before a run) `CP-045`; the browser renders the same
+expansion in (See nested nodes in the graph) `CP-053`.
+
+**Where it strains.** An unresolved expensive dependency hides its subtree,
+and no engine capability exists yet.

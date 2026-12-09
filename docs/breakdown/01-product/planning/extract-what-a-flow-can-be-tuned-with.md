@@ -2,40 +2,45 @@
 id: CP-032
 type: capability
 title: Extract what a flow can be tuned with
+summary: A stable input manifest — every settable input of the flow and its nodes, which are required, what each defaults to
 date: 2026-11-11
 status: current
-summary: A stable input manifest — every settable input of the flow and its nodes, which are required, what each defaults to
 ---
 
 # Extract what a flow can be tuned with
 
-## Scenario
+## Purpose
 
-- An operator tuning a flow they did not write asks: "tell me every input this
-  flow takes, which are required, and what each defaults to — before I touch
-  the run."
-- The answer is a complete, stable input manifest: name, type,
-  required/optional, default value; the same manifest every time for the same
-  flow.
+An operator tuning a flow they did not write uses this capability to learn
+every input's name, type, required or optional status, and default before
+touching the run.
 
-## Acceptance
+---
 
-- The manifest lists the root's user-facing inputs and every node's settable
-  inputs, with type, required/optional, and default.
-- Dependency edges are not inputs: a node's future arguments never appear in
-  the manifest.
-- The manifest is a projection of the plan document: identical flows give
-  identical manifests.
+An operator tuning a flow they did not write asks: "tell me every input this
+flow takes, which are required, and what each defaults to — before I touch the
+run." The answer is a complete, stable input manifest: name, type,
+required/optional, default value; the same manifest every time for the same
+flow.
 
-## Evidence
+**The request** is "tell me every input this flow takes, which are required, and
+what each defaults to — before I touch the run."
 
-- `tests/flow/test_plan_document.py`
+**The goal** is a complete, stable input manifest: name, type,
+required/optional, default value; the same manifest every time for the same
+flow.
 
-## Owns
+**The observable outcome** is that the manifest lists the root's user-facing
+inputs and every node's settable inputs, with type, required/optional, and
+default. Dependency edges are not inputs: a node's future arguments never
+appear in the manifest. The manifest is a projection of the plan document:
+identical flows give identical manifests.
 
-- The pre-execution input-survey need: name, type, required/optional, default.
+**The evidence** is `tests/flow/test_plan_document.py`.
 
-## Excludes
+**Where it fits.** This leaf owns the pre-execution input-survey need: name,
+type, required/optional, default.
 
-- How the parameter surface is derived: `IMP-023`.
-- Overriding the inputs: `CP-033`.
+**Where it strains.** How the parameter surface is derived is
+(Build-mode plan pass: pre-execution flow graph for non-programmers) `IMP-023`.
+Overriding the inputs is (Override an input for one node occurrence) `CP-033`.
