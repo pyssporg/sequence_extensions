@@ -29,7 +29,7 @@ Idea to IMP to decision to task, per the change pipeline:
 
 ## Open IMPs
 
-The open IMPs are the files in `suggested/` and `selected/`; each IMP's `status:` is the tracker. Implemented IMPs sit in `implemented/` and are no longer tracked.
+The open IMPs are the files in `suggested/` and `selected/`; each IMP's `status:` is the tracker. Implemented IMPs sit in `implemented/` and are no longer tracked. Working plans for selected IMPs live in `plans/`; enter through `plans/INDEX.md`.
 
 Direction pointers: `INFO-013`.
 
