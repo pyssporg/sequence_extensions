@@ -22,63 +22,46 @@ re-exports `GraphFuture`, `GraphPool`, and the `graph_future` module from
 `sequence_extensions`; `is_dependency` and `iter_postorder` stay on the package
 path (`sequence_extensions.graph`).
 
-- `GraphFuture` is one DAG node whose function runs after its dependency
-  arguments resolve
-  ([`graph_future.py:91`](/packages/graph/src/sequence_extensions/graph/graph_future.py)).
-- `GraphPool` drives binding and evaluation on a bounded thread pool
-  ([`graph_future.py:352`](/packages/graph/src/sequence_extensions/graph/graph_future.py)).
-- `graph_future` is the module that carries all four public names
-  ([`graph_future.py:1`](/packages/graph/src/sequence_extensions/graph/graph_future.py)).
-- `is_dependency` reports whether a value is a `GraphFuture` or a plain
-  `concurrent.futures.Future`
-  ([`graph_future.py:33`](/packages/graph/src/sequence_extensions/graph/graph_future.py)).
-- `iter_postorder` is the deterministic leaves-first dependency walk with cycle
-  detection
-  ([`graph_future.py:49`](/packages/graph/src/sequence_extensions/graph/graph_future.py)).
+| Public name | Module | Role |
+| --- | --- | --- |
+| `GraphFuture` | `graph_future.py` | One DAG node; runs after its dependencies resolve |
+| `GraphPool` | `graph_future.py` | Drives binding and evaluation on a bounded thread pool |
+| `is_dependency` | `graph_future.py` | Reports whether a value is a graph dependency |
+| `iter_postorder` | `graph_future.py` | Deterministic leaves-first walk with cycle detection |
+| `graph_future` | `graph_future.py` | Module that carries all four public names |
 
-Signatures, callable contracts, and the DAG, chaining, and timeout examples live
-in [`reference.md`](/packages/graph/docs/reference.md).
+The public surface is owned by
+[Graph public interface](02-architecture/public-interface.md); per-method
+signatures, parameters, returns, and raises are owned by
+[`reference.md`](../reference.md). This breakdown does not duplicate them.
 
-## Architecture and boundaries
+## Architecture
 
-- `graph_future.py` is the whole implementation: one module, no internal
-  package.
-- Scheduling is event-driven over a bounded `ThreadPoolExecutor`; `max_workers`
-  defaults to 16 and the executor is created lazily
-  ([`graph_future.py:377`](/packages/graph/src/sequence_extensions/graph/graph_future.py)).
-- `GraphPool.bind` and `GraphPool.result` walk the DAG post-order, reject cycles
-  with `ValueError`, and raise `TimeoutError` when a result wait expires
-  ([`graph_future.py:447`](/packages/graph/src/sequence_extensions/graph/graph_future.py),
-  [`graph_future.py:496`](/packages/graph/src/sequence_extensions/graph/graph_future.py)).
-- `__exit__` cancels only the nodes bound to that pool, so concurrent flows in
-  one process do not cancel each other
-  ([`graph_future.py:420`](/packages/graph/src/sequence_extensions/graph/graph_future.py)).
-- `_submit_node` is the dispatch seam a subclass overrides to change how a bound
-  node is executed; the flow package uses it for a recording no-op pool and a
-  process pool
-  ([`graph_future.py:471`](/packages/graph/src/sequence_extensions/graph/graph_future.py),
-  [`dag.py:46`](/packages/flow/src/sequence_extensions/flow/_planning/dag.py),
-  [`process_pool.py:130`](/packages/flow/src/sequence_extensions/flow/_execution/process_pool.py)).
-- Dependency direction is `graph <- flow`: flow imports graph, and graph has no
-  reverse import
-  ([`dag.py:12`](/packages/flow/src/sequence_extensions/flow/_planning/dag.py)).
+`graph_future.py` is the whole implementation: one module, no internal package.
+The substrate supplies dependency ordering, event-driven scheduling on a bounded
+thread pool, result forwarding, and cycle detection; the flow layer imports and
+subclasses it. The two architecture leaves own the detail:
+[Graph substrate](02-architecture/graph-substrate.md) covers scheduling,
+lifetime, bind versus result, cancellation, ownership, chaining, cycle
+detection, and the extension seams; [Graph public interface](02-architecture/public-interface.md)
+covers the stable names, import paths, and error contracts. This README does not
+repeat either.
 
 ## Implementation
 
-The source is `/packages/graph/src/sequence_extensions/graph/`. The
-distribution is `sequence-extensions-graph`, version 3.2.0, with
-`dependencies = []` and Python `>=3.11`
-([`pyproject.toml:6`](/packages/graph/pyproject.toml)).
+The source is `/packages/graph/src/sequence_extensions/graph/`. The distribution
+is `sequence-extensions-graph`, version 3.2.0, with `dependencies = []` and
+Python `>=3.11` ([`pyproject.toml:6`](/packages/graph/pyproject.toml)).
 
 ## Verification
 
 The suite is `/packages/graph/tests/`: `test_graph_future.py` covers the
 substrate and `test_examples.py` runs the tour. Run it from the repository root
 with `pytest packages/graph/tests`. The section policy assigns these tests the
-`level_component` marker
-([`markers.py:33`](/markers.py)), and `test_graph_future.py` imports the names
-from the umbrella root, so a passing run also proves the `sequence_extensions`
-re-export ([`test_graph_future.py:10`](/packages/graph/tests/test_graph_future.py)).
+`level_component` marker ([`markers.py:24`](/markers.py)), and
+`test_graph_future.py` imports the names from the umbrella root, so a passing
+run also proves the `sequence_extensions` re-export
+([`test_graph_future.py:10`](/packages/graph/tests/test_graph_future.py)).
 
 ## Operation
 
@@ -89,23 +72,18 @@ pip install sequence-extensions-graph
 pip install sequence-extensions-flow
 ```
 
-```python
-from sequence_extensions import GraphFuture, GraphPool
-
-
-def double(x):
-    return x * 2
-
-
-with GraphPool(max_workers=2) as pool:
-    base = GraphFuture(double, 5)
-    total = GraphFuture(lambda x: x + 1, base)
-    assert pool.result(total) == 11
-```
-
 With only the graph distribution installed, import from
-`sequence_extensions.graph` instead of the umbrella root.
+`sequence_extensions.graph` instead of the umbrella root. Runnable usage is the
+[graph tour](/packages/graph/examples/README.md); this package does not carry an
+inline example.
 
-## Files in this breakdown
+## Layers
 
-None yet: this README is the only file in the folder.
+- [Intent](00-intent/README.md) — why the substrate exists and what it refuses.
+- [Product](01-product/README.md) — the capabilities a caller relies on.
+- [Architecture](02-architecture/README.md) — substrate mechanics and the public
+  surface, split into [Graph substrate](02-architecture/graph-substrate.md) and
+  [Graph public interface](02-architecture/public-interface.md).
+- [API reference](../reference.md) — per-method signatures, parameters, returns,
+  and raises.
+- [`INDEX.md`](INDEX.md) — generated navigation for this folder.

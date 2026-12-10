@@ -43,8 +43,12 @@ Worth noticing:
   a `dict_ext`; `filter(func)` there receives `(key, value)`.
 - `dict_ext.first(...)` returns a `KeyValueTuple`, so `.key` / `.value` read
   better than tuple indexing. `list_ext.first(...)` returns the item itself.
-- `gen_ext.recursive_gen` is a bounded walk, not an infinite generator: the
-  `stop_f` predicate is what stops it.
+- `gen_ext.recursive_gen` is bounded here because `stop_f` is supplied; without
+  it the walk is unbounded unless `iter_f` raises `StopIteration`.
 
-See also the [ext reference](../docs/reference.md) for signatures and all
-helpers.
+## Contract and examples
+
+The [ext reference](../docs/reference.md) owns the API contract: signatures,
+parameters, return values, and raised errors. This folder owns the runnable
+tour; `packages/ext/tests/` owns verification. There is no inline example
+catalogue, so the documentation cannot drift from a copy that no test runs.

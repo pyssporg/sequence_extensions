@@ -4,7 +4,7 @@ Where it is and what is in it: the concrete files, scripts, interfaces, and conf
 
 ## Ask
 
-"Where is it, and what is in it?" — the file-by-file map, the entry points, and the key config.
+"Where is it, and what is in it?" — the workspace layout and where each kind of file belongs; per-file maps and entry points live in the owning package breakdown.
 
 ## When to Read
 
@@ -22,6 +22,6 @@ Where it is and what is in it: the concrete files, scripts, interfaces, and conf
 
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with pb-registers. -->
-- **INFO-005** [Implementation asset map](assets.md) — File-by-file map of the six-package workspace, its key config, and its entry points
+- **INFO-005** [Workspace layout](assets.md) — How the six-package workspace is laid out — distributions, source trees, tests, examples, and root tooling; per-file maps live in each package breakdown
 - [gui-application](/packages/gui/docs/breakdown/03-implementation/gui-application/README.md)
 <!-- pb:index:end -->

@@ -24,8 +24,8 @@ The five `sequence_extensions` namespace packages share one import root; the GUI
 - **Intent** — [`INFO-001` vision](00-intent/vision.md): why the workspace exists, its goal, requirements, and success criteria.
 - **Product** — [`INFO-010` capability catalog](01-product/use-cases/catalog.md): the cross-package map of use cases. Capability leaves live in the package breakdowns.
 - **Architecture** — [`INFO-002` deliverables](02-architecture/deliverables.md) across the six distributions; [`INFO-003` components](02-architecture/components.md) for the cross-package substrate.
-- **Implementation** — [`INFO-005` workspace asset map](03-implementation/assets.md): the six-package file and entry-point map.
-- **Verification** — [`INFO-006` test strategy](04-verification/testing.md): workspace run commands, per-area coverage, and claim verification.
+- **Implementation** — [`INFO-005` workspace layout](03-implementation/assets.md): the six-package layout; per-file maps live in each package breakdown.
+- **Verification** — [`INFO-006` test strategy](04-verification/testing.md): the workspace test strategy, coverage floor, and claim verification.
 - **Operation** — [`INFO-007` install, run, and maintain](05-operation/running.md): workspace install, test, lint, and release steps.
 - **Evolution** — [`INFO-013` roadmap](06-evolution/roadmap.md), with candidates in [`selected/`](06-evolution/selected/README.md) and [`suggested/`](06-evolution/suggested/).
 - **Review** — [`INFO-045`](07-review/how-a-change-is-reviewed-before-commit.md) pre-commit review and [`INFO-046`](07-review/how-findings-are-classified-and-closed.md) finding closure.
@@ -33,4 +33,4 @@ The five `sequence_extensions` namespace packages share one import root; the GUI
 
 ## Boundary
 
-Package scope, interface, implementation, and verification facts live in the package breakdowns. This store owns cross-package intent, the product catalog, cross-package architecture, workspace verification, release, evolution, and review. One fact has one home: link the owning package rather than restating it here.
+Package scope, interface, implementation, and verification facts live in the package breakdowns. This store owns cross-package intent, the product catalog, cross-package architecture, workspace verification, release, evolution, and review. Per-file maps, test inventories, and install/run detail live in the owning package breakdown. One fact has one home: link the owning package rather than restating it here.

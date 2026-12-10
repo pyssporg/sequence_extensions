@@ -7,146 +7,6 @@ tour is [`packages/ext/examples/sequences.py`](/packages/ext/examples/sequences.
 scope and verification are owned by the
 [ext breakdown](/packages/ext/docs/breakdown/README.md).
 
-## Usage
-
-## list_ext
-
-```python
-from sequence_extensions import list_ext
-
-l = list_ext([1, 2, 3, 4])
-
-l.map(lambda x: x * 2)
-[2, 4, 6, 8]
-
-l.filter(lambda x: x % 2 == 0)
-[2, 4]
-
-l.for_each(lambda x: print(x))
-1
-2
-3
-4
-
-l.first(lambda x: x % 2 == 0)
-2
-
-l.last(lambda x: x % 2 == 0)
-4
-
-l.to_strings()
-["1", "2", "3", "4"]
-
-l.to_string()
-"1, 2, 3, 4"
-
-l.to_string(prefix="[", suffix="]")
-"[1, 2, 3, 4]"
-```
-
-`list_ext.to_string` defaults to `", "` (while `dict_ext.to_string` defaults to `"\n"`).
-
-### More list_ext helpers
-
-```python
-l.window(2)  # [[1, 2], [2, 3], [3, 4]]  (inner windows are list_ext)
-l.window(5)  # []
-l.window_select(lambda a, b: a + b)  # [3, 5, 7]
-list_ext.execute_or_default(
-    lambda: [1, 2][5], default="D"
-)  # 'D'  (catches IndexError, KeyError by default)
-list_ext.execute_or_default(
-    lambda: 1 / 0, default="D"
-)  # raises ZeroDivisionError (not caught by default)
-list_ext.execute_or_default(lambda: 1 / 0, default="D", exception=ZeroDivisionError)  # 'D'
-l.get_item_or_default(10, "D")  # 'D'
-l.first_or_default(lambda x: x > 10, "D")  # 'D'
-l.last_or_default(lambda x: x > 10, "D")  # 'D'
-l.to_type(str)  # ['1', '2', '3', '4']
-l.to_set()  # {1, 2, 3, 4}
-l.to_tuple()  # (1, 2, 3, 4)
-list_ext([1, 2]).to_dict_key(["a", "b"])  # {'a': 1, 'b': 2}
-list_ext([1, 2]).to_dict_value(["a", "b"])  # {1: 'a', 2: 'b'}
-list_ext([1, 2, 3]).to_dict_key(["a", "b"])  # raises ValueError (length mismatch)
-l.to_dict_fn(lambda x: "k" + str(x), lambda x: x * 10)  # {'k1': 10, 'k2': 20, 'k3': 30, 'k4': 40}
-list_ext([1, "a", 2, "b"]).of_type(int)  # [1, 2]
-list_ext([True, 1]).of_type(int)  # [True, 1]  (isinstance)
-l.contains(3)  # True
-l.is_empty()  # False
-l.is_single()  # False
-list_ext([5]).single()  # 5
-list_ext([1, 2]).single()  # raises ValueError "Expected exactly one item, got 2"
-l.intersect([3, 4, 5])  # [3, 4]
-l.union([5, 6])  # [1, 2, 3, 4, 5, 6]
-list_ext([{"a": 1}, {"a": 2, "b": 3}]).chainmap()  # {'a': 1, 'b': 3}  (first dict wins)
-l.average()  # 2.5
-list_ext([]).average()  # raises statistics.StatisticsError
-l.max()  # 4
-l.min()  # 1
-l.reduce(lambda a, b: a + b)  # 10
-l.zip()  # []  (no args)
-l.zip(["a", "b", "c", "d"])  # [(1, 'a'), (2, 'b'), (3, 'c'), (4, 'd')]
-```
-
-## dict_ext
-
-`dict_ext` extends `dict` with functional helpers that operate on `(key, value)` pairs:
-
-```python
-from sequence_extensions import dict_ext
-
-d = dict_ext({"a": 1, "b": 2, "c": 3, "d": 4})
-
-d.map(lambda k, v: (k * 2, v * 2))  # dict_ext({'aa': 2, 'bb': 4, 'cc': 6, 'dd': 8})
-d.map(lambda k, v: (k * 2, v * 2), cast=dict)  # {'aa': 2, 'bb': 4, 'cc': 6, 'dd': 8}  (plain dict)
-d.map(lambda k, v: v * 2, cast=list)  # [2, 4, 6, 8]  (plain list)
-d.filter(lambda k, v: v % 2 == 0)  # {'b': 2, 'd': 4}
-d.filter()  # same dict (no func keeps all entries)
-d.for_each(lambda k, v: print(k, v))  # prints each pair
-d.to_list()  # [['a', 1], ['b', 2], ['c', 3], ['d', 4]]
-d.to_strings()  # {'a': '1', 'b': '2', 'c': '3', 'd': '4'}
-d.to_strings(key=False)  # {'a': '1', 'b': '2', 'c': '3', 'd': '4'}  (keys kept as-is, values str)
-d.to_strings(value=False)  # {'a': 1, 'b': 2, 'c': 3, 'd': 4}  (keys str, values kept as-is)
-d.to_string()  # 'a : 1\nb : 2\nc : 3\nd : 4'  (default separator "\n")
-d.to_string(separator=";")  # 'a : 1;b : 2;c : 3;d : 4'
-d.get_keys()  # ['a', 'b', 'c', 'd']
-d.get_values()  # [1, 2, 3, 4]
-d.to_tuple()  # (('a', 1), ('b', 2), ('c', 3), ('d', 4))
-d.to_named_tuple()  # (KeyValueTuple(key='a', value=1), ...)
-d.get_key_from_value(3)  # ['c']
-d.reduce(lambda a, b: (a.key + b.key, a.value + b.value))  # {'abcd': 10}
-dict_ext().reduce(lambda a, b: (a.key + b.key, a.value + b.value))  # {}  (empty dict_ext)
-d.extend({"e": 5})  # merged dict (other wins on conflicts)
-d.union({"e": 5})  # dict union (other wins on conflicts)
-dict_ext({"a": 1}).extend({"a": 9, "b": 2})  # {'a': 9, 'b': 2}  (other wins)
-d.inverse()  # {1: 'a', 2: 'b', 3: 'c', 4: 'd'}
-d.first()  # KeyValueTuple(key='a', value=1)
-d.first(lambda k, v: v == 2)  # KeyValueTuple(key='b', value=2)
-d.last()  # KeyValueTuple(key='d', value=4)
-d.last(lambda k, v: v == 2)  # KeyValueTuple(key='b', value=2)
-d.all(lambda k, v: type(v) == int)  # True
-d.all()  # True  (values-only)
-d.any(lambda k, v: v == 1)  # True
-dict_ext({"a": 0, "b": 0}).any()  # False  (values-only)
-```
-
-`KeyValueTuple` is a `NamedTuple` with `.key` and `.value` attributes, returned by `first`, `last`, `reduce`, and `to_named_tuple`. Import it with `from sequence_extensions import KeyValueTuple` (exported from the package root).
-
-## gen_ext
-
-Static helpers for generators and iterables:
-
-```python
-from sequence_extensions import gen_ext
-
-gen_ext.to_list(iter([1, 2, 3]))  # [1, 2, 3]
-list(gen_ext.recursive_gen(5, lambda x: x - 1, stop_f=lambda x: x > 0))  # [4, 3, 2, 1]
-```
-
-`recursive_gen` yields each next item produced by `iter_f`; `stop_f` is called on the *next* item — when it returns `False` the walk stops before yielding that item. The starting item is never yielded. If `iter_f` raises `StopIteration`, the walk stops cleanly.
-
-> **Warning:** if `stop_f` is `None` the walk never terminates — use `itertools.islice` or always pass a `stop_f`.
-
 ## API reference
 
 ## `list_ext`
@@ -161,7 +21,7 @@ def map(self, func: Callable[[T], U]) -> "list_ext"
 
 - **Parameters:** `func` (`Callable[[T], U]`) — function applied to each item, `func(x) -> y`.
 - **Returns:** `list_ext` — `list_ext(map(func, self))`.
-- **Raises:** nothing.
+- **Raises:** whatever `func` raises.
 - **Description:** Map `func` over the list.
 
 ### `filter`
@@ -172,7 +32,7 @@ def filter(self, func: Callable[[T], bool]) -> "list_ext"
 
 - **Parameters:** `func` (`Callable[[T], bool]`) — predicate, `func(x) -> bool`.
 - **Returns:** `list_ext` — `list_ext(filter(func, self))`.
-- **Raises:** nothing.
+- **Raises:** whatever `func` raises.
 - **Description:** Filter the list using `func`.
 
 ### `reduce`
@@ -194,7 +54,7 @@ def zip(self, *iterables: Any) -> "list_ext"
 
 - **Parameters:** `*iterables` (`Any`) — iterables to zip with this list.
 - **Returns:** `list_ext` — `list_ext(zip(self, *iterables))`; **`[]` when called with no arguments**.
-- **Raises:** nothing.
+- **Raises:** whatever iterating the iterables raises.
 - **Description:** Zip the list together with the given iterables.
 
 ### `for_each`
@@ -225,7 +85,7 @@ def window(self, n: int = 2) -> "list_ext"
 def window_select(self, func: Callable, n: int = 2) -> "list_ext"
 ```
 
-- **Parameters:** `func` (`Callable`) — called with the items of each window **as positional args** (e.g. `func(a1, a2)` for `n=2`); `n` (`int`, default `2`) — window size.
+- **Parameters:** `func` (`Callable`) — called with the items of each window **as positional args**; `n` (`int`, default `2`) — window size.
 - **Returns:** `list_ext` — `[func(a1, a2), func(a2, a3), ...]`.
 - **Raises:** `ValueError` if `n < 1` (via `window`).
 - **Description:** Apply `func` to each sliding window of size `n`.
@@ -237,7 +97,7 @@ def window_select(self, func: Callable, n: int = 2) -> "list_ext"
 def execute_or_default(func: Callable, default: Any = None, exception: Any = (IndexError, KeyError)) -> Any
 ```
 
-- **Parameters:** `func` (`Callable`) — zero-arg callable to try; `default` (`Any`, default `None`) — returned when an expected error is raised; `exception` (`Any`, default `(IndexError, KeyError)`) — exception type(s) to catch (customizable, e.g. `exception=ZeroDivisionError`).
+- **Parameters:** `func` (`Callable`) — zero-arg callable to try; `default` (`Any`, default `None`) — returned when an expected error is raised; `exception` (`Any`, default `(IndexError, KeyError)`) — exception type(s) to catch.
 - **Returns:** `Any` — `func()` result, or `default` if one of the expected errors is raised.
 - **Raises:** any exception not in `exception`.
 - **Description:** Try to execute `func`, return `default` if one of the expected lookup errors is raised.
@@ -250,7 +110,7 @@ def get_item_or_default(self, index: int, default: Any = None) -> Any
 
 - **Parameters:** `index` (`int`) — item index; `default` (`Any`, default `None`) — returned if access fails.
 - **Returns:** `Any` — `self[index]` or `default`.
-- **Raises:** nothing (out-of-range access is caught).
+- **Raises:** `IndexError` and `TypeError` are caught and replaced by `default`; any other exception propagates.
 - **Description:** Get `self[index]` or `default` if the access fails.
 
 ### `first`
@@ -325,7 +185,7 @@ def to_strings(self) -> "list_ext"
 def to_string(self, separator: str = ", ", pre: bool = False, post: bool = False, prefix: str = "", suffix: str = "") -> str
 ```
 
-- **Parameters:** `separator` (`str`, default `", "`) — separator between items; `pre` (`bool`, default `False`) — if `True`, prepend the separator (e.g. `list_ext([1, 2, 3, 4]).to_string(pre=True)` → `', 1, 2, 3, 4'`); `post` (`bool`, default `False`) — if `True`, append the separator (e.g. `list_ext([1, 2, 3, 4]).to_string(post=True)` → `'1, 2, 3, 4, '`); `prefix` (`str`, default `""`) — prepended to the result when `pre` is `False`; `suffix` (`str`, default `""`) — appended to the result when `post` is `False`.
+- **Parameters:** `separator` (`str`, default `", "`) — separator between items; `pre` (`bool`, default `False`) — if `True`, prepend the separator; `post` (`bool`, default `False`) — if `True`, append the separator; `prefix` (`str`, default `""`) — prepended to the result when `pre` is `False`; `suffix` (`str`, default `""`) — appended to the result when `post` is `False`.
 - **Returns:** `str` — `(separator if pre else prefix) + separator.join(str items) + (separator if post else suffix)`.
 - **Raises:** nothing.
 - **Description:** Convert the list to a string (default separator is `", "`).
@@ -337,7 +197,7 @@ def of_type(self, t: type) -> "list_ext"
 ```
 
 - **Parameters:** `t` (`type`) — type to match.
-- **Returns:** `list_ext` — items for which `isinstance(x, t)` is true (e.g. `list_ext([True, 1]).of_type(int)` → `[True, 1]`).
+- **Returns:** `list_ext` — items for which `isinstance(x, t)` is true.
 - **Raises:** nothing.
 - **Description:** Filter the list by type using `isinstance`.
 
@@ -542,7 +402,7 @@ def map(self, func: Callable[[Any, Any], Any], cast: Any = "dict_ext") -> Any
 
 - **Parameters:** `func` (`Callable[[Any, Any], Any]`) — called as `func(key, value)`; `cast` (`Any`, default `"dict_ext"`) — result container: `"dict_ext"` or the `dict_ext` class (default) → `dict_ext`; `cast=dict` → **plain `dict`**; `cast=list` → plain `list`. Both the string `"dict_ext"` and the `dict_ext` class are accepted.
 - **Returns:** `dict_ext` (default), plain `dict` (`cast=dict`), or `list` (`cast=list`).
-- **Raises:** `TypeError` if `func` does not return a `(key, value)` 2-tuple when casting to a dict.
+- **Raises:** `TypeError` if `func` does not return a `(key, value)` 2-tuple when `cast` is `dict_ext` (the default); `cast=dict` and `cast=list` do not validate the pair shape.
 - **Description:** Map `func` over the dict's `(key, value)` pairs and cast the results.
 
 ### `filter`
@@ -570,7 +430,7 @@ def for_each(self, func: Callable[[Any, Any], Any]) -> None
 ### `to_list`
 
 ```python
-def to_list(self) -> list[list[Any]]
+def to_list(self) -> "list_ext"
 ```
 
 - **Parameters:** none.
@@ -596,14 +456,14 @@ def to_string(self, separator: str = "\n") -> str
 ```
 
 - **Parameters:** `separator` (`str`, default `"\n"`) — separator between `key : value` entries.
-- **Returns:** `str` — e.g. `"a : 1;b : 2"` for `separator=';'` (default separator is `"\n"`).
+- **Returns:** `str` — entries joined by `separator` (default `"\n"`).
 - **Raises:** nothing.
 - **Description:** Return a string of the dict, one `key : value` per entry.
 
 ### `get_keys`
 
 ```python
-def get_keys(self) -> list[Any]
+def get_keys(self) -> "list_ext"
 ```
 
 - **Parameters:** none.
@@ -614,7 +474,7 @@ def get_keys(self) -> list[Any]
 ### `get_values`
 
 ```python
-def get_values(self) -> list[Any]
+def get_values(self) -> "list_ext"
 ```
 
 - **Parameters:** none.
@@ -647,7 +507,7 @@ def to_named_tuple(self) -> Tuple[KeyValueTuple, ...]
 ### `get_key_from_value`
 
 ```python
-def get_key_from_value(self, value: Any) -> list[Any]
+def get_key_from_value(self, value: Any) -> "list_ext"
 ```
 
 - **Parameters:** `value` (`Any`) — value to search for.
@@ -663,7 +523,7 @@ def reduce(self, func: Callable[[KeyValueTuple, KeyValueTuple], Tuple[Any, Any]]
 
 - **Parameters:** `func` (`Callable[[KeyValueTuple, KeyValueTuple], Tuple[Any, Any]]`) — binary function over `KeyValueTuple` pairs returning a `(key, value)` 2-tuple.
 - **Returns:** `dict_ext` — reduced dict; an **empty dict returns an empty `dict_ext`**.
-- **Raises:** whatever `func` raises.
+- **Raises:** `TypeError` if `func` does not return a 2-element tuple/list; any other exception from `func` propagates.
 - **Description:** Reduce the dict's `(key, value)` pairs.
 
 ### `extend`
@@ -751,7 +611,7 @@ def any(self, func: Optional[Callable[[Any, Any], bool]] = None) -> bool
 
 - **Import path:** `from sequence_extensions import KeyValueTuple`.
 - **Attributes:** `.key` (`Any`) — the key; `.value` (`Any`) — the value.
-- **Returned by:** `dict_ext.first`, `dict_ext.last`, `dict_ext.reduce`, `dict_ext.to_named_tuple`.
+- **Returned by:** `dict_ext.first`, `dict_ext.last`, and `dict_ext.to_named_tuple` (`dict_ext.reduce` returns a `dict_ext`).
 
 ---
 
@@ -781,4 +641,4 @@ def recursive_gen(item: T, iter_f: Callable[[T], T], stop_f: Optional[Callable[[
 - **Parameters:** `item` (`T`) — the starting item (**never yielded**); `iter_f` (`Callable[[T], T]`) — maps the current item to the next item; `stop_f` (`Optional[Callable[[T], bool]]`, default `None`) — keep-going predicate on the *next* item: `True` continues, `False` stops.
 - **Returns:** `Iterator[T]` — an iterator over the yielded items.
 - **Raises:** nothing from the walk itself — a `StopIteration` raised by `iter_f` is **caught and stops the walk cleanly**.
-- **Description:** Iteratively walk a chain of items, yielding each next item. **Warning: if `stop_f` is `None` the walk never terminates** — use `itertools.islice` or always pass a `stop_f`.
+- **Description:** Iteratively walk a chain of items, yielding each next item. **Warning: if `stop_f` is `None` the walk is unbounded unless `iter_f` raises `StopIteration`** — use `itertools.islice` or pass a `stop_f` to bound it.

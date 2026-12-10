@@ -2,50 +2,32 @@
 id: INFO-002
 type: info
 title: Deliverables
-summary: What sequence_extensions delivers — three engine subpackages plus the runner and GUI interfaces, the public API surface, and explicit out-of-scope items
+summary: What sequence_extensions ships — six distributions, their import roots, one-line responsibilities, and explicit out-of-scope items
 date: 2026-11-13
 status: current
 ---
 
 # Deliverables
 
-`sequence_extensions` is a Python library (>= 3.11, no runtime dependencies) organised as six distributions under `packages/`: `ext`, `graph`, `flow`, `runner`, `gui`, and the umbrella `sequence-extensions-flow`. `ext` and `graph` re-export from the package root; `flow` and `flow_runner` are imported as their own packages. The reader-facing map is the [repository README](/README.md).
+## Purpose
 
-## Sections
+The reader deciding whether the workspace delivers a needed capability uses this node to see the six distributions and what each one is for; without it, package purpose and product scope are scattered across five breakdowns.
 
-- **`ext`** — functional helpers for built-in sequences.
-  - `list_ext` extends `list` with `map`, `filter`, `reduce`, `window`, `first`/`last`, `to_string`, and set-like operations.
-  - `dict_ext` extends `dict` with the same helpers over `(key, value)` pairs, plus `inverse` and `KeyValueTuple`.
-  - `gen_ext` holds static helpers for generators: `to_list`, `recursive_gen`.
-- **`graph`** — the dependency-graph execution substrate.
-  - `GraphFuture` nodes form a DAG; each node runs a function once its dependencies complete.
-  - `GraphPool` drives scheduling on a bounded thread pool.
-- **`flow`** — the flow engine: parallel, deterministic, audited (`INFO-011`).
-  - `@node` — retry (`retries`), backoff (`retry_delay_seconds`), and `timeout` policy around a function; `.submit()`.
-  - `execute_flow` — run identity, bounded or caller-owned pool, JSON-lines run log; returns a `Run`.
-  - Nested node composition — future-first fan-out, one run/log, `path`/`parent_attempt`, composite policy over a returned future.
-  - `RunLog` — writer and reader for the run log: `records`, plus the reading toolkit — `filter`, `summarize` (the compact account, `CP-024`), `diff` (the determinism check, `CP-025`); `jsonable` serialization policy.
-  - `ProcessGraphPool` — a `GraphPool` subclass running tasks in worker processes (`CP-022`); `ProcessDispatchError` — a payload could not reach a worker.
-  - `NodeTimeoutError` — a `TimeoutError` naming the node.
-  - `plan_schema` — the JSON Schema for the strict emitted plan document; the checked-in artifact is its normative machine-readable form.
-- **`flow_runner`** — the headless run API and `flow-runner` CLI over `flow` (`INFO-003`).
-- **`seq_ext_gui`** — the optional local web GUI behind the `gui` extra; it imports only the public engine and runner API.
+---
 
-## API surface at a glance
+`sequence_extensions` is a Python library (>= 3.11, no runtime dependencies) shipped as six distributions under `packages/`: `ext`, `graph`, `flow`, `runner`, `gui`, and the umbrella `sequence-extensions-flow`. `ext` and `graph` re-export from the package root; `flow` and `flow_runner` are imported as their own packages. The reader-facing map is the [repository README](/README.md).
 
-Root re-exports (`sequence_extensions.__all__`):
+## What ships
 
-- `ext`: `list_ext`, `dict_ext`, `gen_ext`, `KeyValueTuple`.
-- `graph`: `GraphFuture`, `GraphPool`, `graph_future`.
+| Distribution | What it delivers |
+| --- | --- |
+| `ext` | Functional helpers for built-in sequences |
+| `graph` | The dependency-graph execution substrate: a node and a bounded pool |
+| `flow` | The flow engine: parallel, deterministic, and audited (`INFO-011`) |
+| `flow_runner` | The headless run API and `flow-runner` CLI over `flow` (`INFO-003`) |
+| `seq_ext_gui` | Optional local web GUI behind the `gui` extra; imports only the public API |
+| `sequence_extensions` | Umbrella facade: four engine dependencies, the `dev`/`gui` extras |
 
-The `flow` package: `from sequence_extensions.flow import node, execute_flow, gather, Run, RunOptions, NodePolicy, FlowFuture, FlowOutcome, RunLog, NodeTimeoutError, ProcessGraphPool, ProcessDispatchError, DIFF_EXCLUDE, plan_schema`.
+The exact public surface of each package is its own breakdown reference and `__all__`; this node owns only what is delivered.
 
-## Out of scope
-
-- Git-based change management inside model archives.
-- STMD/SRMD traceability metadata beyond the run-log record.
-- FMI/SSP model packaging.
-- Distributed (HPC) execution: parallelism is local (threads or processes); HPC is recipes.
-- Replay by re-execution: out of scope.
-
-Scope boundaries: `INFO-001`. Flow engine internals: `INFO-011`.
+Out of scope: git-based change management inside model archives, STMD/SRMD traceability metadata beyond the run-log record, FMI/SSP model packaging, distributed execution beyond recipes, and replay by re-execution. Scope boundaries are `INFO-001`; the flow engine internals are `INFO-011`.

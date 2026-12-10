@@ -46,9 +46,8 @@ The release decision is `DR-019`.
 
 ## Verification
 
-- `pytest tests packages/ext/tests packages/graph/tests packages/flow/tests packages/runner/tests --cov` - 505 passed; coverage 94.59%.
-- `pytest packages/flow/tests/test_hardening.py` - 38 regressions.
-- `pytest packages/runner/tests/test_runner.py` - the O2/O8 runner regressions.
+- The suite map and current snapshot are owned by (How the flow suite is organised) `TEST-005`.
+- `pytest packages/flow/tests/test_hardening.py` - 38 regressions; `pytest packages/runner/tests/test_runner.py` - the O2/O8 runner regressions.
 - `ruff check packages tests` - clean.
 - `UPDATE_REF=1 pytest packages/flow/tests/e2e` - reference logs regenerated for D1/D5.
 

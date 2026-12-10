@@ -15,7 +15,8 @@ the three classes and the tuple type are re-exported from the package root.
 
 ## Where to look
 
-- Signatures, parameters, return values, and worked examples: [reference](docs/reference.md).
+- API contract — signatures, parameters, return values, and raised errors:
+  [reference](docs/reference.md).
 - Runnable tour: [`examples/sequences.py`](examples/sequences.py) and its
   [`examples/README.md`](examples/README.md).
 - Tests: [`tests/`](tests/) — how each helper area is verified is

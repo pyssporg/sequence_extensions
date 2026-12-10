@@ -1,12 +1,18 @@
-# 02-architecture/flow — Flow Engine Architecture
+# 02-architecture/flow — Flow engine architecture
 
-How the flow engine is organized: the node primitive over the graph substrate, the node-body future contract, and the `flow-plan/2` wire contract.
+How the flow engine is organized: the node primitive over the graph substrate, the node-body future contract, the `flow-plan/2` wire contract, and the private subpackages that realize them.
 
-## Contents
+## Ask
 
-<!-- pb:index:start -->
-<!-- GENERATED FILE — do not edit. Regenerate with pb-registers. -->
-- **INFO-011** [Flow engine — one node primitive over the graph substrate](flow-engine-decorators-over-the-graph-substrate.md) — The flow layer wraps plain functions with @node policy; execute_flow opens a run; futures as arguments are dependency edges; the run log is the executed truth of a run
-- **INFO-015** [Node body and future consumption](node-body-and-future-consumption.md) — A node body cannot consume a pending future in place — no mid-body await, no .result(), no iteration — so a fan-out list is concrete inside the body and the supported fan-out hands the producer's future to a fan-out node
-- **INFO-049** [Flow-plan/2 is the wire contract](flow-plan-2-is-the-wire-contract.md) — Engine owns the schema; the only contract between the engine and GUI import packages, validated by the GUI
-<!-- pb:index:end -->
+"What does each flow architectural leaf own?" — the execution model and run log, the node-body future contract, the plan wire contract, and the subpackage decomposition.
+
+## When to Read
+
+- Before changing a run, a node body's future handling, or the plan document shape.
+- Before moving a concern into or out of a private subpackage.
+
+## Boundary
+
+- Holds the flow architecture leaves only.
+- The package's other layers are [architecture](../README.md), [implementation](../../03-implementation/README.md), and [verification](../../04-verification/README.md).
+- The per-file map is [flow implementation](/packages/flow/docs/breakdown/03-implementation/flow/INDEX.md); execution semantics are [Flow engine](flow-engine-decorators-over-the-graph-substrate.md) `INFO-011`.

@@ -4,7 +4,7 @@ How we know it is true: how each claim is checked, the acceptance criteria, and 
 
 ## Ask
 
-"How do we know it is true?" — the run commands, the per-area coverage, and how each claim is verified.
+"How do we know it is true?" — the workspace test strategy and how each claim is verified; per-area maps live in the package breakdowns.
 
 ## When to Read
 
@@ -22,7 +22,7 @@ How we know it is true: how each claim is checked, the acceptance criteria, and 
 
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with pb-registers. -->
-- **INFO-006** [Test strategy](testing.md) — How the pytest suite verifies the package — run commands, per-area coverage, and claim verification
+- **INFO-006** [Test strategy](testing.md) — How the workspace suite is run and trusted — workspace config, coverage floor, level markers, the e2e reference gate, and claim verification; per-area detail lives in each package
 - **INFO-014** [Stress-hardening findings and dispositions](/packages/flow/docs/breakdown/04-verification/stress-hardening-findings-and-dispositions.md) — Adversarial probes found two hangs, a process-mode wrong-function bug, and determinism/audit holes; every item is fixed or documented with a regression test
 - [gui-application](/packages/gui/docs/breakdown/04-verification/gui-application/README.md)
 <!-- pb:index:end -->

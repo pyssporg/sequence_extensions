@@ -17,7 +17,12 @@ module path also exposes `is_dependency` and `iter_postorder`.
 
 ## Where to look
 
-- Signatures, callable contracts, and worked examples: [reference](docs/reference.md).
+- Public interface and architecture: the
+  [graph package breakdown](docs/breakdown/README.md), with the
+  [public interface](docs/breakdown/02-architecture/public-interface.md) and the
+  [substrate](docs/breakdown/02-architecture/graph-substrate.md) as its leaves.
+- Per-method signatures, parameters, returns, and raised errors:
+  [reference](docs/reference.md).
 - Runnable tour: [`examples/graph_futures.py`](examples/graph_futures.py) and its
   [`examples/README.md`](examples/README.md).
 - Tests: [`tests/`](tests/).
@@ -27,7 +32,7 @@ module path also exposes `is_dependency` and `iter_postorder`.
 This layer is the substrate, not the product. The flow layer builds on it
 unchanged: `@node` and `execute_flow` add policy, run identity, and the run log
 around the same graph — see the [flow package](../flow/README.md) and the
-[components map](/packages/umbrella/docs/breakdown/02-architecture/components.md).
+[graph substrate](docs/breakdown/02-architecture/graph-substrate.md).
 
 ## Breakdown
 

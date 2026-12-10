@@ -40,5 +40,9 @@ Worth noticing:
 - `with GraphPool(...)` is the cleanup form: pending nodes are cancelled on
   exit and the executor is shut down.
 
-See also the [graph reference](../docs/reference.md) for signatures and pool
-lifecycle.
+## Contract and examples
+
+The [graph reference](../docs/reference.md) owns the API contract: signatures,
+parameters, return values, and raised errors. This folder owns the runnable
+tour; `packages/graph/tests/` owns verification. There is no inline example
+catalogue, so the documentation cannot drift from a copy that no test runs.

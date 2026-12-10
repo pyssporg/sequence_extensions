@@ -32,8 +32,9 @@ the four public names as `sequence_extensions.list_ext`,
 | `gen_ext` | `gen_ext.py` | Static helpers for generators and iterables |
 | `KeyValueTuple` | `dict_ext.py` | `NamedTuple` with `.key` and `.value` |
 
-Per-method signatures, parameters, return values, and worked examples are owned
-by [`reference.md`](/packages/ext/docs/reference.md). This breakdown does not
+Per-method signatures, parameters, and return values are owned by
+[`reference.md`](/packages/ext/docs/reference.md); runnable usage is owned by
+[`examples/`](/packages/ext/examples/README.md). This breakdown does not
 duplicate them.
 
 ## Architecture and boundaries
@@ -80,13 +81,11 @@ pip install sequence-extensions-ext
 pip install sequence-extensions-flow
 ```
 
-```python
-from sequence_extensions import list_ext, dict_ext, gen_ext, KeyValueTuple
-from sequence_extensions.ext import list_ext as same_class
+The four public names import from `sequence_extensions` or
+`sequence_extensions.ext`; both paths expose the same classes.
 
-list_ext([1, 2, 3]).map(lambda x: x * 2)  # list_ext([2, 4, 6])
-```
+## Layers
 
-## Other files in this breakdown folder
-
-None yet; this `README.md` is the only file here.
+- [Intent](00-intent/README.md) — why the package exists and what it refuses.
+- [Product](01-product/README.md) — the capabilities a caller relies on.
+- [`INDEX.md`](INDEX.md) — generated navigation for this folder.

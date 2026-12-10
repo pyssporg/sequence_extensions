@@ -24,8 +24,8 @@ What is delivered and how it is organized: the public surface, component decompo
 
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with pb-registers. -->
-- **INFO-002** [Deliverables](deliverables.md) — What sequence_extensions delivers — three engine subpackages plus the runner and GUI interfaces, the public API surface, and explicit out-of-scope items
-- **INFO-003** [Components](components.md) — Component decomposition of ext/, graph/, flow/ — responsibilities, data flow, and interface contracts
+- **INFO-002** [Deliverables](deliverables.md) — What sequence_extensions ships — six distributions, their import roots, one-line responsibilities, and explicit out-of-scope items
+- **INFO-003** [Components](components.md) — Cross-package decomposition of the five import packages — responsibilities, dependency order, data flow, and package-level interfaces; engine internals live in the package breakdowns
 - **INFO-011** [Flow engine — one node primitive over the graph substrate](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md) — The flow layer wraps plain functions with @node policy; execute_flow opens a run; futures as arguments are dependency edges; the run log is the executed truth of a run
 - **INFO-015** [Node body and future consumption](/packages/flow/docs/breakdown/02-architecture/flow/node-body-and-future-consumption.md) — A node body cannot consume a pending future in place — no mid-body await, no .result(), no iteration — so a fan-out list is concrete inside the body and the supported fan-out hands the producer's future to a fan-out node
 - **INFO-049** [Flow-plan/2 is the wire contract](/packages/flow/docs/breakdown/02-architecture/flow/flow-plan-2-is-the-wire-contract.md) — Engine owns the schema; the only contract between the engine and GUI import packages, validated by the GUI

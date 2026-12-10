@@ -44,6 +44,11 @@ The distribution is `sequence-extensions-runner`, declared in
 [`packages/runner/pyproject.toml`](/packages/runner/pyproject.toml), and it
 installs the `flow-runner` script.
 
+- `headless.py` is the reusable API: `HeadlessRun`, `load_flow_module`, `select_flow`, `require_plan_document`, and `run_flow`.
+- `__init__.py` is the `flow-runner` CLI over `headless.run_flow`: plan JSON loading, the `--flow`/`--log` flags, and exit-code mapping.
+- `_discovery.py` finds a module's nodes through the `__node__` marker; the listing is internal to `find_nodes`.
+- `__main__.py` is the `python -m sequence_extensions.flow_runner` entry.
+
 ### Verification
 
 Tests live in [`packages/runner/tests/`](/packages/runner/tests/):
