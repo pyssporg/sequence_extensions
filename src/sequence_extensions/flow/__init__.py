@@ -51,7 +51,6 @@ from ._planning.document import (
 )
 from ._planning.document import (
     apply_override,
-    diff_plans,
     execute_plan,
     plan_document,
     plan_manifest,
@@ -79,7 +78,6 @@ __all__ = [
     "UNSET",
     "apply_override",
     "current_run",
-    "diff_plans",
     "execute_flow",
     "execute_plan",
     "gather",

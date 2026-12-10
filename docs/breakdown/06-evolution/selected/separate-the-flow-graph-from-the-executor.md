@@ -38,9 +38,9 @@ The public surface is seven names: `@node`, `gather`, `FlowGraph`, `FlowNode`, `
 | `FlowNode` | name, path, instance, `params`, `policy`, `auto_resolve`, `value`, `provisional` |
 | `FlowExecutor` | construct, resolve, set_auto_resolve, override, reset, export, run |
 
-`construct(node, *args, plan=None, **kwargs)` runs the root body when `plan` is `None` and rebuilds the graph from a plan otherwise; `plan` accepts a document or a path. `resolve(graph, node=None)` runs the declared `auto_resolve` frontier or the node's prerequisite closure, updates `value` and `provisional` in place, recomputes the frontier after fan-out, and writes no run log. `set_auto_resolve(graph, node)` marks only that node. `override(graph, node=None, params=..., policy=...)` targets the root or one node, invalidates that node and its descendants, and changes only settable values; `reset(graph, node=None)` restores the declared or base values and invalidates the same subtree. `export(graph, path=None, *, values=False)` returns a plan document or writes it; `values=False` is the no-value inspection plan with `auto_resolve`, and `values=True` keeps bound values for the run-configuration plan. The value-bearing plan keeps `flow-plan/2`; the inspection plan needs a schema version. `run(graph)` executes everything, ignores `auto_resolve`, clears provisional values, and writes a complete log. Executor keywords carry the run options and pools; `RunLog` keeps its reader methods; plan diff stays the `diff_plans` helper. `find(name, path=None, instance=None)` selects one node by identity. `blocked` pairs each stopped node with its unresolved dependency; `partial` is true while any node lacks a value.
+`construct(node, *args, plan=None, **kwargs)` runs the root body when `plan` is `None` and rebuilds the graph from a plan otherwise; `plan` accepts a document or a path. `resolve(graph, node=None)` runs the declared `auto_resolve` frontier or the node's prerequisite closure, updates `value` and `provisional` in place, recomputes the frontier after fan-out, and writes no run log. `set_auto_resolve(graph, node)` marks only that node. `override(graph, node=None, params=..., policy=...)` targets the root or one node, invalidates that node and its descendants, and changes only settable values; `reset(graph, node=None)` restores the declared or base values and invalidates the same subtree. `export(graph, path=None, *, values=False)` returns a plan document or writes it; `values=False` is the no-value inspection plan with `auto_resolve`, and `values=True` keeps bound values for the run-configuration plan. The value-bearing plan keeps `flow-plan/2`; the inspection plan needs a schema version. `run(graph)` executes everything, ignores `auto_resolve`, clears provisional values, and writes a complete log. Executor keywords carry the run options and pools; `RunLog` keeps its reader methods. Plan comparison is not part of the API; exported plans are plain JSON for external tools. `find(name, path=None, instance=None)` selects one node by identity. `blocked` pairs each stopped node with its unresolved dependency; `partial` is true while any node lacks a value.
 
-The old entry points leave the public surface: `execute_flow` becomes `construct` plus `run`, `plan_document` becomes `construct` plus `resolve`, `execute_plan` becomes `construct(..., plan=...)` plus `run`, and `apply_override` becomes `override`. `RunOptions` and `NodePolicy` become keyword options and `@node` or plan fields; `NodeIdentity` becomes a `FlowNode`. The graph substrate (`GraphFuture`, `GraphPool`) stays a separate low-level package.
+The old entry points leave the public surface: `execute_flow` becomes `construct` plus `run`, `plan_document` becomes `construct` plus `resolve`, `execute_plan` becomes `construct(..., plan=...)` plus `run`, and `apply_override` becomes `override`; `diff_plans` leaves without a replacement because exported plans are compared with external tools. `RunOptions` and `NodePolicy` become keyword options and `@node` or plan fields; `NodeIdentity` becomes a `FlowNode`. The graph substrate (`GraphFuture`, `GraphPool`) stays a separate low-level package.
 
 ## Use-case examples
 
@@ -139,7 +139,7 @@ with FlowExecutor(max_workers=4, log="runs", fixed_clock=True) as flow:
     summary = RunLog.summarize(RunLog.records(run.log))
 ```
 
-**Coverage — planning and plan edit.** Value-bearing export feeds the plan helpers for manifest, override, diff, and `plan.json` (`CP-031`..`CP-035`).
+**Coverage — planning and plan edit.** Value-bearing export feeds the plan helpers for manifest, override, and `plan.json` (`CP-031`..`CP-034`). Plan comparison is external, so `CP-035` leaves this API.
 
 ```python
 with FlowExecutor() as flow:
@@ -148,7 +148,7 @@ with FlowExecutor() as flow:
     expand = graph.find("expand")
     flow.override(graph, expand, params={"limit": 3})
     after = flow.export(graph, values=True)
-    delta = diff_plans(before, after)  # adapter helper
+    # before and after are plain plan documents; compare them with external tools.
 ```
 
 **Coverage — pools.** Shared and process pools stay executor options (`CP-021`..`CP-023`); the pool classes stay in the graph package.

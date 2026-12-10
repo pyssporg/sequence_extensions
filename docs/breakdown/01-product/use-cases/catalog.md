@@ -14,4 +14,4 @@ Each leaf is a capability concretizing `INFO-001`, with a request, a goal, an ob
 - **Execution — `core/execution/`** — `CP-016`..`CP-030`: authoring in Python, concurrency and its bound, DAG ordering, retry and timeout, audit, parameters outside code, embedding, the shell path, byte-stable logs, composite nodes.
 - **Inspection — `core/inspection/`** — `CP-045`, `CP-049`, `CP-051`, `CP-055`: inspect a flow before a run, control what an inspection may execute, re-inspect with new parameters, and save or load the inspection plan.
 - **GUI — `gui/`** — `CP-038`: draw the plan as a simple graph; the folder also lists the core use cases the browser realizes.
-- **Planning — `planning/`** — `CP-031`..`CP-035` live there: see a flow before it runs, its settable inputs, a one-occurrence override, an override's effect, a plan diff.
+- **Planning — `planning/`** — `CP-031`..`CP-035` live there: see a flow before it runs, its settable inputs, a one-occurrence override, an override's effect, and a text diff of two plan exports.

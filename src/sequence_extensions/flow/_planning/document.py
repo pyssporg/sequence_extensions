@@ -1,11 +1,11 @@
-"""The one-schema plan document (IMP-023): plan, manifest, override, diff, run.
+"""The one-schema plan document (IMP-023): plan, manifest, override, run.
 
 ONE schema serves the plan document (UC-A), the manifest — a projection
 minus values (UC-B), the override — the same document with values set
-(UC-C), re-plan and compare (UC-D), and the diff (UC-E).  Values stay raw
-Python in the document (Path objects etc.); serialization is the caller's
-job via the exported ``jsonable``, so ``execute_plan`` can decode real
-values back into a run.
+(UC-C), and execution of the document as the authoritative plan (UC-F).
+Values stay raw Python in the document (Path objects etc.); serialization
+is the caller's job via the exported ``jsonable``, so ``execute_plan`` can
+decode real values back into a run.
 """
 
 from __future__ import annotations
@@ -486,134 +486,3 @@ def execute_plan(
     )
     args, kwargs = bind_flow_inputs(node.fn, root_values)
     return execute_flow(node, *args, options=run_options, **kwargs)
-
-
-def _node_key(entry: dict) -> tuple:
-    """The stable node identity (name, path, instance) used by the diff."""
-    return (entry["name"], tuple(entry["path"]), entry["instance"])
-
-
-def _node_ref(entry: dict) -> dict:
-    """A node identity as plain data, as it appears in diff records."""
-    return {"name": entry["name"], "path": list(entry["path"]), "instance": entry["instance"]}
-
-
-def diff_plans(a: dict, b: dict) -> dict:
-    """Plain-data diff of two plan documents.
-
-    ``changes`` lists records in deterministic order: root parameters, nodes
-    (removed, added, then per-node policy and params), edges, then options.
-    There is no root comparison: flow selection is external to the document.
-    Identical documents give ``{"equal": True, "changes": []}``.
-    """
-    changes = []
-
-    a_params = {p["name"]: p for p in a["parameters"]}
-    b_params = {p["name"]: p for p in b["parameters"]}
-    for name, p in a_params.items():
-        if name not in b_params:
-            changes.append({"kind": "parameter_removed", "name": name, "value": p.get("value")})
-    for name, p in b_params.items():
-        if name not in a_params:
-            changes.append({"kind": "parameter_added", "name": name, "value": p.get("value")})
-    for name, pa in a_params.items():
-        pb = b_params.get(name)
-        if pb is None:
-            continue
-        for field in ("type", "required", "default", "value"):
-            if pa.get(field) != pb.get(field):
-                changes.append(
-                    {
-                        "kind": "parameter_changed",
-                        "name": name,
-                        "field": field,
-                        "old": pa.get(field),
-                        "new": pb.get(field),
-                    }
-                )
-
-    a_nodes = {_node_key(e): e for e in a["nodes"]}
-    b_nodes = {_node_key(e): e for e in b["nodes"]}
-    for key, entry in a_nodes.items():
-        if key not in b_nodes:
-            changes.append({"kind": "node_removed", "node": _node_ref(entry)})
-    for key, entry in b_nodes.items():
-        if key not in a_nodes:
-            changes.append({"kind": "node_added", "node": _node_ref(entry)})
-    for key, ea in a_nodes.items():
-        eb = b_nodes.get(key)
-        if eb is None:
-            continue
-        if ea["policy"] != eb["policy"]:
-            changes.append(
-                {
-                    "kind": "policy_changed",
-                    "node": _node_ref(ea),
-                    "old": ea["policy"],
-                    "new": eb["policy"],
-                }
-            )
-        a_p = {p["name"]: p for p in ea["params"]}
-        b_p = {p["name"]: p for p in eb["params"]}
-        for name, p in a_p.items():
-            if name not in b_p:
-                changes.append(
-                    {
-                        "kind": "param_removed",
-                        "node": _node_ref(ea),
-                        "name": name,
-                        "value": p.get("value"),
-                    }
-                )
-        for name, p in b_p.items():
-            if name not in a_p:
-                changes.append(
-                    {
-                        "kind": "param_added",
-                        "node": _node_ref(ea),
-                        "name": name,
-                        "value": p.get("value"),
-                    }
-                )
-        for name, pa in a_p.items():
-            pb = b_p.get(name)
-            if pb is None:
-                continue
-            for field in ("type", "required", "default", "value"):
-                if pa.get(field) != pb.get(field):
-                    changes.append(
-                        {
-                            "kind": "param_changed",
-                            "node": _node_ref(ea),
-                            "name": name,
-                            "field": field,
-                            "old": pa.get(field),
-                            "new": pb.get(field),
-                        }
-                    )
-
-    a_edges = {(e["from"], e["to"]) for e in a["edges"]}
-    b_edges = {(e["from"], e["to"]) for e in b["edges"]}
-    for edge in a["edges"]:
-        key = (edge["from"], edge["to"])
-        if key not in b_edges:
-            changes.append({"kind": "edge_removed", "from": edge["from"], "to": edge["to"]})
-    for edge in b["edges"]:
-        key = (edge["from"], edge["to"])
-        if key not in a_edges:
-            changes.append({"kind": "edge_added", "from": edge["from"], "to": edge["to"]})
-
-    a_options = a.get("options", {})
-    b_options = b.get("options", {})
-    for name in _DOCUMENT_OPTION_FIELDS:
-        if a_options.get(name) != b_options.get(name):
-            changes.append(
-                {
-                    "kind": "option_changed",
-                    "name": name,
-                    "old": a_options.get(name),
-                    "new": b_options.get(name),
-                }
-            )
-
-    return {"equal": not changes, "changes": changes}

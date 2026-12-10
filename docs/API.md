@@ -67,7 +67,6 @@ from sequence_extensions.flow import (
     plan_manifest,
     plan_schema,
     execute_plan,
-    diff_plans,
 )
 
 __version__ = "3.1.0"
@@ -92,7 +91,6 @@ __version__ = "3.1.0"
 | `execute_plan` | Decode a `flow-plan/2` document and run it — the import path |
 | `plan_manifest` | The same document with every `value` stripped |
 | `plan_schema` | The machine-readable JSON Schema (draft 2020-12) for a fully-emitted document |
-| `diff_plans` | Plain-data diff of two documents; identical plans compare equal |
 | `Run` | One run's account: result, identity, status, log, duration, error, failed nodes |
 | `RunOptions` | Per-run options (pool, log, summary, fixed clock, retries, node defaults, per-node policies, parameter injection) |
 | `NodePolicy` | Default retry/backoff/timeout for nodes that left a value unset |
@@ -1096,7 +1094,7 @@ One JSON document is the whole run configuration: root parameters with bound val
 - Every node entry carries a canonical identity: `name`, `path` (the node-name chain from the run root, inclusive), and `instance` (the 1-based occurrence among submissions with the same `(name, path)` in **submission order**). The plan pass and a real run execute the same root body, so both reproduce it; post-order document order does not change `instance`. `NodeIdentity(name, path, instance)` is the public representation.
 - `apply_override(document, override)` — merges root `parameters`, node `params`, partial node `policy`, and partial `options` into a deep copy. A node entry with both `path` and `instance` targets exactly one occurrence; omitting both keeps the legacy name-wide behavior (every occurrence); providing only one is an error. An unknown root param, node, identity, node param, policy key, or option key raises `ValueError` before execution.
 - `execute_plan(node, document, *, options=None, log=None)` — validates `schema`, decodes `{path, sha256}` back to `Path` when the type ends in `Path`, rejects missing required root values, binds root parameters, builds the node registry and `RunOptions.node_policies` (keyed by identity when the entry has `path`+`instance`, else by name), overlays `options=`/`log=`, then calls `execute_flow`. At submit the run computes the same identity. `log=None` does not override the default (`"runs"`).
-- `diff_plans(a, b)` — plain-data changes for parameters, nodes, policy, params, edges, and options; no root comparison. Identical documents give `{"equal": True, "changes": []}`.
+- Exported plan documents are JSON text; diffing them is left to external tools. The engine ships no plan-diff function.
 
 ```python
 import json
@@ -1106,7 +1104,6 @@ from sequence_extensions.flow import (
     NodeIdentity,
     RunOptions,
     apply_override,
-    diff_plans,
     execute_plan,
     jsonable,
     plan_document,
@@ -1129,7 +1126,8 @@ edited = apply_override(
         ]
     },
 )
-print(diff_plans(document, edited))
+Path("before.json").write_text(json.dumps(jsonable(document)))
+Path("after.json").write_text(json.dumps(jsonable(edited)))
 Path("plan.json").write_text(json.dumps(jsonable(edited)))
 run = execute_plan(campaign, json.loads(Path("plan.json").read_text()), log="runs")
 ```

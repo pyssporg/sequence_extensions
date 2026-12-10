@@ -312,7 +312,6 @@ from sequence_extensions.flow import (
     NodeIdentity,
     RunOptions,
     apply_override,
-    diff_plans,
     execute_plan,
     jsonable,
     plan_document,
@@ -337,17 +336,18 @@ edited = apply_override(
         ]
     },
 )
-diff_plans(document, edited)  # {"equal": False, "changes": [...]}
+Path("before.json").write_text(json.dumps(jsonable(document)))
+Path("after.json").write_text(json.dumps(jsonable(edited)))
 
 Path("plan.json").write_text(json.dumps(jsonable(edited)))
 run = execute_plan(campaign, json.loads(Path("plan.json").read_text()), log="runs")
 ```
 
 The capabilities — preview the graph, extract settable inputs, override one
-occurrence, see an override's effect, and diff two plans — are owned by
+occurrence, see an override's effect, and diff two plan exports — are owned by
 [see a flow](breakdown/01-product/planning/see-a-flow-before-it-runs.md),
 [extract](breakdown/01-product/planning/extract-what-a-flow-can-be-tuned-with.md),
 [override](breakdown/01-product/planning/override-an-input-for-one-node-occurrence.md),
 [see an override's effect](breakdown/01-product/planning/see-an-override-s-effect-before-the-run.md),
-and [diff](breakdown/01-product/planning/diff-two-flow-plans.md). The function
+and [diff two plan exports](breakdown/01-product/planning/diff-two-plan-exports.md). The function
 contracts and wire shape are in [API.md](API.md).

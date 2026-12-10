@@ -1,12 +1,12 @@
-"""Plan a flow before running it — documents, overrides, diff, and execute.
+"""Plan a flow before running it — documents, overrides, and execute.
 
 Shows the plan half of the flow engine and its artifacts:
 
 * ``plan_document()`` builds the DAG without executing anything and emits
   the ``flow-plan/2`` JSON document;
 * ``plan_manifest()`` projects the document without values;
-* ``apply_override()`` edits parameters per node while ``diff_plans()``
-  shows exactly what changed;
+* ``apply_override()`` edits parameters per node; the before and after
+  documents are plain JSON for an external text diff;
 * ``execute_plan()`` runs the edited document — the plan *is* the run
   configuration, so no separate parameter registry is needed.
 
@@ -16,7 +16,6 @@ can open them and see the documents the flow produced:
 * ``plan.json`` — the full document (values serialized with ``jsonable``);
 * ``plan.manifest.json`` — the same shape, every value stripped;
 * ``plan.override.json`` — after ``apply_override``;
-* ``diff.json`` — the diff between the original and the override;
 * ``logs/campaign-fixed.jsonl`` — the run log (``fixed_clock`` pins the
   run id, so rerunning regenerates byte-identical artifacts).
 
@@ -35,7 +34,6 @@ from sequence_extensions.flow import (
     RunLog,
     RunOptions,
     apply_override,
-    diff_plans,
     execute_plan,
     gather,
     jsonable,
@@ -125,16 +123,14 @@ def main(argv: list[str] | None = None) -> dict:
     # 3. Manifest: same shape, every value stripped.
     _write_json(args.out / "plan.manifest.json", jsonable(plan_manifest(document)))
 
-    # 4. Override scale per node, then diff against the original.
-    #    The override reaches every occurrence of the node name (UC-C).
+    # 4. Override scale per node. The override reaches every occurrence of
+    #    the node name (UC-C). Compare plan.json and plan.override.json with
+    #    any text diff tool; the engine ships no diff function.
     overridden = apply_override(
         document, {"nodes": [{"name": "score", "params": [{"name": "scale", "value": 2.0}]}]}
     )
     _write_json(args.out / "plan.override.json", jsonable(overridden))
-    changes = diff_plans(document, overridden)
-    _write_json(args.out / "diff.json", changes)
-    changed = [f"{c['name']}: {c['old']} -> {c['new']}" for c in changes["changes"]]
-    print(f"diff:      {changed}")
+    print("compare:   plan.json plan.override.json")
 
     # 5. The edited document is the run configuration.
     run = execute_plan(campaign, overridden, log=args.out / "logs")
@@ -147,7 +143,6 @@ def main(argv: list[str] | None = None) -> dict:
     return {
         "document": document,
         "overridden": overridden,
-        "diff": changes,
         "run": run,
     }
 

@@ -23,7 +23,7 @@ The package `sequence-extensions` (v3.1.0) is a pure Python library plus one con
 - `flow/_config/options.py` — `RunOptions` (including `node_policies`), `NodePolicy`, `UNSET`, `bind_flow_inputs`, `fill_parameters`, `_signature_parameters`
 - `flow/_config/context.py` — `RunContext`, one ContextVar holding node path/attempt/worker state, attempt tokens
 - `flow/_planning/dag.py` — DAG plan pass internals: `_PlanPool`, scope guards, node lookup, argument-name map
-- `flow/_planning/document.py` — `flow-plan/2` document interface: `plan_document`, `plan_manifest`, `apply_override`, `execute_plan`, `diff_plans`
+- `flow/_planning/document.py` — `flow-plan/2` document interface: `plan_document`, `plan_manifest`, `apply_override`, `execute_plan`
 - `flow/_planning/schema.py` — `plan_schema()`: the draft 2020-12 schema built from plain Python data
 - `schemas/flow-plan-2.schema.json` — the checked-in normative plan schema; packaged in the wheel and sdist
 - `flow/_execution/node.py` — `@node`, `NodeFunction` (policy resolution, `submit()`)
@@ -47,7 +47,7 @@ The package `sequence-extensions` (v3.1.0) is a pure Python library plus one con
 ## Entry points
 
 - CLI: `flow-runner PLAN.json --module MODULE [--flow NAME] [--log DIR]` (console script) and `python -m sequence_extensions.flow_runner`
-- Public surface: root re-exports (`ext`, `graph`) plus `from sequence_extensions.flow import node, execute_flow, gather, Run, RunOptions, NodePolicy, FlowFuture, FlowOutcome, RunLog, plan_document, apply_override, execute_plan, plan_manifest, diff_plans, plan_schema`
+- Public surface: root re-exports (`ext`, `graph`) plus `from sequence_extensions.flow import node, execute_flow, gather, Run, RunOptions, NodePolicy, FlowFuture, FlowOutcome, RunLog, plan_document, apply_override, execute_plan, plan_manifest, plan_schema`
 - Run input: a root `@node` plus `RunOptions`; a `flow-plan/2` JSON document supplies inputs, node parameters/policy, and options, with the module and root selected on the command line (`CP-026`)
 - Run output: `Run.result` plus `runs/<run_id>.jsonl` (default directory)
 - Key config: `pyproject.toml` (pytest `pythonpath = ["src"]`, coverage `fail_under = 90`, ruff line-length 100); run-time config: one `flow-plan/2` JSON document per runner invocation

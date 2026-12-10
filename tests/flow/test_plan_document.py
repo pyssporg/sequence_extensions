@@ -1,9 +1,9 @@
-"""Tests for the flow-plan/2 document interface: plan, manifest, override, run, diff.
+"""Tests for the flow-plan/2 document interface: plan, manifest, override, run.
 
 One schema serves every plan use case (``IMP-023``): the plan document
 (UC-A), the manifest — a projection minus values (UC-B), the override — the
-same document with values set (UC-C), re-plan and compare (UC-D), the diff
-(UC-E), and execution of the document as the authoritative plan (UC-F).
+same document with values set (UC-C), and execution of the document as the
+authoritative plan (UC-F).
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from sequence_extensions.flow import (
     Run,
     RunOptions,
     apply_override,
-    diff_plans,
     execute_flow,
     execute_plan,
     gather,
@@ -372,8 +371,8 @@ def test_injection_fills_missing_defaults_and_code_wins():
     assert run.result == [30.0, 40.0]  # 10*3.0 (registry), 20*2.0 (code wins)
 
 
-def test_plan_document_reflects_overrides_and_diff_reports_them():
-    """UC-D: plan -> override -> re-plan -> diff shows what the override reaches."""
+def test_plan_document_reflects_overrides():
+    """UC-D: plan -> override -> re-plan shows what the override reaches."""
 
     @node
     def compute(x: int, scale: float = 1.0) -> int:
@@ -389,14 +388,6 @@ def test_plan_document_reflects_overrides_and_diff_reports_them():
     computes = [n for n in new["nodes"] if n["name"] == "compute"]
     assert all({p["name"]: p["value"] for p in n["params"]}["scale"] == 4.0 for n in computes)
     assert {p["name"]: p["value"] for p in old["nodes"][0]["params"]}["scale"] == 1.0
-
-    diff = diff_plans(old, new)
-    changed = [c for c in diff["changes"] if c["kind"] == "param_changed"]
-    assert len(changed) == 2  # one per occurrence
-    assert all(
-        c["name"] == "scale" and c["field"] == "value" and c["old"] == 1.0 and c["new"] == 4.0
-        for c in changed
-    )
 
 
 def test_plan_document_root_override_reaches_the_document():
@@ -435,73 +426,6 @@ def test_plan_document_policy_prefers_node_policies_over_node_defaults(tmp_path)
     assert by_name["simulate"] == {"retries": 2, "retry_delay_seconds": 0.0, "timeout": 10.0}
     assert by_name["evaluate"] == {"retries": 2, "retry_delay_seconds": 0.0, "timeout": 10.0}
     assert by_name["verdict"] == {"retries": 5, "retry_delay_seconds": 1.0, "timeout": None}
-
-
-def test_diff_plans_identical_documents_compare_equal(tmp_path):
-    _write_cases(tmp_path, "a.csv")
-    campaign, _ran = _make_campaign()
-
-    doc = plan_document(campaign, tmp_path, 0.5, tmp_path / "out")
-    again = plan_document(campaign, tmp_path, 0.5, tmp_path / "out")
-
-    assert diff_plans(doc, again) == {"equal": True, "changes": []}
-
-
-def test_diff_plans_reports_root_parameter_changes():
-    @node
-    def flow(x: int = 1):
-        return None
-
-    old = plan_document(flow)
-    new = apply_override(old, {"parameters": [{"name": "x", "value": 5}]})
-
-    diff = diff_plans(old, new)
-
-    assert not diff["equal"]
-    assert diff["changes"] == [
-        {"kind": "parameter_changed", "name": "x", "field": "value", "old": 1, "new": 5}
-    ]
-
-
-def test_diff_plans_reports_option_changes(tmp_path):
-    _write_cases(tmp_path, "a.csv")
-    campaign, _ran = _make_campaign()
-    old = plan_document(campaign, tmp_path, 0.5, tmp_path / "out")
-    new = apply_override(old, {"options": {"max_workers": 4}})
-
-    diff = diff_plans(old, new)
-
-    assert diff["changes"] == [
-        {"kind": "option_changed", "name": "max_workers", "old": 16, "new": 4}
-    ]
-
-
-def test_diff_plans_reports_node_and_edge_changes(tmp_path):
-    _write_cases(tmp_path, "a.csv")
-    campaign, _ran = _make_campaign()
-    single = plan_document(campaign, tmp_path, 0.5, tmp_path / "out")
-
-    _write_cases(tmp_path, "b.csv")
-    double = plan_document(campaign, tmp_path, 0.5, tmp_path / "out")
-
-    added = diff_plans(single, double)
-    assert not added["equal"]
-    kinds = [c["kind"] for c in added["changes"]]
-    assert "node_added" in kinds and "edge_added" in kinds
-    # Node identity is (name, path, instance): the fan-out adds a second
-    # simulate/evaluate pair; the single gather and verdict keep instance 1.
-    added_nodes = [c for c in added["changes"] if c["kind"] == "node_added"]
-    assert {c["node"]["name"] for c in added_nodes} == {"simulate", "evaluate"}
-    added_edges = [c for c in added["changes"] if c["kind"] == "edge_added"]
-    assert {(c["from"], c["to"]) for c in added_edges} == {(4, 1), (4, 3), (5, 4)}
-    removed_edges = [c for c in added["changes"] if c["kind"] == "edge_removed"]
-    assert {(c["from"], c["to"]) for c in removed_edges} == {(2, 1)}
-
-    removed = diff_plans(double, single)
-    removed_kinds = [c["kind"] for c in removed["changes"]]
-    assert "node_removed" in removed_kinds and "edge_removed" in removed_kinds
-    removed_nodes = [c for c in removed["changes"] if c["kind"] == "node_removed"]
-    assert {c["node"]["name"] for c in removed_nodes} == {"simulate", "evaluate"}
 
 
 # ---------------------------------------------------------------- #

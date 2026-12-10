@@ -33,7 +33,7 @@ install, or a service.
 | [`campaign.py`](campaign.py) | `@node`, `.submit()`, dependency edges, `gather`, retries, `RunOptions`, run log |
 | [`policies.py`](policies.py) | retries/backoff, `node_defaults`, node and run timeouts, skipped dependencies |
 | [`run_log.py`](run_log.py) | `RunLog.records` / `filter` / `summarize` / `diff`, reference mode, `summary`, `log=None` |
-| [`plan_workflow.py`](plan_workflow/plan_workflow.py) | `plan_document`, `plan_manifest`, `apply_override`, `diff_plans`, `execute_plan` → run |
+| [`plan_workflow.py`](plan_workflow/plan_workflow.py) | `plan_document`, `plan_manifest`, `apply_override`, `execute_plan` → run; plan JSON is diffable externally |
 | [`process_pool.py`](process_pool.py) | `ProcessGraphPool` for CPU-bound fan-out |
 | [`flow_runner/`](flow_runner) | the plan-file `flow-runner` command |
 
@@ -217,7 +217,7 @@ python examples/plan_workflow/plan_workflow.py
 ```text
 nodes:     ['score', 'score', 'score', 'gather', 'total']
 plan:      examples/plan_workflow/artifacts/plan.json
-diff:      ['scale: 1.0 -> 2.0', 'scale: 1.0 -> 2.0', 'scale: 1.0 -> 2.0']
+compare:   plan.json plan.override.json
 status:  ok
 result:  {'count': 3, 'total': 24.0}
 log:     examples/plan_workflow/artifacts/logs/campaign-fixed.jsonl
@@ -227,9 +227,9 @@ records: 7
 The generated artifacts live committed next to the example, under
 `plan_workflow/artifacts/`, so you can open them and see the documents the
 flow produced: `plan.json` (full document), `plan.manifest.json` (values
-stripped), `plan.override.json` (after `apply_override`), `diff.json` (what
-changed), `cases/` (the inputs), and `logs/campaign-fixed.jsonl` (the run
-log).  Rerunning regenerates them in place; `fixed_clock` pins the run id so
+stripped), `plan.override.json` (after `apply_override`), `cases/` (the
+inputs), and `logs/campaign-fixed.jsonl` (the run log). Diff `plan.json`
+against `plan.override.json` with any text tool.  Rerunning regenerates them in place; `fixed_clock` pins the run id so
 the log is byte-identical on every rerun.  `--out` overrides the location.
 
 Worth noticing:
@@ -240,8 +240,8 @@ Worth noticing:
   to `{path, sha256}`.
 - `plan_manifest()` keeps the shape but strips every `value`, so a manifest
   is the stable "what runs" projection for review or commit.
-- `apply_override` sets node parameters by name; `diff_plans` reports the
-  exact changed fields (`param_changed`, policy, options, edges, ...). One
+- `apply_override` sets node parameters by name; `plan.json` and
+  `plan.override.json` are plain JSON text for any external diff tool. One
   entry per node occurrence — here one `scale` change for each of the three
   `score` instances (UC-C).
 - `execute_plan` runs the edited document directly: the plan is the run

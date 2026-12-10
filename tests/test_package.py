@@ -302,7 +302,6 @@ def test_flow_public_surface_pinned():
         "UNSET",
         "apply_override",
         "current_run",
-        "diff_plans",
         "execute_flow",
         "execute_plan",
         "gather",

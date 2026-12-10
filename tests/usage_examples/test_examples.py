@@ -162,12 +162,10 @@ def test_plan_workflow_example(tmp_path, capsys):
     assert doc["options"]["fixed_clock"] is True
     assert {entry["name"] for entry in doc["nodes"]} == {"score", "gather", "total"}
 
-    # the override and its diff were written as artifacts
+    # the before and after plan exports are written; diffing is external
     assert (out / "plan.json").exists()
     assert (out / "plan.override.json").exists()
-    assert not result["diff"]["equal"]
-    assert result["diff"]["changes"][0]["kind"] == "param_changed"
-    assert result["diff"]["changes"][0]["new"] == 2.0
+    assert not (out / "diff.json").exists()
 
     # the manifest keeps the shape but strips every value
     manifest = json.loads((out / "plan.manifest.json").read_text(encoding="utf-8"))
