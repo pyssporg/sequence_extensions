@@ -4,6 +4,10 @@
 
 The engineer or agent changing the flow executor uses this front door to reach its capabilities, architecture, implementation, verification, and operation; without it, flow facts split between the umbrella store and the package with no owning surface.
 
+## Intent
+
+Why the package exists beside the graph substrate, and what it refuses to become, is owned by [Why flow exists](00-intent/why-flow-exists.md) `INFO-056`; the product-wide vision stays in the [umbrella intent](/packages/umbrella/docs/breakdown/00-intent/vision.md).
+
 ## Scope
 
 This store owns the flow executor: `@node`, `execute_flow`, `gather`, `Run`, `RunOptions`, `NodePolicy`, the JSON-lines run log, planning, and the process pool. The engine has zero runtime dependencies, depends on `sequence_extensions.graph`, and never imports the runner or the GUI. Product capabilities live here; cross-package facts stay in the [umbrella breakdown](/packages/umbrella/docs/breakdown/README.md).
