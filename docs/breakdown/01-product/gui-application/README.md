@@ -15,7 +15,7 @@ The guarantees the GUI owes its operator — what never happens silently, and ho
 
 - Holds requirements only.
 - The user-facing journeys are `01-product/use-cases/`; the design that satisfies them is `02-architecture/gui-application/`.
-- Engine-wide needs stay in the parent layer, `01-product/use-cases/` (`CP-016`..`CP-030`).
+- Engine-wide needs stay in the parent layer, `01-product/use-cases/` (`CP-016`..`CP-027`, `CP-029`, `CP-030`, `CP-056`).
 
 ## Contents
 

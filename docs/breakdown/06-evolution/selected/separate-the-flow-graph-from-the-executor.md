@@ -2,7 +2,7 @@
 id: IMP-040
 type: imp
 title: Separate the flow graph from the executor
-summary: A flow graph value, a flow executor service, seven public names, and inspection examples
+summary: A flow graph value, a flow executor service, seven public names, cooperative run cancellation, and inspection examples
 date: 2026-12-09
 status: selected
 ---
@@ -15,7 +15,7 @@ The maintainer deciding how to cut the flow API uses this item to bound the grap
 
 ---
 
-The flow API splits into a value and a service. `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier. `FlowExecutor` owns the default pool and operations; a caller may supply `pool=` or choose `process_workers=`. The graph is mutable state passed to the executor; the executor never stores it.
+The flow API splits into a value and a service. `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier. `FlowExecutor` owns the default pool, operations, and the run-cancellation contract; a caller may supply `pool=` or choose `process_workers=`. The graph is mutable state passed to the executor; the executor never stores it.
 
 ```python
 with FlowExecutor(max_workers=1) as flow:
@@ -35,16 +35,16 @@ The public surface is seven names: `@node`, `gather`, `FlowGraph`, `FlowNode`, `
 | Type | Public members |
 |---|---|
 | `FlowGraph` | `nodes`, `find`, `records`, `blocked`, `partial` |
-| `FlowNode` | name, path, instance, `params`, `policy`, `auto_resolve`, `value`, `provisional` |
-| `FlowExecutor` | construct, resolve, set_auto_resolve, override, reset, export, run |
+| `FlowNode` | name, path, instance, params, policy, auto_resolve, value, provisional, children |
+| `FlowExecutor` | construct, resolve, set_auto_resolve, override, reset, export, run(cancel=...) |
 
-`construct(node, *args, plan=None, **kwargs)` runs the root body when `plan` is `None` and rebuilds the graph from a plan otherwise; `plan` accepts a document or a path. `resolve(graph, node=None)` runs the declared `auto_resolve` frontier or the node's prerequisite closure, updates `value` and `provisional` in place, recomputes the frontier after fan-out, and writes no run log. `set_auto_resolve(graph, node)` marks only that node. `override(graph, node=None, params=..., policy=...)` targets the root or one node, invalidates that node and its descendants, and changes only settable values; `reset(graph, node=None)` restores the declared or base values and invalidates the same subtree. `export(graph, path=None, *, values=False)` returns a plan document or writes it; `values=False` is the no-value inspection plan with `auto_resolve`, and `values=True` keeps bound values for the run-configuration plan. The value-bearing plan keeps `flow-plan/2`; the inspection plan needs a schema version. `run(graph)` executes everything, ignores `auto_resolve`, clears provisional values, and writes a complete log. Executor keywords carry the run options and pools; `RunLog` keeps its reader methods. Plan comparison is not part of the API; exported plans are plain JSON for external tools. `find(name, path=None, instance=None)` selects one node by identity. `blocked` pairs each stopped node with its unresolved dependency; `partial` is true while any node lacks a value.
+`construct(node, *args, plan=None, **kwargs)` runs the root body when `plan` is `None`, else rebuilds from a plan document or path. `resolve(graph, node=None)` runs the `auto_resolve` frontier or a node's prerequisite closure, updates `value` and `provisional` in place, recomputes after fan-out, and writes no run log. `set_auto_resolve(graph, node)` marks only that node. `override(graph, node=None, params=..., policy=...)` targets the root or one node and invalidates that node and its descendants; `reset(...)` restores declared or base values and invalidates the same subtree. `export(graph, path=None, *, values=False)` returns or writes the no-value inspection plan; `values=True` keeps bound values for the run-configuration plan. The run-configuration plan keeps `flow-plan/2`; the inspection plan needs a schema version. `run(graph, *, cancel=None)` executes everything, ignores `auto_resolve`, clears provisional values, and writes a complete log. Cancel is a caller-owned `threading.Event`; the executor keeps no active-run registry. A requested cancel returns a `Run` with `status="cancelled"` and does not raise; `RunStatus` gains `cancelled`. `CP-056` owns the stop/retry/skip/drop detail; a running body is not preempted. Executor keywords carry run options and pools. Plan comparison is external: plans are plain JSON. `find(...)` selects a node by identity; `blocked` pairs stopped nodes with unresolved dependencies; `partial` is true while any node lacks a value. `children` returns a node's direct dependents by identity — the nodes whose arguments hold its value — the forward complement to `blocked`.
 
 The old entry points leave the public surface: `execute_flow` becomes `construct` plus `run`, `plan_document` becomes `construct` plus `resolve`, `execute_plan` becomes `construct(..., plan=...)` plus `run`, and `apply_override` becomes `override`; `diff_plans` leaves without a replacement because exported plans are compared with external tools. `RunOptions` and `NodePolicy` become keyword options and `@node` or plan fields; `NodeIdentity` becomes a `FlowNode`. The graph substrate (`GraphFuture`, `GraphPool`) stays a separate low-level package.
 
 ## Use-case examples
 
-Shared flow: `prepare` is cheap; `expand` is marked at inspection time; `train` and `evaluate` stay unexecuted.
+Shared flow: `prepare` is cheap; `expand` is marked; `train`/`evaluate` stay unexecuted.
 
 ```python
 @node(auto_resolve=True)
@@ -74,7 +74,7 @@ def campaign_auto(limit):
     return expand.submit(limit)
 ```
 
-**(Inspect a flow before a run) `CP-045`.** Construct and resolve the marked frontier. `prepare` values are provisional; `train` is unexecuted; `evaluate` waits on the gather, which waits on train.
+**(Inspect a flow before a run) `CP-045`.** Construct and resolve the marked frontier; `prepare` is provisional, `train` unexecuted, and `evaluate` waits on the gather.
 
 ```python
 with FlowExecutor(max_workers=1) as flow:
@@ -99,7 +99,7 @@ with FlowExecutor(max_workers=1) as flow:
     assert any(n.name == "evaluate" for n, _ in graph.blocked)
 ```
 
-**(Re-inspect a flow with new parameters) `CP-051`.** Override the fan-out parameter; the old children are invalidated and the new fan-out is resolved. Reset restores the declared limit.
+**(Re-inspect a flow with new parameters) `CP-051`.** Override the fan-out parameter; old children invalidate and the new fan-out resolves. Reset restores the declared limit.
 
 ```python
 with FlowExecutor(max_workers=1) as flow:
@@ -115,7 +115,7 @@ with FlowExecutor(max_workers=1) as flow:
     assert len([n for n in graph.nodes if n.name == "train"]) == 2
 ```
 
-**(Save and load an inspection plan) `CP-055`.** Export carries scope, parameters, and policy, not values; loading reconstructs the graph, and a run executes every node.
+**(Save and load an inspection plan) `CP-055`.** Export carries scope, parameters, and policy, not values; loading reconstructs for a full run.
 
 ```python
 with FlowExecutor(max_workers=1) as flow:
@@ -139,7 +139,18 @@ with FlowExecutor(max_workers=4, log="runs", fixed_clock=True) as flow:
     summary = RunLog.summarize(RunLog.records(run.log))
 ```
 
-**Coverage — planning and plan edit.** Value-bearing export feeds the plan helpers for manifest, override, and `plan.json` (`CP-031`..`CP-034`). Plan comparison is external, so `CP-035` leaves this API.
+**Coverage — cancellation.** `CP-056` covers cooperative run cancellation.
+
+```python
+import threading
+stop = threading.Event()
+with FlowExecutor(max_workers=2) as flow:
+    graph = flow.construct(campaign, 2)
+    # another thread or a signal handler calls stop.set()
+    run = flow.run(graph, cancel=stop)
+```
+
+**Coverage — planning and plan edit.** Value-bearing export feeds the plan helpers for manifest, override, and `plan.json` (`CP-031`..`CP-034`); plan comparison is external (`CP-035`).
 
 ```python
 with FlowExecutor() as flow:
@@ -161,13 +172,11 @@ with FlowExecutor(process_workers=2) as flow:
     run = flow.run(flow.construct(campaign, 2))
 ```
 
-**Coverage — adapters.** Loading, selection, project root, and cancel stay outside the graph (`CP-028`).
+**Coverage — application boundaries.** The headless run API is a public application surface, not core: `run_flow` and its helpers are the minimal one-call path for a host program (Run a flow from a host program) `CP-057`. `flow-runner` (`CP-028`) and the GUI are richer applications — selection flags, preview, plan editing, job control — so they build on the core, not on the headless unit. The GUI owns hard termination; `FlowExecutor` owns cancellation (`CP-056`); none belongs to `FlowGraph`.
 
 ```python
 headless = run_flow(project / "flows.py", flow_name="campaign", cwd=project, plan_only=True)
 # GUI cancel: await jobs.cancel(job_id)
 ```
 
-Acceptance: the examples above run end to end; export reproduces the scope; `override` changes a settable parameter and `reset` restores it; `run()` writes a complete log and reuses no provisional value; only seven names are public.
-
-Open: whether `FlowNode.children` is needed.
+Acceptance: examples run end to end; export reproduces the scope; `override` changes a settable parameter and `reset` restores it; `run()` writes a complete log and reuses no provisional value; cancel writes a complete `cancelled` log and affects only that run; only seven names are public.

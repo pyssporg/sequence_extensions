@@ -1,15 +1,15 @@
 # 01-product — Product
 
-What users need — the use-case catalog and capability leaves for the engine, plus the browser realization list and its simple plan view, stated in user-observable terms with acceptance and evidence.
+What users need — the use-case catalog and capability leaves for the library, the standalone `flow-runner` application, the headless run unit, and the browser, stated in user-observable terms with acceptance and evidence.
 
 ## Ask
 
-"What do users need?" — the engine use cases (`use-cases/`, `CP-016`..`CP-030`, `CP-045`..`CP-051`, `CP-055`), the GUI simple plan view (`CP-038`), the browser realization list (`use-cases/gui/README.md`), the planning journeys (`planning/`, `CP-031`..`CP-035`), and the GUI requirements (`gui-application/`, `REQ-001`..`REQ-004`).
+"What do users need?" — the core engine use cases (`use-cases/core/`, `CP-016`..`CP-027`, `CP-029`, `CP-030`, `CP-056`, `CP-045`..`CP-051`, `CP-055`), the shell application (`CP-028`, `use-cases/shell/`), the headless run unit (`CP-057`, `use-cases/headless/`), the GUI simple plan view (`CP-038`) and the browser realization list (`use-cases/gui/README.md`), the planning journeys (`planning/`, `CP-031`..`CP-035`), and the GUI requirements (`gui-application/`, `REQ-001`..`REQ-004`).
 
 ## When to Read
 
 - Before promising or changing a capability.
-- When an integrator asks what the engine or the GUI must do for its users.
+- When an integrator asks what the library, the shell, or the GUI must do for its users.
 
 ## Boundary
 

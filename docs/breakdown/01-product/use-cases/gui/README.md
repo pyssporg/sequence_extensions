@@ -11,14 +11,14 @@ The browser is presentation and a process boundary over the core; it does not ow
 | 3 | (Override an input for one node occurrence) `CP-033` | Edit one occurrence; code-bound values stay read-only. |
 | 4 | (See an override's effect before the run) `CP-034` | Re-evaluate and show the new plan. |
 | 5 | (Set a run's parameters outside the code) `CP-026` | Apply the edited plan to the run. |
-| 6 | Execution use cases `CP-016`..`CP-030` | Execute the selected flow; show the outcome (`CP-024`). |
+| 6 | Execution use cases `CP-016`..`CP-027`, `CP-029`, `CP-030` | Execute the selected flow; show the outcome (`CP-024`). |
 | 7 | (Save and load an inspection plan) `CP-055` | Export and import the plan document. |
 
 ## GUI-only behavior
 
 - Load and select a flow from the project root; the core has no loader.
 - Stream the log while the run runs; `CP-020` makes the log complete when the run returns (`REQ-004`).
-- Cancel a running subprocess; the server keeps serving.
+- Hard-stop a running subprocess; run cancellation is `CP-056`, and the server keeps serving.
 - Switch the project root without a restart.
 
 ## How to read this folder

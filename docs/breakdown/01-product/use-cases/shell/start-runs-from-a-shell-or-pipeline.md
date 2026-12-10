@@ -2,7 +2,7 @@
 id: CP-028
 type: capability
 title: Start runs from a shell or pipeline
-summary: Make, CI, cron, and batch scripts start flows through flow-runner, select the root with --flow, branch on exit codes, keep the run log as the artifact
+summary: The flow-runner shell application starts flows from Make, CI, cron, and batch scripts over the core library — select the root with --flow, branch on exit codes, keep the run log as the artifact
 date: 2026-10-16
 status: current
 ---
@@ -12,14 +12,15 @@ status: current
 ## Purpose
 
 The pipeline owner starting a flow from a Makefile, CI job, cron entry, or batch
-script uses this capability to launch and select it from the shell; without it,
-every run needs its own driver script.
+script uses this standalone shell application to launch and select it; without
+it, every run needs its own driver script.
 
 ---
 
-A Makefile, CI job, cron entry, or batch script starts a flow through
-`flow-runner`, selects the root on the command line, branches on the outcome,
-and archives the run log as its artifact.
+`flow-runner` is the standalone shell application: a Makefile, CI job, cron
+entry, or batch script starts a flow through it, selects the root on the command
+line, branches on the outcome, and archives the run log as its artifact. It
+consumes the core library's API and adds no core capability of its own.
 
 **The request** is "start this flow from the shell, with no driver script per
 run."
