@@ -59,8 +59,8 @@ distribution is `sequence-extensions-ext`, version `3.2.0`, declared in
 
 ## Verification
 
-Tests live at `/packages/ext/tests/` in three modules: `test_list_ext.py`,
-`test_dict_ext.py`, and `test_gen_ext.py`. Run them with:
+Tests live at `/packages/ext/tests/` in four modules: `test_list_ext.py`,
+`test_dict_ext.py`, `test_gen_ext.py`, and `test_examples.py`. Run them with:
 
 ```bash
 pytest packages/ext/tests

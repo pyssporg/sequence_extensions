@@ -1,7 +1,8 @@
 # graph examples — the execution substrate
 
-Runnable tours for `sequence-extensions-graph`. `tests/test_examples.py` executes
-them as part of `pytest`, so the examples cannot drift from the library.
+Runnable tours for `sequence-extensions-graph`.
+`packages/graph/tests/test_examples.py` executes them as part of `pytest`, so
+the examples cannot drift from the library.
 
 Run from the repository root:
 

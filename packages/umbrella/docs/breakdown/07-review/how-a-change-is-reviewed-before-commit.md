@@ -14,5 +14,5 @@ A change is reviewed before commit by reading its owning leaf, syncing state, th
 - **Leaf first:** read the owning leaf before code and keep it current in the same change; the breakdown wins on disagreement until a decision changes it.
 - **Definition gates:** run `pb check --strict` and `pb node-size --strict` from the breakdown root.
 - **Code gates:** run `pytest` and `ruff check packages tests`; the setup and test procedure owns the commands (`INFO-043`).
-- **UI pass:** for a UI change, start the GUI, Evaluate the campaign example, then Execute and read the run log (`INFO-042`).
+- **UI pass:** for a UI change, start the GUI on `packages/gui/examples/imaginary_flow`, Evaluate the `pipeline` flow, then Execute and read the run log (`INFO-042`).
 - **Generated surfaces:** never hand-edit `## Contents` rows or registers; release builds rebuild them with `pb registers`.

@@ -1,7 +1,8 @@
 # runner examples — run a plan from a file
 
-Runnable tours for `sequence-extensions-runner`. `tests/test_examples.py` executes
-them as part of `pytest`, so the examples cannot drift from the library.
+Runnable tours for `sequence-extensions-runner`.
+`packages/runner/tests/test_examples.py` executes them as part of `pytest`, so
+the examples cannot drift from the library.
 
 ## `flow_runner/` — run from a plan file
 
@@ -9,9 +10,13 @@ One module of nodes plus a `flow-plan/2` JSON document; no driver script.
 
 ```bash
 cd packages/runner/examples/flow_runner
-flow-runner plan.json --module flows --list
-flow-runner plan.json --module flows --flow campaign --log _out/runs
+PYTHONPATH=. flow-runner --module flows --list
+PYTHONPATH=. flow-runner plan.json --module flows --flow campaign --log _out/runs
 ```
+
+`PYTHONPATH=.` lets the console script import `flows` from this directory.
+`python -m sequence_extensions.flow_runner ...` is equivalent here because it
+puts the current directory on `sys.path`.
 
 ```text
 flows in flows:
@@ -19,10 +24,13 @@ flows in flows:
   evaluate  — Compare one simulated value to the tolerance.
   simulate  — Double the case value; fail once per case to exercise retries.
   summarize — Fan in the evaluations into one verdict.
-flow campaign: ok (20 ms)
-log: _out/runs/campaign-20261022T072729-b295323b.jsonl
+flow campaign: ok (1026 ms)
+log: _out/runs/campaign-<UTC timestamp>-<run id>.jsonl
 result: {"cases": 4, "passed": 2, "mean": 1.565}
 ```
+
+The duration and log filename vary per run; the four retried `simulate`
+attempts add about a second because each case sleeps before its first failure.
 
 Worth noticing:
 

@@ -1,7 +1,8 @@
 # ext examples — sequence helpers
 
-Runnable tours for `sequence-extensions-ext`. `tests/test_examples.py` executes
-them as part of `pytest`, so the examples cannot drift from the library.
+Runnable tours for `sequence-extensions-ext`.
+`packages/ext/tests/test_examples.py` executes them as part of `pytest`, so the
+examples cannot drift from the library.
 
 Run from the repository root:
 
@@ -40,8 +41,8 @@ Worth noticing:
 - `map`, `filter`, and `window` return `list_ext`, so calls chain.
 - `to_dict_key(cases)` turns the score column plus the case-name column into
   a `dict_ext`; `filter(func)` there receives `(key, value)`.
-- `first(...)` returns a `KeyValueTuple`, so `.key` / `.value` read better
-  than tuple indexing.
+- `dict_ext.first(...)` returns a `KeyValueTuple`, so `.key` / `.value` read
+  better than tuple indexing. `list_ext.first(...)` returns the item itself.
 - `gen_ext.recursive_gen` is a bounded walk, not an infinite generator: the
   `stop_f` predicate is what stops it.
 

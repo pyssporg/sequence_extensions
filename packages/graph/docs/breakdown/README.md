@@ -72,12 +72,13 @@ distribution is `sequence-extensions-graph`, version 3.2.0, with
 
 ## Verification
 
-The suite is `/packages/graph/tests/test_graph_future.py`. Run it from the
-repository root with `pytest packages/graph/tests`. The section policy assigns
-these tests the `level_component` marker
-([`markers.py:33`](/markers.py)), and the file imports the names from the
-umbrella root, so a passing run also proves the `sequence_extensions` re-export
-([`test_graph_future.py:10`](/packages/graph/tests/test_graph_future.py)).
+The suite is `/packages/graph/tests/`: `test_graph_future.py` covers the
+substrate and `test_examples.py` runs the tour. Run it from the repository root
+with `pytest packages/graph/tests`. The section policy assigns these tests the
+`level_component` marker
+([`markers.py:33`](/markers.py)), and `test_graph_future.py` imports the names
+from the umbrella root, so a passing run also proves the `sequence_extensions`
+re-export ([`test_graph_future.py:10`](/packages/graph/tests/test_graph_future.py)).
 
 ## Operation
 

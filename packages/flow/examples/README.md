@@ -1,7 +1,8 @@
 # flow examples — the mini flow engine
 
-Runnable tours for `sequence-extensions-engine`. `tests/test_examples.py` executes
-them as part of `pytest`, so the examples cannot drift from the library.
+Runnable tours for `sequence-extensions-engine`. The package's
+[`../tests/test_examples.py`](../tests/test_examples.py) executes them as part of
+`pytest`, so the examples cannot drift from the library.
 
 Run from the repository root:
 
@@ -152,16 +153,17 @@ rerun. `--out` overrides the location.
 
 Worth noticing:
 
-- `plan_document()` executes nothing — the DAG, root parameters, node
-  policies, and run options are all available before any node body runs.
+- `plan_document()` runs no child node body: it executes the root body once to
+  build the DAG, so the graph, root parameters, node policies, and run options
+  are available before any `score` body runs.
 - It emits the `flow-plan/2` JSON; `Path` values serialize via `jsonable`
   to `{path, sha256}`.
 - `plan_manifest()` keeps the shape but strips every `value`, so a manifest
   is the stable "what runs" projection for review or commit.
 - `apply_override` sets node parameters by name; `plan.json` and
-  `plan.override.json` are plain JSON text for any external diff tool. One
-  entry per node occurrence — here one `scale` change for each of the three
-  `score` instances (UC-C).
+  `plan.override.json` are plain JSON text for any external diff tool. This
+  name-wide entry reaches every `score` occurrence — all three here. To target
+  one occurrence, add its `path` and `instance` (UC-C).
 - `execute_plan` runs the edited document directly: the plan is the run
   configuration, so no separate parameter registry is needed.
 

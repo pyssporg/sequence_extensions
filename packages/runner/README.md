@@ -13,6 +13,19 @@ wire contract as the GUI and does not re-implement the engine.
 - Runnable tour: [`examples/flow_runner/`](examples/flow_runner/) and its
   [`examples/README.md`](examples/README.md).
 
+## Run the example
+
+From `packages/runner/examples/flow_runner/`:
+
+```bash
+PYTHONPATH=. flow-runner --module flows --list
+PYTHONPATH=. flow-runner plan.json --module flows --flow campaign --log _out/runs
+```
+
+`PYTHONPATH=.` makes the example's `flows` module importable by the console
+script. `python -m sequence_extensions.flow_runner ...` from the same directory
+is equivalent because it puts the current directory on `sys.path`.
+
 ## Boundaries
 
 `flow-plan/2` is the wire contract between plan writers, the runner, and the

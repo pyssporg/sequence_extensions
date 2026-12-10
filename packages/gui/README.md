@@ -12,6 +12,18 @@ re-implement the engine.
 - Details: [GUI guide](docs/gui.md) and [GUI architecture](docs/gui-architecture.md).
 - Runnable sample: [`examples/imaginary_flow/`](examples/imaginary_flow/).
 
+## Run the sample
+
+```bash
+source .venv/bin/activate
+seq-ext-gui --project-root packages/gui/examples/imaginary_flow
+# open http://127.0.0.1:8765
+```
+
+Pick `flows.py`, select the `pipeline` node, press **Evaluate**, or import
+`plan.json` for the committed defaults. The [sample README](examples/imaginary_flow/README.md)
+lists the three nodes and the `flow-runner` fallback.
+
 ## Boundaries
 
 The dependency is one-way: the GUI imports the engine, the engine never imports

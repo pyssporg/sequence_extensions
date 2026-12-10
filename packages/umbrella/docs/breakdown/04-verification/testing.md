@@ -13,15 +13,15 @@ The suite is pytest (>= 8, < 9) with pytest-cov. `pytest` runs the whole workspa
 
 ## Run
 
-- `pytest` — full workspace suite (608 tests)
-- `pytest tests packages/ext/tests packages/graph/tests packages/flow/tests packages/runner/tests packages/umbrella/tests --cov --cov-report=term-missing` — engine suite with the coverage floor (504 tests)
-- `pytest packages/gui/tests --cov=seq_ext_gui --cov-report=term-missing` — GUI suite (104 tests)
+- `pytest` — full workspace suite (611 tests)
+- `pytest tests packages/ext/tests packages/graph/tests packages/flow/tests packages/runner/tests packages/umbrella/tests --cov --cov-report=term-missing` — engine suite with the coverage floor (505 tests)
+- `pytest packages/gui/tests --cov=seq_ext_gui --cov-report=term-missing` — GUI suite (106 tests)
 - `UPDATE_REF=1 pytest packages/flow/tests/e2e` — regenerate the e2e reference (after intended changes only); regeneration skips rather than passes, so it cannot self-approve
 - CI runs the same suite with coverage on Python 3.11 and 3.12; the routine steps live in `INFO-007`
 
 ## Areas
 
-The suite collects 608 tests. Every test carries exactly one level marker
+The suite collects 611 tests. Every test carries exactly one level marker
 (`level_unit`, `level_component`, `level_integration`, `level_system`); the
 timing-sensitive set carries `flaky_timing` and is excluded from the default
 gate.
@@ -52,13 +52,13 @@ the e2e fixture guard. Root `tests/` keeps only the workspace marker policy.
 - `packages/flow/tests/test_position.py` — root-vs-wrapped position independence, moved out of e2e (2)
 - `packages/flow/tests/test_plan_document.py` — `flow-plan/2` shape (no root, concrete options), parameter/policy/option overrides, `execute_plan` JSON round-trip, Path decoding, missing required root, policy precedence, `plan_manifest` (31)
 - `packages/flow/tests/test_plan_schema.py` — draft 2020-12 validation of simple, gather, and jsonable plans, five rejection cases, and drift of the checked-in artifact against `plan_schema()` (9)
-- `packages/flow/tests/test_examples.py` — the `campaign`, `policies`, `run_log`, `plan_workflow`, and `process_pool` examples execute (5)
+- `packages/flow/tests/test_examples.py` — the `campaign`, `policies`, `run_log`, `plan_workflow`, and `process_pool` examples execute, and the committed plan/log artifacts match a fresh fixed-clock run (6)
 - `packages/flow/tests/e2e/test_flows.py` — version comparison: two mock runs against the committed reference (`packages/flow/tests/e2e/ref`), validated by a hand-written oracle that imports nothing from the package; artifacts byte-for-byte; regeneration is a separate phase (8)
 - `packages/flow/tests/e2e/test_policy.py` — the e2e golden carries provenance and cannot be rewritten silently (6)
 - `packages/runner/tests/test_runner.py` — plan-file loading and schema errors, module import, `--flow` selection, `--list`, `--log`, exit codes, options passed as positional inputs, import-time failures (22)
 - `packages/runner/tests/test_headless.py` — the headless run API: module loading, root selection, plan gate, run projection (18)
 - `packages/runner/tests/test_examples.py` — the `flow-runner` plan-file example executes (1)
-- `packages/gui/tests/test_examples.py` — the `imaginary_flow` GUI sample runs through the runner (1)
+- `packages/gui/tests/test_examples.py` — the `imaginary_flow` sample runs through the runner and the GUI adapter, and its project root serves the sample tree (3)
 
 ## Fixtures and claim verification
 

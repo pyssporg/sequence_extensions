@@ -161,7 +161,7 @@ imports the engine; the engine never imports the GUI and stays zero-dependency.
 ```bash
 ./setup.sh                    # venv at .venv, all packages installed editable
 source .venv/bin/activate
-seq-ext-gui --project-root packages/runner/examples/flow_runner
+seq-ext-gui --project-root packages/gui/examples/imaginary_flow
 # open http://127.0.0.1:8765
 ```
 
@@ -172,8 +172,9 @@ implementation narrative and subprocess protocol.
 ## Examples
 
 The runnable examples live beside the package that owns them: one small,
-self-contained program per aspect, plus a plan-file `flow-runner` setup.
-They are part of the test suite, so they cannot drift from the code.
+self-contained program per aspect, plus a plan-file `flow-runner` setup and a
+GUI sample project. They are part of the test suite, so they cannot drift from
+the code.
 
 | Example | What it shows |
 | --- | --- |
@@ -190,14 +191,15 @@ They are part of the test suite, so they cannot drift from the code.
 ```bash
 python packages/flow/examples/campaign.py --out /tmp/campaign
 python packages/flow/examples/policies.py --out /tmp/policies
-cd packages/runner/examples/flow_runner && flow-runner plan.json --module flows --flow campaign
+cd packages/runner/examples/flow_runner && PYTHONPATH=. flow-runner plan.json --module flows --flow campaign --log /tmp/runner
 ```
 
-The file-writing scripts take `--out` and print the result they check. See the
-examples README beside each package for the walkthrough and expected output:
-[ext](packages/ext/examples/README.md), [graph](packages/graph/examples/README.md),
-[flow](packages/flow/examples/README.md), and
-[runner](packages/runner/examples/README.md).
+The standalone Python tours take `--out` where they write files; the runner
+takes `--log`. See the examples README beside each package for the walkthrough
+and expected output: [ext](packages/ext/examples/README.md),
+[graph](packages/graph/examples/README.md), [flow](packages/flow/examples/README.md),
+[runner](packages/runner/examples/README.md), and the
+[GUI sample](packages/gui/examples/imaginary_flow/README.md).
 
 ## Documentation
 

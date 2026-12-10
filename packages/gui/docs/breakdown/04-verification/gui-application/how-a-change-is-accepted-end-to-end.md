@@ -2,18 +2,18 @@
 id: TEST-002
 type: test
 title: How a change is accepted end to end
-summary: Campaign example: plan shape, then a successful run
+summary: GUI sample: plan shape, then a successful run
 date: 2026-11-12
 status: current
 ---
 
 # How a change is accepted end to end
 
-A UI or engine change is accepted when the campaign example plans, runs, and renders with the expected shape and result.
+A UI or engine change is accepted when the shipped `imaginary_flow` sample plans, runs, and renders with the expected shape and result.
 
-- **Plan:** evaluate returns schema `flow-plan/2` with no `root` key, concrete `options`, 10 nodes, 9 edges, and 3 root parameters.
-- **Execute:** the shipped 4-case example returns `{"cases": 4, "passed": 2, "mean": 1.565}` with status ok.
-- **Browser:** the same plan shows 10 graph nodes, the log streams to done, and the console has no JS errors.
-- **Automated part:** `test_engine.py` and the integration API tests check the plan shape and a real-worker evaluate.
+- **Plan:** evaluate returns schema `flow-plan/2` with no `root` key, concrete `options`, 3 nodes, 2 edges, and 2 root parameters.
+- **Execute:** the shipped sample returns count 10, max error `0.053742`, and `passed: true` with status ok.
+- **Browser:** the same plan renders the `prepare_data → simulate → postprocess` chain, the log streams to done, and the console has no JS errors.
+- **Automated part:** `test_examples.py` plans and runs the shipped sample; the integration API tests check a real-worker evaluate.
 - **Manual part:** the browser side is a hand walkthrough, so this bar is only as repeatable as that check (`IMP-030`).
 - **Bar:** a UI or engine change that breaks one of these numbers is not accepted.

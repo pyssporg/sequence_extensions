@@ -58,7 +58,7 @@ Source lives in `/packages/gui/src/seq_ext_gui/` and its static assets in `/pack
 
 ## Verification
 
-Tests live in `/packages/gui/tests/`; `pytest packages/gui/tests` collects 104 tests across eight modules. The suite proves the static assets, engine adapter, schema validation, API, and job lifecycle; the browser walkthrough stays manual.
+Tests live in `/packages/gui/tests/`; `pytest packages/gui/tests` collects 106 tests across eight modules. The suite proves the static assets, engine adapter, schema validation, API, and job lifecycle; the browser walkthrough stays manual.
 
 - **TEST-001** [What the test suite proves](/packages/gui/docs/breakdown/04-verification/gui-application/what-the-test-suite-proves.md)
 - **TEST-002** [How a change is accepted end to end](/packages/gui/docs/breakdown/04-verification/gui-application/how-a-change-is-accepted-end-to-end.md)
@@ -67,7 +67,7 @@ Tests live in `/packages/gui/tests/`; `pytest packages/gui/tests` collects 104 t
 
 ## Operation
 
-Install the umbrella plus GUI with `pip install "sequence-extensions-flow[gui]"`, or the GUI alone with `pip install sequence-extensions-gui`. Start it with `seq-ext-gui --project-root packages/runner/examples/flow_runner`, open `http://127.0.0.1:8765`, then choose a flow and a plan.
+Install the umbrella plus GUI with `pip install "sequence-extensions-flow[gui]"`, or the GUI alone with `pip install sequence-extensions-gui`. Start it with `seq-ext-gui --project-root packages/gui/examples/imaginary_flow`, open `http://127.0.0.1:8765`, then choose `flows.py` and `plan.json`.
 
 - **INFO-042** [How to run the GUI locally](/packages/gui/docs/breakdown/05-operation/gui-application/how-to-run-the-gui-locally.md)
 - **INFO-043** [How to set up and test the project](/packages/gui/docs/breakdown/05-operation/gui-application/how-to-set-up-and-test-the-project.md)

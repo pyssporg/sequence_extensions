@@ -4,7 +4,7 @@ The three stages are plain ``@node`` functions.  ``pipeline`` submits them
 in order, so each stage's output becomes the next stage's dependency edge.
 Run it from the GUI with this file and ``plan.json``, or::
 
-    flow-runner plan.json --module flows --flow pipeline
+    PYTHONPATH=. flow-runner plan.json --module flows --flow pipeline --log _out/runs
 
 The model is deliberately simple: a first-order lag driven by a command
 signal, compared against the measured reference in the raw data.

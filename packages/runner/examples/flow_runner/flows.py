@@ -2,8 +2,8 @@
 
 Run from this directory::
 
-    flow-runner plan.json --module flows --flow campaign
-    python -m sequence_extensions.flow_runner --module flows --list
+    PYTHONPATH=. flow-runner --module flows --list
+    PYTHONPATH=. flow-runner plan.json --module flows --flow campaign
 
 The runner imports this module, discovers the ``@node`` functions, and runs
 the root named by ``--flow`` (``campaign`` here).  The committed ``plan.json``
@@ -81,5 +81,6 @@ def campaign(cases_dir: Path, out_dir: Path = "out", tolerance: float = 1.5) -> 
 
 if __name__ == "__main__":  # pragma: no cover - the runner is the entry point
     raise SystemExit(
-        "run this module through the runner: flow-runner plan.json --module flows --flow campaign"
+        "run this module through the runner: "
+        "PYTHONPATH=. flow-runner plan.json --module flows --flow campaign"
     )

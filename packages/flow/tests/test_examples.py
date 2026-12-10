@@ -1,10 +1,9 @@
-"""The runnable examples are part of the test suite.
+"""The runnable flow examples are part of the test suite.
 
-Every runnable example under ``packages/*/examples/`` is executed here and
-checked against the behaviour the usage documentation promises.  In-process
-where the example has a ``main()``, as a subprocess for the CLI examples.  If
-an example drifts from the library, these tests fail before the documentation
-can rot.
+Every runnable flow example under ``packages/flow/examples/`` is executed here
+and checked against the behaviour the usage documentation promises, through
+each example's ``main()``.  If an example drifts from the library, these tests
+fail before the documentation can rot.
 """
 
 from __future__ import annotations
@@ -17,7 +16,18 @@ import pytest
 from packages.flow.examples import campaign as campaign_example
 from packages.flow.examples import policies, process_pool, run_log
 from packages.flow.examples.plan_workflow import plan_workflow as plan_workflow_example
-from sequence_extensions.flow import RunLog
+from sequence_extensions.flow import (
+    RunLog,
+    RunOptions,
+    apply_override,
+    execute_plan,
+    jsonable,
+    plan_document,
+    plan_manifest,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+PLAN_ARTIFACTS = REPO_ROOT / "packages/flow/examples/plan_workflow/artifacts"
 
 
 def test_campaign_example_runs_and_logs(tmp_path, capsys):
@@ -85,6 +95,11 @@ def test_policies_example(tmp_path, capsys):
     assert result["run_timeout"]["run_end_status"] == "timeout"
     assert result["run_retry"]["result"] == 2
     assert result["run_retry"]["logs"] == 2
+    # One log per whole-run attempt, each with its own run id.
+    run_retry_ids = {
+        RunLog.records(path)[0]["run_id"] for path in (tmp_path / "run-retry").glob("*.jsonl")
+    }
+    assert len(run_retry_ids) == 2
     out = capsys.readouterr().out
     assert "retries:     ['error', 'error', 'ok']" in out
     assert "run retries: 2 (2 logs)" in out
@@ -149,6 +164,36 @@ def test_plan_workflow_example(tmp_path, capsys):
     assert "status:  ok" in out
 
 
+def test_plan_workflow_committed_artifacts_are_current(tmp_path, monkeypatch):
+    """The committed documents and log match a fresh, fixed-clock generation."""
+    monkeypatch.chdir(REPO_ROOT)
+    cases = Path("packages/flow/examples/plan_workflow/artifacts/cases")
+    document = plan_document(
+        plan_workflow_example.campaign,
+        cases,
+        options=RunOptions(fixed_clock=True),
+    )
+    overridden = apply_override(
+        document, {"nodes": [{"name": "score", "params": [{"name": "scale", "value": 2.0}]}]}
+    )
+
+    assert json.loads((PLAN_ARTIFACTS / "plan.json").read_text(encoding="utf-8")) == jsonable(
+        document
+    )
+    assert json.loads(
+        (PLAN_ARTIFACTS / "plan.manifest.json").read_text(encoding="utf-8")
+    ) == jsonable(plan_manifest(document))
+    assert json.loads(
+        (PLAN_ARTIFACTS / "plan.override.json").read_text(encoding="utf-8")
+    ) == jsonable(overridden)
+    assert [
+        entry["params"][1]["value"] for entry in overridden["nodes"] if entry["name"] == "score"
+    ] == [2.0, 2.0, 2.0]
+
+    run = execute_plan(plan_workflow_example.campaign, overridden, log=tmp_path)
+    assert run.log.read_bytes() == (PLAN_ARTIFACTS / "logs/campaign-fixed.jsonl").read_bytes()
+
+
 def test_process_pool_example(tmp_path, capsys):
     result = process_pool.main(["--out", str(tmp_path), "--size", "200000"])
 
@@ -159,4 +204,9 @@ def test_process_pool_example(tmp_path, capsys):
     assert result["workers"]
     assert all(worker.startswith("proc-") for worker in result["workers"])
     assert Path(result["log"]).exists()
+    records = RunLog.records(result["log"])
+    assert records[0]["record"] == "run_start"
+    assert records[-1]["record"] == "run_end"
+    assert records[-1]["status"] == "ok"
+    assert len(RunLog.filter(records, record="node", node="burn")) == 4
     assert "workers: ['proc-" in capsys.readouterr().out

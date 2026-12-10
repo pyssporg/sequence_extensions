@@ -1,10 +1,9 @@
-"""The runnable examples are part of the test suite.
+"""The runnable runner example is part of the test suite.
 
-Every runnable example under ``packages/*/examples/`` is executed here and
-checked against the behaviour the usage documentation promises.  In-process
-where the example has a ``main()``, as a subprocess for the CLI examples.  If
-an example drifts from the library, these tests fail before the documentation
-can rot.
+The plan-file example under ``packages/runner/examples/flow_runner/`` is
+executed through the installed runner CLI and checked against the behaviour
+the README promises.  If the example drifts from the runner, this test fails
+before the documentation can rot.
 """
 
 from __future__ import annotations
@@ -24,6 +23,14 @@ PACKAGE_SRC = [
     REPO_ROOT / "packages" / package / "src"
     for package in ("ext", "graph", "flow", "runner", "gui", "umbrella")
 ]
+FLOW_RUNNER = Path(sys.executable).with_name("flow-runner")
+
+
+def _flow_runner_command():
+    """Prefer the installed console script; fall back to the module entry."""
+    if FLOW_RUNNER.exists():
+        return [str(FLOW_RUNNER)]
+    return [sys.executable, "-m", "sequence_extensions.flow_runner"]
 
 
 def test_flow_runner_example(tmp_path):
@@ -37,19 +44,15 @@ def test_flow_runner_example(tmp_path):
         **os.environ,
         "PYTHONPATH": os.pathsep.join([str(run_dir), *(str(path) for path in PACKAGE_SRC)]),
     }
-    command = [
-        sys.executable,
-        "-m",
-        "sequence_extensions.flow_runner",
-        "plan.json",
-        "--module",
-        "flows",
-        "--flow",
-        "campaign",
-    ]
+    runner = _flow_runner_command()
 
     listed = subprocess.run(
-        [*command, "--list"], cwd=run_dir, env=env, capture_output=True, text=True, timeout=60
+        [*runner, "--module", "flows", "--list"],
+        cwd=run_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
     assert listed.returncode == 0, listed.stderr
     assert "flows in flows:" in listed.stdout
@@ -57,7 +60,16 @@ def test_flow_runner_example(tmp_path):
     assert "Run every case through simulate and evaluate" in listed.stdout
 
     result = subprocess.run(
-        [*command, "--log", "_out/runs"],
+        [
+            *runner,
+            "plan.json",
+            "--module",
+            "flows",
+            "--flow",
+            "campaign",
+            "--log",
+            "_out/runs",
+        ],
         cwd=run_dir,
         env=env,
         capture_output=True,
