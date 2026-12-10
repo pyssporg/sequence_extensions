@@ -23,6 +23,6 @@ A program inspects a flow before it runs and receives the reachable structure, t
 
 **The observable outcome** is the expanded graph plus values several levels deep; a blocked node names its unresolved dependency with no invented value; a later run recomputes every value.
 
-**Where it fits.** It is used before a run; the construct-only graph is (See the graph before anything runs) `CP-038`, what the inspection may execute is (Control what an inspection may execute) `CP-049`, and the browser view is (Explore a deeper graph in the browser) `CP-053`.
+**Where it fits.** It is used before a run; the GUI plan view is (See the plan as a simple graph) `CP-038`, and what the inspection may execute is (Control what an inspection may execute) `CP-049`.
 
 **Where it strains.** An unresolved expensive dependency hides its subtree, and an impure node can differ from the later run.

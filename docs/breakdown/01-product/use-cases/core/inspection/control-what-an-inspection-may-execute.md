@@ -23,6 +23,6 @@ The author marks bodies that are cheap and side-effect-free for inspection, and 
 
 **The observable outcome** is that marked bodies run during inspection, a chosen node runs on demand with its prerequisites, and all other bodies stay unexecuted.
 
-**Where it fits.** It applies to (Inspect a flow before a run) `CP-045`; the browser offers the same control in (Explore a deeper graph in the browser) `CP-053`.
+**Where it fits.** It applies to (Inspect a flow before a run) `CP-045`.
 
 **Where it strains.** The engine cannot verify the claim, so a mislabeled body runs its side effects; expanding an expensive node blocks the inspection for its duration.

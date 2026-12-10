@@ -1,10 +1,10 @@
 # 01-product — Product
 
-What users need — the use-case catalog and capability leaves for the engine and the GUI, stated in user-observable terms with acceptance and evidence.
+What users need — the use-case catalog and capability leaves for the engine, plus the browser realization list and its simple plan view, stated in user-observable terms with acceptance and evidence.
 
 ## Ask
 
-"What do users need?" — the engine use cases (`use-cases/`, `CP-016`..`CP-030`), the GUI use cases (`use-cases/`, `CP-036`..`CP-044`), the planning journeys (`planning/`, `CP-031`..`CP-035`), and the GUI requirements (`gui-application/`, `REQ-001`..`REQ-004`).
+"What do users need?" — the engine use cases (`use-cases/`, `CP-016`..`CP-030`, `CP-045`..`CP-051`, `CP-055`), the GUI simple plan view (`CP-038`), the browser realization list (`use-cases/gui/README.md`), the planning journeys (`planning/`, `CP-031`..`CP-035`), and the GUI requirements (`gui-application/`, `REQ-001`..`REQ-004`).
 
 ## When to Read
 

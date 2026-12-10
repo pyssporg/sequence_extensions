@@ -5,7 +5,7 @@ Current-state record for the one distribution in this repo, `sequence-extensions
 ## The Eight Layers
 
 - `00-intent/` — why does it exist, who is it for? (`gui-application/`: the GUI's intent)
-- `01-product/` — what is delivered, out of scope? (`use-cases/`: `CP-016`..`CP-030` engine, `CP-036`..`CP-044` GUI; `planning/`: `CP-031`..`CP-035`; `gui-application/`: `REQ-`)
+- `01-product/` — what is delivered, out of scope? (`use-cases/`: `CP-016`..`CP-030` engine, `CP-045`..`CP-051`, `CP-055` inspection, `CP-038` GUI plan view; `gui/`: browser realization list; `planning/`: `CP-031`..`CP-035`; `gui-application/`: `REQ-`)
 - `02-architecture/` — how are deliverables, evidence, and work organized?
 - `03-implementation/` — with what concrete assets is it realized?
 - `04-verification/` — how do we know it satisfies the requirements?

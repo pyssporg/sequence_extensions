@@ -8,7 +8,7 @@ summary: The library use cases — executing a campaign and inspecting a flow be
 ## Contents
 
 <!-- pb:index:start -->
-<!-- GENERATED FILE — do not edit. Regenerate with pb-registers. -->
-- [Execution](execution/README.md) — how a campaign runs: authoring, concurrency, order, policy, audit, parameters, embedding, shell, logs, composition
-- [Inspection](inspection/README.md) — what a program can learn before a run: shape, values, blocked frontier, scope control, parameter re-inspection, saved baseline
+<!-- GENERATED FILE — do not edit. Regenerate with `bdf registers`. -->
+- [Core inspection](inspection/INDEX.md) — The library capability for inspecting and resolving a flow before a run
+- [Execution](execution/INDEX.md) — The execution use cases — authoring, concurrency, ordering, policy, audit, parameters, embedding, shell, logs, composition
 <!-- pb:index:end -->
