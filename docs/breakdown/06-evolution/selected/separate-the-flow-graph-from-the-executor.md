@@ -2,7 +2,7 @@
 id: IMP-040
 type: imp
 title: Separate the flow graph from the executor
-summary: A flow graph value, a flow executor service, seven public names, cooperative run cancellation, and inspection examples
+summary: A flow graph value, a flow executor service, seven public names, a graph-only plan, cooperative run cancellation, and external comparison
 date: 2026-12-09
 status: selected
 ---
@@ -37,10 +37,68 @@ The public surface is seven names: `@node`, `gather`, `FlowGraph`, `FlowNode`, `
 | `FlowGraph` | `nodes`, `find`, `records`, `blocked`, `partial` |
 | `FlowNode` | name, path, instance, params, policy, auto_resolve, value, provisional, children |
 | `FlowExecutor` | construct, resolve, set_auto_resolve, override, reset, export, run(cancel=...) |
+| `RunLog` | `records`, `filter`, `summarize` |
 
-`construct(node, *args, plan=None, **kwargs)` runs the root body when `plan` is `None`, else rebuilds from a plan document or path. `resolve(graph, node=None)` runs the `auto_resolve` frontier or a node's prerequisite closure, updates `value` and `provisional` in place, recomputes after fan-out, and writes no run log. `set_auto_resolve(graph, node)` marks only that node. `override(graph, node=None, params=..., policy=...)` targets the root or one node and invalidates that node and its descendants; `reset(...)` restores declared or base values and invalidates the same subtree. `export(graph, path=None, *, values=False)` returns or writes the no-value inspection plan; `values=True` keeps bound values for the run-configuration plan. The run-configuration plan keeps `flow-plan/2`; the inspection plan needs a schema version. `run(graph, *, cancel=None)` executes everything, ignores `auto_resolve`, clears provisional values, and writes a complete log. Cancel is a caller-owned `threading.Event`; the executor keeps no active-run registry. A requested cancel returns a `Run` with `status="cancelled"` and does not raise; `RunStatus` gains `cancelled`. `CP-056` owns the stop/retry/skip/drop detail; a running body is not preempted. Executor keywords carry run options and pools. Plan comparison is external: plans are plain JSON. `find(...)` selects a node by identity; `blocked` pairs stopped nodes with unresolved dependencies; `partial` is true while any node lacks a value. `children` returns a node's direct dependents by identity — the nodes whose arguments hold its value — the forward complement to `blocked`.
+The executor carries seven operations:
 
-The old entry points leave the public surface: `execute_flow` becomes `construct` plus `run`, `plan_document` becomes `construct` plus `resolve`, `execute_plan` becomes `construct(..., plan=...)` plus `run`, and `apply_override` becomes `override`; `diff_plans` leaves without a replacement because exported plans are compared with external tools. `RunOptions` and `NodePolicy` become keyword options and `@node` or plan fields; `NodeIdentity` becomes a `FlowNode`. The graph substrate (`GraphFuture`, `GraphPool`) stays a separate low-level package.
+- `construct(node, *args, plan=None, **kwargs)` runs the root body when `plan`
+  is `None`; otherwise it rebuilds the graph from a plan document or path,
+  validates that document against the published JSON Schema, and rejects an
+  unknown input, node, or setting before execution.
+- `resolve(graph, node=None)` runs the `auto_resolve` frontier, or one node's
+  prerequisite closure, updates `value` and `provisional` in place, recomputes
+  after fan-out, and writes no run log.
+- `set_auto_resolve(graph, node)` marks only that node.
+- `override(graph, node, params=..., policy=...)` targets one node by identity,
+  or the root when `node` is `None`, and invalidates that node and its
+  descendants. A bare name is not a target. A parameter the code bound
+  explicitly is read-only with its reason, so an override naming it is refused
+  before the run, never dropped.
+- `reset(graph, node)` restores declared or base values and invalidates the
+  same subtree.
+- `export(graph, path=None, *, values=False)` returns or writes the inspection
+  plan, the same document with values omitted; `values=True` keeps the bound
+  values for the run-configuration plan.
+- `run(graph, *, cancel=None)` executes everything, ignores `auto_resolve`,
+  clears provisional values, and writes a complete log. `cancel` is a
+  caller-owned `threading.Event`; the executor keeps no active-run registry, a
+  requested cancel returns a `Run` with `status="cancelled"` and does not raise,
+  a running body is not preempted, and `CP-056` owns the stop/retry/skip/drop
+  detail.
+
+Both exports carry `flow-plan/3`, a graph document: root input values, per-node
+parameters and policy, and `auto_resolve`; no executor setting. `value` is
+optional, so the inspection plan is the same document with it omitted. Every
+settable parameter appears with its type, required flag, and default; a value
+supplied by another step is not settable.
+
+Executor keywords carry the execution settings — `pool`, `max_workers`,
+`process_workers`, `log`, `summary`, `fixed_clock`, `name`. Precedence is an
+explicit value in code, then plan policy, then an `@node` keyword, then the
+built-in default.
+
+Plan and run comparison are external: plans and run logs are plain JSON, and
+`RunLog` ships no comparison member. `find(...)` selects a node by identity;
+`blocked` pairs stopped nodes with unresolved dependencies; `partial` is true
+while any node lacks a value; `children` returns a node's direct dependents by
+identity — the nodes whose arguments hold its value, the forward complement to
+`blocked`.
+
+The old entry points leave the public surface:
+
+| Leaves | Replacement |
+|---|---|
+| `execute_flow` | `construct` plus `run` |
+| `plan_document` | `construct` plus `resolve` |
+| `execute_plan` | `construct(..., plan=...)` plus `run` |
+| `apply_override` | `override` |
+| `diff_plans` | none; exported plans are compared with external tools |
+| `plan_manifest` | none; the no-value `export` is the plan |
+| `RunOptions`, `NodePolicy` | `FlowExecutor` keywords, `@node` keywords, plan fields |
+| `NodeIdentity` | `FlowNode` |
+
+The graph substrate (`GraphFuture`, `GraphPool`) stays a separate low-level
+package.
 
 ## Use-case examples
 
@@ -123,6 +181,7 @@ with FlowExecutor(max_workers=1) as flow:
     flow.set_auto_resolve(graph, graph.find("expand"))
     flow.resolve(graph)
     plan = flow.export(graph)
+    assert plan["schema"] == "flow-plan/3"
     assert all("value" not in param for node in plan["nodes"] for param in node["params"])
     assert any(node["auto_resolve"] for node in plan["nodes"])
     loaded = flow.construct(campaign, plan=plan)
@@ -150,7 +209,7 @@ with FlowExecutor(max_workers=2) as flow:
     run = flow.run(graph, cancel=stop)
 ```
 
-**Coverage — planning and plan edit.** Value-bearing export feeds the plan helpers for manifest, override, and `plan.json` (`CP-031`..`CP-034`); plan comparison is external (`CP-035`).
+**Coverage — planning and plan edit.** The value-bearing export is the plan: it lists every settable input and feeds the override and `plan.json` (`CP-031`, `CP-033`, `CP-034`); plan comparison is external (`CP-035`).
 
 ```python
 with FlowExecutor() as flow:
@@ -179,4 +238,4 @@ headless = run_flow(project / "flows.py", flow_name="campaign", cwd=project, pla
 # GUI cancel: await jobs.cancel(job_id)
 ```
 
-Acceptance: examples run end to end; export reproduces the scope; `override` changes a settable parameter and `reset` restores it; `run()` writes a complete log and reuses no provisional value; cancel writes a complete `cancelled` log and affects only that run; only seven names are public.
+Acceptance: examples run end to end; export reproduces the scope, names `flow-plan/3`, and carries no executor setting; `override` changes a settable parameter and `reset` restores it; `run()` writes a complete log and reuses no provisional value; cancel writes a complete `cancelled` log and affects only that run; only seven names are public, and neither plan nor run comparison is.

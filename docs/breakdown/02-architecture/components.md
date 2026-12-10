@@ -43,7 +43,7 @@ The package decomposes into three engine subpackages, `ext`, `graph`, and `flow`
 - **`_context`** — `RunContext` plus `ContextVar` plumbing: run, node path, parent attempt, attempt token, worker markers. Workers and attempt threads restore the context.
 - **`process_pool`** — `ProcessGraphPool`: a `GraphPool` subclass on a `ProcessPoolExecutor` (`CP-022`); workers buffer records, the parent replays them at settle time; process workers cannot submit or return live futures.
 - **`_planning/dag`** — the construct-only plan pass: `_PlanPool`, scope guards, and node lookup; builds the DAG without running a node body (`CP-031`).
-- **`_planning/document`** — the `flow-plan/2` document interface: `plan_document`, `plan_manifest`, `apply_override`, `execute_plan` (`CP-026`, `CP-032`–`CP-035`).
+- **`_planning/document`** — the `flow-plan/2` document interface: `plan_document`, `plan_manifest`, `apply_override`, `execute_plan` (`CP-026`, `CP-031`, `CP-033`–`CP-035`).
 - **`_planning/schema`** — `plan_schema()`: the schema built from plain data, so the engine keeps zero runtime dependencies; the checked-in artifact is generated from it.
 
 ## `flow_runner` — the headless run API and CLI

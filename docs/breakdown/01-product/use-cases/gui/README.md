@@ -6,13 +6,12 @@ The browser is presentation and a process boundary over the core; it does not ow
 
 | Order | Core use case | GUI realization |
 |---|---|---|
-| 1 | (See a flow before it runs) `CP-031` | Draw the plan as a simple graph. |
-| 2 | (Extract what a flow can be tuned with) `CP-032` | Show root inputs and unbound node parameters. |
-| 3 | (Override an input for one node occurrence) `CP-033` | Edit one occurrence; code-bound values stay read-only. |
-| 4 | (See an override's effect before the run) `CP-034` | Re-evaluate and show the new plan. |
-| 5 | (Set a run's parameters outside the code) `CP-026` | Apply the edited plan to the run. |
-| 6 | Execution use cases `CP-016`..`CP-027`, `CP-029`, `CP-030` | Execute the selected flow; show the outcome (`CP-024`). |
-| 7 | (Save and load an inspection plan) `CP-055` | Export and import the plan document. |
+| 1 | (See a flow before it runs) `CP-031` | Draw the plan as a simple graph and list every settable input with its type and default; code-bound values stay read-only. |
+| 2 | (Override an input for one node occurrence) `CP-033` | Edit one occurrence; code-bound values stay read-only. |
+| 3 | (See an override's effect before the run) `CP-034` | Re-evaluate and show the new plan. |
+| 4 | (Set a flow's parameters outside the code) `CP-026` | Apply the edited plan to the run. |
+| 5 | Execution use cases `CP-016`..`CP-027`, `CP-029`, `CP-030` | Execute the selected flow; show the outcome (`CP-024`). |
+| 6 | (Save and load an inspection plan) `CP-055` | Export and import the plan document. |
 
 ## GUI-only behavior
 

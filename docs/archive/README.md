@@ -1,11 +1,11 @@
-<!-- GENERATED FILE — do not edit. Regenerate with pb-registers. -->
+<!-- GENERATED FILE — do not edit. Regenerate with `bdf registers`. -->
 
 # Decision Stream
 
 Flat, dated history of every committed design choice. Current state lives
 in the layer leaves named by each record's `state:` field.
 
-Records live in the cold-storage archive; extract one with `pb archive read <ID>`.
+Records live in the cold-storage archive; extract one with `bdf archive read <ID>`.
 
 ## By Layer
 

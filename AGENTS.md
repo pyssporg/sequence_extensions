@@ -62,8 +62,8 @@ deterministic policy, and a JSON-lines run log, local or at HPC.
 - **Per-node policy goes through the plan.** Edits live in
   `state.plan.nodes[].policy` and reach the engine as `RunOptions.node_policies`,
   keyed by node identity (name, path, instance) so each edit targets one
-  occurrence; name-wide overrides remain an engine capability, not the GUI
-  default. Never mutate `NodeFunction` attributes.
+  occurrence; there is no name-wide form. Never mutate `NodeFunction`
+  attributes.
 - **Offline UI.** No CDN links, no network assets, no build step.
 - **Boring code.** Standard library first, minimal dependencies, no speculative
   abstractions.

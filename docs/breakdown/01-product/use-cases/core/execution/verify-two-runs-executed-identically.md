@@ -2,7 +2,7 @@
 id: CP-025
 type: capability
 title: Verify two runs executed identically
-summary: Same code and same inputs must execute the same — every step, every attempt, same outcomes — with completion order, clock readings, and placement never counting as differences
+summary: A re-run of the same code and inputs records the same execution facts, while order, clock, and placement stay out of those facts, so verification is an ordinary external diff
 date: 2026-10-14
 status: current
 ---
@@ -12,43 +12,46 @@ status: current
 ## Purpose
 
 The engineer re-running a campaign after a move or upgrade uses this capability
-to decide whether it executed identically; without it, line-by-line comparison
-reports order, clock, and placement noise as differences.
+to get execution facts that a plain comparison can verify; without it, order,
+clock, and placement noise hides whether the run really changed.
 
 ---
 
-Two runs of the same campaign on the same code and inputs compare equal when
-completion order, clock readings, durations, and where work ran are excluded.
+A re-run of the same campaign on the same code and inputs records the same
+execution facts; comparing two runs is an ordinary external diff.
 
 **The request** is "did this re-run execute the same as before?"
 
-**The goal** is to pinpoint a real difference instead of the noise that
-line-by-line comparison reports.
+**The goal** is execution facts that survive a plain comparison: the same code
+and inputs give the same facts, and timing noise never enters them.
 
-**The observable outcome** is that two runs of the same campaign on the same
-code and inputs compare equal; a different outcome is pinpointed as step path,
-inputs, attempt, and exactly which facts differ; and the comparison is plain
-data.
+**The observable outcome** is that the run log carries each step's execution
+facts — path, inputs, attempt, status, and outcome — as plain JSON; completion
+order, clock readings, durations, placement, and the run's own identity stay
+out of those facts; and any external tool can compare two logs without the
+engine's help.
 
-1. Two runs of the same campaign on the same code and inputs compare equal.
-2. A different outcome is pinpointed as step path, inputs, attempt, and exactly
-   which facts differ.
-3. Work in one run but not the other is listed.
-4. Repeated identical executions are counted, not collapsed, so a changed
+1. Two runs of the same campaign on the same code and inputs record the same
+   execution facts.
+2. Completion order, clock readings, durations, placement, and the run's own
+   identity never count as execution facts.
+3. Repeated identical executions are counted, not collapsed, so a changed
    fan-out count shows as an extra or missing occurrence.
-5. Completion order, clock readings, durations, placement, and the run's own
-   identity never count as differences; the comparison is plain data,
-   printable, storable, and passable to other tools, and it never executes
-   anything.
+4. The log is plain JSON: printable, storable, and diffable by any external
+   tool; the product ships no comparison feature and never compares for the
+   caller.
+5. The log is written by the run itself; verification never re-executes,
+   repairs, or rewrites it.
 
-**The evidence** is `tests/flow/test_runlog_tools.py` — two real two-stage runs
-compare equal; a flaky difference pinpointed to step path, inputs, attempt, and
-fields; extra work listed; timing-only differences ignored; what counts as equal
-stated as policy; `tests/flow/test_hardening.py` — a changed number of identical
-calls and a reordered multiset.
+**The evidence** is `tests/e2e/test_flows.py` — the same flow gives the same
+bytes twice; `tests/e2e/golden.py` — a byte comparison against a stored golden
+log; `tests/flow/test_hardening.py` — a changed number of identical calls and a
+reordered multiset. The engine still exports a semantic comparison helper
+today; the public-surface change removes it.
 
 **Where it fits.** The compact account of one run is
-(See what a run did) `CP-024`.
+(See what a run did) `CP-024`, and byte stability for reference storage is
+(Keep a run log byte-stable for reference storage) `CP-029`.
 
-**Where it strains.** The comparison never executes anything, so it cannot prove
-a difference is harmless; re-running completed work is out of scope.
+**Where it strains.** Verification is done outside the engine, so the product
+cannot prove a difference harmless; re-running completed work is out of scope.
