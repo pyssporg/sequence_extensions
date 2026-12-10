@@ -24,10 +24,9 @@ A caller inspects a flow before running it and receives the reachable structure,
 **The observable outcome** is that the caller sees the structure several levels deep and the values of cheap steps; a step that cannot run yet names the dependency it waits on; a later run recomputes every value and writes the record the inspection did not.
 
 1. Nested work created inside cheap steps appears several levels deep.
-2. A step that has not run is reported with its unmet dependency, never a made-up value.
+2. A step that has not run is reported with its unmet dependency, never a made-up value; a whole-flow answer says whether every step has a value.
 3. Inspection produces no run record.
 4. A later full run recomputes every value instead of reusing an inspection value.
-5. An unopened expensive step keeps its inner work hidden until it is opened on demand.
 
 **The evidence** is that the public inspection path is not yet built, so no test yet proves this behaviour.
 

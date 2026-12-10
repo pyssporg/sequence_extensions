@@ -4,7 +4,7 @@ What users need — the use-case catalog and capability leaves for the library, 
 
 ## Ask
 
-"What do users need?" — the core engine use cases (`use-cases/core/`, `CP-016`..`CP-027`, `CP-029`, `CP-030`, `CP-056`, `CP-045`..`CP-051`, `CP-055`), the shell application (`CP-028`, `use-cases/shell/`), the headless run unit (`CP-057`, `use-cases/headless/`), the GUI simple plan view (`CP-038`) and the browser realization list (`use-cases/gui/README.md`), the planning journeys (`planning/`, `CP-031`..`CP-035`), and the GUI requirements (`gui-application/`, `REQ-001`..`REQ-004`).
+"What do users need?" — the core engine use cases (`use-cases/core/`, `CP-016`..`CP-027`, `CP-029`, `CP-030`, `CP-056`, `CP-045`, `CP-049`, `CP-051`, `CP-055`), the planning journeys (`use-cases/core/planning/`, `CP-031`..`CP-035`), the shell application (`CP-028`, `use-cases/shell/`), the headless run unit (`CP-057`, `use-cases/headless/`), the GUI simple plan view (`CP-038`), live progress (`CP-062`) and the browser realization list (`use-cases/gui/README.md`), and the one GUI requirement (`gui-application/`, `REQ-002`).
 
 ## When to Read
 
@@ -17,12 +17,3 @@ What users need — the use-case catalog and capability leaves for the library, 
 - Not the delivered surface or the design: `02-architecture/`.
 - Not how the code is written: `03-implementation/`.
 - Scope and vision: `00-intent/` (INFO-001).
-
-## Contents
-
-<!-- pb:index:start -->
-<!-- GENERATED FILE — do not edit. Regenerate with pb-registers. -->
-- [gui-application](gui-application/README.md)
-- [planning](planning/README.md)
-- [use-cases](use-cases/README.md)
-<!-- pb:index:end -->

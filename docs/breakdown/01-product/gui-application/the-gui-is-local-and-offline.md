@@ -9,9 +9,14 @@ status: current
 
 # The GUI is local and offline
 
-The server binds to localhost, serves every asset itself, sends no telemetry, and starts from one explicit command.
+## Purpose
 
-- **Promise:** flow code and parameters never leave the machine, and the browser loads no remote asset.
-- **Why it matters:** flow definitions are project-internal, and an air-gapped operator still gets the full UI.
-- **Violated by:** a non-local bind default, a CDN link, or any outbound call from the page.
-- **Notice:** the start command names the project root and the address to open (`INFO-042`), and the page makes no external request.
+The operator who must run the GUI on an offline machine uses this requirement to know nothing leaves it; without it, flow code could leave without a trace.
+
+---
+
+The GUI works on a machine with no network access: every asset comes from the machine itself, no telemetry or flow data is sent out, and flow code and parameters never leave the machine.
+
+- Flow definitions are project-internal, and an air-gapped operator still needs the full UI.
+- A remote asset, an outbound call from the page, or flow data leaving the machine violates the requirement.
+- The page makes no external request, and the tool starts from one explicit local command.

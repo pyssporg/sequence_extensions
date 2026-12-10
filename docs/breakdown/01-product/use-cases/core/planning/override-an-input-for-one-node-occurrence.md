@@ -41,7 +41,7 @@ is never overridden.
 2. A change that names only the step reaches every occurrence of that name.
 3. A target that leaves out either the step or the occurrence, or names a call
    absent from the plan, is rejected before the run starts.
-4. A value the flow's code passes explicitly is never overridden.
+4. A value the flow's code passes explicitly is never overridden, is shown read-only with a reason, and no edit is discarded silently.
 5. The edit changes the plan's inputs and settings, not the code; the run starts
    only after the edited plan is accepted.
 

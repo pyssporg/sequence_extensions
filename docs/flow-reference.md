@@ -293,7 +293,7 @@ run = execute_flow(
 Resolution precedence (exact-identity plan policy over name-wide plan policy,
 then the `@node` keyword, `node_defaults`, and the built-in default) is owned by
 the [flow engine](breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md);
-the per-occurrence rule is in [override an input for one node occurrence](breakdown/01-product/planning/override-an-input-for-one-node-occurrence.md).
+the per-occurrence rule is in [override an input for one node occurrence](breakdown/01-product/use-cases/core/planning/override-an-input-for-one-node-occurrence.md).
 
 `fixed_clock = true` opts a run into **reference mode**: an identical run
 produces a byte-identical log, with the run id pinned to `<node>-fixed`. The
@@ -345,9 +345,9 @@ run = execute_plan(campaign, json.loads(Path("plan.json").read_text()), log="run
 
 The capabilities — preview the graph, extract settable inputs, override one
 occurrence, see an override's effect, and diff two plan exports — are owned by
-[see a flow](breakdown/01-product/planning/see-a-flow-before-it-runs.md),
-[extract](breakdown/01-product/planning/extract-what-a-flow-can-be-tuned-with.md),
-[override](breakdown/01-product/planning/override-an-input-for-one-node-occurrence.md),
-[see an override's effect](breakdown/01-product/planning/see-an-override-s-effect-before-the-run.md),
-and [diff two plan exports](breakdown/01-product/planning/diff-two-plan-exports.md). The function
+[see a flow](breakdown/01-product/use-cases/core/planning/see-a-flow-before-it-runs.md),
+[extract](breakdown/01-product/use-cases/core/planning/extract-what-a-flow-can-be-tuned-with.md),
+[override](breakdown/01-product/use-cases/core/planning/override-an-input-for-one-node-occurrence.md),
+[see an override's effect](breakdown/01-product/use-cases/core/planning/see-an-override-s-effect-before-the-run.md),
+and [diff two plan exports](breakdown/01-product/use-cases/core/planning/diff-two-plan-exports.md). The function
 contracts and wire shape are in [API.md](API.md).

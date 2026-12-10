@@ -52,7 +52,7 @@ go into `plan.nodes[].policy` and reach the engine as
 `RunOptions.node_policies`; edits target one occurrence by identity
 (`name #instance`). The override semantics are owned by
 [how overrides reach the engine](breakdown/02-architecture/gui-application/how-overrides-reach-the-engine.md)
-and [override an input for one node occurrence](breakdown/01-product/planning/override-an-input-for-one-node-occurrence.md).
+and [override an input for one node occurrence](breakdown/01-product/use-cases/core/planning/override-an-input-for-one-node-occurrence.md).
 
 Run options (`max_workers`, `summary`, `fixed_clock`, run-level
 `retries`/`retry_delay_seconds`/`timeout`) are bound directly to the plan's

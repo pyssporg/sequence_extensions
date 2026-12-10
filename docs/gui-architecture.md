@@ -12,7 +12,7 @@ confinement, and the one-way engine border are owned by
 and [how the GUI stays decoupled from the engine](breakdown/02-architecture/gui-application/how-the-gui-stays-decoupled-from-the-engine.md).
 Explicit code bindings are not overridable; the override route and its
 precedence are owned by [how overrides reach the engine](breakdown/02-architecture/gui-application/how-overrides-reach-the-engine.md)
-and [override an input for one node occurrence](breakdown/01-product/planning/override-an-input-for-one-node-occurrence.md).
+and [override an input for one node occurrence](breakdown/01-product/use-cases/core/planning/override-an-input-for-one-node-occurrence.md).
 
 ## Wire contract
 

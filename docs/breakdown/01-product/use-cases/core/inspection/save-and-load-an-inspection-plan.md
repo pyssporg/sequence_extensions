@@ -15,19 +15,17 @@ The program author resuming an inspection uses this capability to save its plan 
 
 ---
 
-A caller saves the inspected flow as a plan and later rebuilds it from that plan in another process. The plan is the portable inspection state: which steps were opened, the inputs, and the settings each step will run with. It carries no inspection values. Loading rebuilds a partial inspection, and re-opening runs only the steps the saved plan had opened. A later run ignores the saved scope and executes every step.
+A caller saves the inspected flow as a plan and later rebuilds it from that plan in another process. The plan is the portable inspection state: which steps were opened, the inputs, and the settings each step will run with. It carries no inspection values. Loading rebuilds a partial inspection from the saved scope; the opened-step rule is (Control what an inspection may execute) `CP-049`, and the run boundary is (Inspect a flow before a run) `CP-045`.
 
 **The request** is "save this inspection so I can load it later."
 
 **The goal** is to resume the chosen inspection without deciding every step again.
 
-**The observable outcome** is that a plan file round-trips the opened scope, the inputs, and per-step settings; loading it rebuilds the inspection; a run executes every step and reuses no inspection value.
+**The observable outcome** is that a plan file round-trips the opened scope, the inputs, and per-step settings; loading it rebuilds the inspection; no inspection value is saved.
 
 1. The saved plan records which steps were opened, the inputs, and per-step settings.
 2. It carries no inspection values.
 3. Loading it in another process rebuilds the same inspection.
-4. Re-opening runs only the steps the plan had opened.
-5. A later run ignores the saved scope and executes every step.
 
 **The evidence** is that the public inspection path is not yet built, so no test yet proves that a saved plan round-trips.
 

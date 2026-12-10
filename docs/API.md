@@ -1049,7 +1049,7 @@ Run ids keep the form `<name>-<UTC timestamp>-<short uuid>` (`<name>-fixed` in r
 
 ### Configuration
 
-There is no global configuration: run-level knobs travel with `execute_flow` (`RunOptions`), and node defaults come from `node_defaults`, the decorator, or the plan's per-node policy. Resolution and precedence are owned by the [flow engine](breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md); plan identity rules are owned by [override an input for one node occurrence](breakdown/01-product/planning/override-an-input-for-one-node-occurrence.md).
+There is no global configuration: run-level knobs travel with `execute_flow` (`RunOptions`), and node defaults come from `node_defaults`, the decorator, or the plan's per-node policy. Resolution and precedence are owned by the [flow engine](breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md); plan identity rules are owned by [override an input for one node occurrence](breakdown/01-product/use-cases/core/planning/override-an-input-for-one-node-occurrence.md).
 
 ```python
 RunOptions(

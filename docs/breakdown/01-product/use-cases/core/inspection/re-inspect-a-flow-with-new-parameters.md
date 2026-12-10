@@ -21,16 +21,16 @@ A caller changes a settable parameter and inspects again; the work the parameter
 
 **The goal** is to choose a configuration, or restore a parameter to its declared value, before committing to the run.
 
-**The observable outcome** is that the inspection reflects the new parameter, restoring it returns the declared value, and the expensive steps stay unrun.
+**The observable outcome** is that the inspection reflects the new parameter, restoring it returns the declared value, and results computed from the old value do not survive.
 
-1. Changing a parameter updates the nested work it controls.
+1. Changing a parameter clears results computed from its old value and updates the nested work it controls.
 2. The same code and parameter always produce the same inspection.
-3. Restoring the parameter returns the declared value and the original work.
-4. Expensive steps stay unrun throughout.
+3. Restoring the parameter clears the substituted value, returns the declared value, and leaves results that did not depend on it untouched.
+4. Steps that depended on cleared work wait again rather than reuse it.
 5. A parameter that only reaches an unopened step cannot be observed.
 
 **The evidence** is that the public inspection path is not yet built, so no test yet proves re-inspection.
 
-**Where it fits.** It extends (Inspect a flow before a run) `CP-045`, uses (Control what an inspection may execute) `CP-049`, and relies on (Discard work an input change invalidates) `CP-060` to clear results from the old value.
+**Where it fits.** It extends (Inspect a flow before a run) `CP-045` and uses (Control what an inspection may execute) `CP-049`.
 
 **Where it strains.** A parameter that only affects an unopened step cannot be observed.

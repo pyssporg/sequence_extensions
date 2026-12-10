@@ -38,7 +38,7 @@ no step and writes no run record; and work created inside a step is absent.
    dependency feeds the input box.
 3. Input values and effective policy are readable on the box or when it is
    selected.
-4. Producing the graph runs no step and writes no run record.
+4. Producing the graph runs no step and writes no run record, and Execute stays unavailable until a preview exists.
 5. Work created inside a step does not appear; that deeper view is (Inspect a
    flow before a run) `CP-045`.
 
