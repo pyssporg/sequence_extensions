@@ -42,9 +42,9 @@ and a selection of the records of interest, all as plain data.
    to other tools; the account summarizes and does not re-run or repair
    anything.
 
-**The evidence** is `tests/flow/test_runlog_tools.py` — selection by record
-kind, step, path, status, and attempt; per-path account; skipped and interrupted
-runs; plain-data output; the same over records the engine wrote.
+**The evidence** is `tests/flow/test_runlog_tools.py` — selection by step,
+path, status, and attempt; per-path account; skipped and interrupted runs;
+plain-data output; the same over records the engine wrote.
 
 **Where it fits.** The record itself and its completeness is
 (Audit a run) `CP-020`; comparing two runs is

@@ -31,17 +31,17 @@ explicitly in code keep winning.
 
 **The observable outcome** is that a change aimed at the second evaluation
 changes exactly that call and leaves the other evaluations untouched; a change
-that names only the step changes every occurrence of that name; a target that
-leaves out either the step or the occurrence, or names a call absent from the
-plan, is rejected before the run starts; and a value the code passes explicitly
-is never overridden.
+that names only the step changes every occurrence of that name; an ambiguous
+target, or one naming a call absent from the plan, is rejected before the run
+starts; and a value the code passes explicitly is never overridden.
 
 1. A change aimed at the second evaluation reaches only that call; the other
    evaluations keep their values.
 2. A change that names only the step reaches every occurrence of that name.
-3. A target that leaves out either the step or the occurrence, or names a call
-   absent from the plan, is rejected before the run starts.
-4. A value the flow's code passes explicitly is never overridden, is shown read-only with a reason, and no edit is discarded silently.
+3. An ambiguous target, or one naming a call absent from the plan, is rejected
+   before the run starts.
+4. A value the flow's code passes explicitly is never overridden; the operator
+   can see that it cannot be changed and why, and no edit is discarded silently.
 5. The edit changes the plan's inputs and settings, not the code; the run starts
    only after the edited plan is accepted.
 

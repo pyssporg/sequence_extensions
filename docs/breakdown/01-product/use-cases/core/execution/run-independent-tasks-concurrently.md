@@ -33,11 +33,10 @@ finished.
 
 1. Six parallel 0.15 s steps finish under 0.6 s while the same work in series
    needs at least 0.9 s.
-2. A concurrency limit of one serializes two 0.1 s steps to at least 0.2 s.
-3. Each attempt's record names where it ran.
-4. The run returns only after every step it launched has finished.
-5. More ready work than the limit waits; the run still returns only after all of
-   it finishes.
+2. Each attempt's record names where it ran.
+3. The run returns only after every step it launched has finished.
+4. More ready work than can run at once waits; the run still returns only after
+   all of it finishes.
 
 **The evidence** is `tests/flow/test_node.py::test_submit_runs_concurrently`;
 `tests/flow/test_run.py::test_max_workers_bounds_concurrency`;

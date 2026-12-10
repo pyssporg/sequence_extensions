@@ -19,8 +19,9 @@ what will run is to start it.
 
 A non-programmer handed a predefined campaign asks what the run will do before
 it starts: which steps, in what order, and how many copies of each. The answer
-is one plan that shows the whole shape and the values that will feed it, with no
-step executed, no data touched, and no run record written.
+is one plan that describes the whole shape and the values that will feed it. The
+plan is a description, not a run: producing it executes no step, touches no run
+data, and writes no run record.
 
 **The request** is "show me what this run will do before it starts" — which
 steps, in which order, how many copies of each.
@@ -29,15 +30,16 @@ steps, in which order, how many copies of each.
 executed, no data touched, and no run record written.
 
 **The observable outcome** is one plan listing every step the run would take, in
-run order, with each step's kind, effective policy, and incoming dependencies as
-explicit links; how many copies of a repeated step will run is visible; the same
-flow and inputs give the same plan; and producing it executes no step's work,
-touches no run data, and writes no run record.
+run order, with each step, the policy that will apply, and what it waits on
+visible; how many copies of a repeated step will run is visible; the same flow
+and inputs give the same plan;
+and producing it executes no step's work, touches no run data, and writes no run
+record.
 
-1. Every step the run would take appears once, in run order, with its kind and
-   effective policy.
-2. Dependencies appear as explicit links, so a verifier can see which step waits
-   on which and how many copies of a repeated step will run.
+1. Every step the run would take appears once, in run order, with the policy
+   that will apply.
+2. A verifier can see which step waits on which and how many copies of a
+   repeated step will run.
 3. The same flow and inputs produce the same plan every time.
 4. Producing the plan executes no step's work, touches no run data, and writes
    no run record.

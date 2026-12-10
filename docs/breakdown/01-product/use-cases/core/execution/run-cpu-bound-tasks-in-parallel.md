@@ -38,9 +38,9 @@ including attempts that ran on another core.
 4. A budget failure from another core still names its step and its attempt.
 5. Work that cannot be moved to another core is recorded skipped at once.
 
-**The evidence** is `tests/flow/test_process_pool.py` — results, retry and error
-record replay, dependency skip, dispatch failure, timeout transport, exit
-cancellation, wall-time gain.
+**The evidence** is `tests/flow/test_process_pool.py` — results, retries and
+error records, dependency skips, a budget failure carried back from another
+core, and wall-time gain.
 
 **Where it fits.** Thread-mode concurrency and limits are
 (Run independent tasks concurrently) `CP-017` and

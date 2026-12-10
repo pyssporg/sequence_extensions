@@ -26,10 +26,10 @@ A caller inspects a flow before running it and receives the reachable structure,
 1. Nested work created inside cheap steps appears several levels deep.
 2. A step that has not run is reported with its unmet dependency, never a made-up value; a whole-flow answer says whether every step has a value.
 3. Inspection produces no run record.
-4. A later full run recomputes every value instead of reusing an inspection value.
+4. A later full run produces its own values and its own run record, never reusing an inspection value.
 
 **The evidence** is that the public inspection path is not yet built, so no test yet proves this behaviour.
 
-**Where it fits.** It is used before a run; the GUI plan view is (See the plan as a simple graph) `CP-038`, and what the inspection may open is (Control what an inspection may execute) `CP-049`.
+**Where it fits.** It is used before a run; a graphical view of the shape is (See the plan as a simple graph) `CP-038`, and what the inspection may open is (Control what an inspection may execute) `CP-049`.
 
 **Where it strains.** An unopened expensive step hides its inner work, and an impure step can differ from the later run.

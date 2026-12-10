@@ -48,9 +48,9 @@ supplied before a run.
 
 **The evidence** is `tests/flow/test_plan_document.py`.
 
-**Where it fits.** This leaf owns the pre-execution input survey. The plan it is
-read from is (See a flow before it runs) `CP-031`, and overriding those inputs is
-(Override an input for one node occurrence) `CP-033`.
+**Where it fits.** This leaf owns the pre-execution input survey. It is part of
+the pre-run view (See a flow before it runs) `CP-031`, and choosing values for
+those inputs is (Override an input for one node occurrence) `CP-033`.
 
 **Where it strains.** The list describes only what can be set before the run; it
 does not choose values, and a required input left empty stops the run before it

@@ -42,18 +42,18 @@ as under way only after the last attempt appears.
    appears.
 5. Looking away and coming back does not lose attempts already shown.
 
-**The evidence** is `tests/gui/test_jobs.py`: it drives a fake run to
-completion and proves ordered log records and replay from a later index without
-losing or duplicating records. `tests/gui/test_static.py::test_execute_payload_and_endpoints`
-only checks that the page opens a live event stream and wires its status, log,
-and done events. No test watches the page against a run that is still producing
-attempts, so live arrival itself, and the difference between a slow run and a
-stalled one, are not proven by a test; the ordered records and the page's
-stream wiring are.
+**The evidence** is `tests/gui/test_jobs.py`: it drives a scripted run to
+completion and proves that records arrive in order and that a viewer rejoining
+later neither loses nor duplicates them.
+`tests/gui/test_static.py::test_execute_payload_and_endpoints` only checks that
+the page subscribes to run updates. No test watches the page against a run that
+is still producing attempts, so live arrival itself, and the difference between
+a slow run and a stalled one, are not proven by a test; the ordered records and
+the page's subscription are.
 
-**Where it fits.** It sits after Execute starts a run from a previewed plan; the
-attempts it shows are the same record the batch path produces, and holding
-submitted work until Execute is (See a flow before it runs) `CP-031`.
+**Where it fits.** It sits after a run starts from a previewed plan; the
+attempts it shows come from the same run record the other surfaces produce, and
+holding a previewed plan from running is (See a flow before it runs) `CP-031`.
 
 **Where it strains.** A single long attempt shows nothing new until it finishes,
 so a very long step looks like no progress at all. A hang appears only as the

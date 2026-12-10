@@ -17,22 +17,21 @@ it, every run needs its own driver script.
 
 ---
 
-`flow-runner` is the standalone shell application: a Makefile, CI job, cron
-entry, or batch script starts a flow through it, chooses the plan and the flow
-on the command line, branches on the outcome, and archives the run log as its
-artifact. It consumes the core library and adds no core capability of its own.
+A Makefile, CI job, cron entry, or batch script starts a flow without a driver
+script per run: it names the plan and the flow when the run starts, branches on
+the outcome, and keeps the run log as its artifact.
 
 **The request** is "start this flow from the shell, with no driver script per
 run."
 
 **The goal** is to let one plan document per environment or variant carry the
-inputs, step policy, and run options, while the pipeline chooses where the flow
-is defined, which plan applies, and which flow to run, so the plan never stores
-that choice.
+inputs, step policy, and run options, while the pipeline still decides which
+code, which plan, and which flow apply, so a variant is a different plan and not
+a different flow.
 
 **The observable outcome** is that the pipeline starts the selected flow from a
 plan, gets the run's verdict when the process ends, and finds a complete run log
-at the location it chose.
+where it asked for one.
 
 1. The plan supplies the flow's inputs, so a variant is a different plan with no
    code change.
@@ -43,8 +42,8 @@ at the location it chose.
 4. A plan that is unreadable, in the wrong format, or does not fit the flow, or
    an unknown flow, stops before any step runs and is reported as a
    configuration error.
-5. When the process exits, it has named the verdict and the log location, and
-   the run log is complete.
+5. On exit, the run's verdict and the log location are reported, and the run
+   log is complete.
 
 **The evidence** is `tests/runner/test_runner.py`.
 

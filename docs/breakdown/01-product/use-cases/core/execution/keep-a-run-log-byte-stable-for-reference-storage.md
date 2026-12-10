@@ -17,9 +17,9 @@ readings, durations, and completion order dirty the tree.
 
 ---
 
-Reference mode pins run identity, timing, placement, and record order so that
-identical runs produce byte-identical log files, opt-in while normal runs keep
-real timestamps.
+An opt-in reference mode pins run identity, timing, placement, and record order
+so that identical runs produce byte-identical log files, while normal runs keep
+real values.
 
 **The request** is "store run logs as golden reference files in git without the
 tree churning."
@@ -33,28 +33,26 @@ it on affects only the top-level run.
 
 1. Reference mode is off by default; turning it on pins one run's identity,
    engine-written timing, placement, and record order.
-2. The run identity pins to a fixed name, so a sequential reference run
-   overwrites the same file with no accumulation, while two concurrent reference
-   writers are refused.
-3. Records are written at close in canonical order — run start, steps by
-   nesting path, parent attempt, attempt, and inputs, run end — with sequence
-   numbers assigned in that order.
-4. Nested mapping keys are sorted, mixed-type sets are ordered, and every line
-   is strict JSON so a lone surrogate cannot break a write.
-5. Two identical runs produce byte-identical files in both concurrency modes
-   alike; a reference run rejects run-level retries, and nested fan-out is
-   ordered by nesting path, parent attempt, attempt, and inputs.
+2. A sequential reference run overwrites the same file with no accumulation,
+   while two concurrent reference runs are refused.
+3. Records appear in one fixed order that does not depend on when work finished,
+   so the same run always writes the same sequence.
+4. Every line is valid JSON and stays stable across runs, including nested
+   mappings, mixed-type collections, and awkward text.
+5. Two identical runs produce byte-identical files whether work ran concurrently
+   or in series, and a reference run rejects run-level retries.
 
-**The evidence** is `tests/flow/test_runlog.py` — reference buffering, pinned
-timing and placement, canonical order; `tests/flow/test_run.py` — fixed-clock
-identity, timing, order, nested stability, and rejected run-level retries;
+**The evidence** is `tests/flow/test_runlog.py` — pinned timing and placement,
+canonical order; `tests/flow/test_run.py` — fixed-clock identity, timing, order,
+nested stability, and rejected run-level retries;
 `tests/flow/test_hardening.py` — cross-process fixed clock and mixed-set order;
 `tests/e2e/test_flows.py` — the same flow gives the same bytes twice.
 
 **Where it fits.** Semantic comparison of two runs is
-(Verify two runs executed identically) `CP-025`; the decision and its trade-offs
-are (Reference-mode decision) `DR-016`.
+(Verify two runs executed identically) `CP-025`; byte stability of nested fan-out
+is (Compose nodes — a node inside a node) `CP-030`; the decision and its
+trade-offs are (Reference-mode decision) `DR-016`.
 
-**Where it strains.** Reference mode is opt-in and writes to a fixed file name;
+**Where it strains.** Reference mode is opt-in and overwrites one file per run;
 normal runs keep real timestamps and placement, so only a reference run is
 byte-stable.

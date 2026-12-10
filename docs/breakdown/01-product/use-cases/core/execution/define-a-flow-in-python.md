@@ -37,10 +37,9 @@ starts.
    XML.
 2. Running the campaign returns its own result and leaves the run's record; a
    function used alone still returns its value and leaves no record.
-3. The same campaign runs again unchanged from the same code.
-4. An impossible policy choice is rejected before any run starts, naming the
+3. An impossible policy choice is rejected before any run starts, naming the
    choice.
-5. The campaign is Python; a schema, registry, or XML form is out of scope.
+4. The campaign is Python; a schema, registry, or XML form is out of scope.
 
 **The evidence** is `tests/flow/test_node.py` — how a step is declared, a
 function run alone, invalid policy; `tests/flow/test_run.py` — run identity,
@@ -50,7 +49,8 @@ to end.
 **Where it fits.** The concurrent execution of its steps is
 (Run independent tasks concurrently) `CP-017`; the retry and wall-budget policy
 is (Retry, back off, and bound a task) `CP-019`; the run's record is
-(Audit a run) `CP-020`.
+(Audit a run) `CP-020`; the same code and inputs executing the same way is
+(Verify two runs executed identically) `CP-025`.
 
 **Where it strains.** A campaign is Python; no schema, registry, or XML form is
 offered.

@@ -24,7 +24,7 @@ work needs, and a dependency finishes before its dependent starts.
 **The request** is "let the dependency shape be whatever the work needs:
 fan-out, fan-in, diamonds."
 
-**The goal** is to have a dependent finish before its dependent starts and to
+**The goal** is to have a dependency finish before its dependent starts and to
 reject a circular dependency when it is declared, not at deadlock.
 
 **The observable outcome** is that a dependent step never starts before its
@@ -36,8 +36,8 @@ circular dependency is rejected when declared.
 2. The dependency shape is whatever the work needs — fan-out, fan-in, diamonds,
    and one upstream shared by two dependents.
 3. A circular dependency is rejected when declared, not at deadlock.
-4. A pending result passed as an input, by position or by name, becomes a
-   dependency.
+4. An unfinished step's result passed as an argument, positionally or by name,
+   makes the dependent wait for it.
 5. A failed dependency does not let its dependents start; a cycle is rejected
    rather than broken.
 

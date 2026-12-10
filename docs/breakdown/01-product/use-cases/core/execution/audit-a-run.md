@@ -27,12 +27,13 @@ when.
 standard tools as one entry per line.
 
 **The observable outcome** is that the campaign's record holds 16 entries — an
-opening and a closing record, the root step, 7 simulate attempts (6 cases plus
-one retried), and 6 evaluations — and it is complete the moment the campaign
-returns, plain text, one entry per line, greppable and diffable.
+opening and a closing record, one for the campaign itself, 7 simulate attempts
+(6 cases plus one retried), and 6 evaluations — and it is complete the moment
+the campaign returns, plain text, one entry per line, greppable and diffable.
 
-1. The record holds 16 entries: an opening and a closing record, the root step,
-   7 simulate attempts (6 cases plus one retried), and 6 evaluations.
+1. The record holds 16 entries: an opening and a closing record, one for the
+   campaign itself, 7 simulate attempts (6 cases plus one retried), and 6
+   evaluations.
 2. Each case's attempts are numbered in order, and a failed first attempt is
    recorded before the successful one.
 3. A step whose dependency failed gets exactly one record marking it skipped.
@@ -42,7 +43,7 @@ returns, plain text, one entry per line, greppable and diffable.
    failure but does not re-run it.
 
 **The evidence** is `tests/flow/test_runlog.py` — serialization policy and
-writer thread safety; `tests/flow/test_run.py` — skipped records, bookends,
+concurrent writes; `tests/flow/test_run.py` — skipped records, bookends,
 summary mode; `tests/flow/test_acceptance.py` — full record assertions.
 
 **Where it fits.** The retry behavior that produces the attempts is

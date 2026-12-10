@@ -35,31 +35,32 @@ record.
 1. The whole tree is one run with one record: nested steps appear under their
    parents, the reused sub-workflow still runs on its own at top level, and
    starting a second run from inside an active run is refused.
-2. A step may return a value or a pending result; the pending result is awaited
-   by that step's attempt while other work continues, and asking for a result
-   that is not ready raises with guidance instead of deadlocking; a collection
-   of pending results resolves while preserving mapping and nesting shape and
-   can be returned or passed to a dependent step.
+2. A step may start other steps and return their unfinished results; the step
+   waits for those results while unrelated work continues, and asking for a
+   result that is not ready yet tells the caller instead of deadlocking; a
+   collection of unfinished results resolves while keeping its mapping and
+   nesting shape and can be returned or passed to a dependent step.
 3. Retry and wall-budget policy on a reused sub-workflow covers its whole
-   subtree: a retry re-executes the subtree with a new parent attempt, a timeout
-   drops late records from the abandoned subtree, and a failure is recorded once
-   for the sub-workflow and once for the failing child.
-4. Concurrent fan-out from a reused sub-workflow works at a concurrency limit of
-   one without a second capacity; work that must move to another core cannot
-   itself start nested work, so that fan-out is built in the parent.
-5. Reference-mode records stay byte-identical for identical nested fan-out,
-   ordered by nesting path, parent attempt, attempt, and inputs.
+   subtree: a retry re-runs the subtree as a new attempt of the sub-workflow, a
+   timeout drops late records from the abandoned subtree, and a failure is
+   recorded once for the sub-workflow and once for the failing child.
+4. Fan-out from a reused sub-workflow works even at a concurrency limit of one;
+   work that must move to another core cannot itself start nested work, so that
+   fan-out has to be started in the parent.
+5. Reference-mode records stay byte-identical for identical nested fan-out under
+   the rules of (Keep a run log byte-stable for reference storage) `CP-029`.
 
 **The evidence** is `tests/flow/test_nested.py` — three-level nesting, a reused
 sub-workflow fanning out at a concurrency limit of one, inline fan-out inside a
 step, collection forms plus a dependent step, sub-workflow retry, timeout, and
-failure, pending-subtree drain, container-of-pending-results rejection,
-fixed-clock nested fan-out; `tests/flow/test_node.py` — a started step fans out
-from inside another step; blocking on a pending result inside a step raises;
-incomplete plain-result return and plain-result dependency; exported pending
-result types; step policy and defaults; `tests/flow/test_run.py` — one record
-for nested steps, nested path and parent attempt, defaults across a nested tree,
-fixed-clock nested stability; `tests/flow/test_process_pool.py` — the test
+failure, a failed subtree's unfinished work, rejection of a returned collection
+of unfinished results, fixed-clock nested fan-out; `tests/flow/test_node.py` — a
+step fans out from inside another step; asking for an unfinished result inside a
+step fails with guidance; incomplete plain-result return and plain-result
+dependency; exported unfinished-result types; step policy and defaults;
+`tests/flow/test_run.py` — one record for nested steps, nested path and parent
+attempt, defaults across a nested tree, fixed-clock nested stability;
+`tests/flow/test_process_pool.py` — the test
 `test_execute_flow_inside_process_worker_is_rejected`.
 
 **Where it fits.** Concurrent runs at the top level are
