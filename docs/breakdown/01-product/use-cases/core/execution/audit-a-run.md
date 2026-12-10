@@ -26,21 +26,27 @@ when.
 **The goal** is to make the record outlive the run, readable later with
 standard tools as one entry per line.
 
-**The observable outcome** is that the campaign's record holds 16 entries — 2
-bookends, the root node, 7 simulate attempts (6 cases plus one retried), and 6
-evaluations; each case's attempts are numbered in order with a failed first
-attempt recorded before the successful one; a node whose dependency failed gets
-exactly one record marking it skipped; the record is complete the moment the
-campaign returns; and it is plain text, one entry per line, greppable and
-diffable.
+**The observable outcome** is that the campaign's record holds 16 entries — an
+opening and a closing record, the root step, 7 simulate attempts (6 cases plus
+one retried), and 6 evaluations — and it is complete the moment the campaign
+returns, plain text, one entry per line, greppable and diffable.
 
-**The evidence** is `tests/flow/test_runlog.py` — serialization policy, writer
-thread safety, schema 2; `tests/flow/test_run.py` — skipped records, bookends,
-summary mode; `tests/flow/test_acceptance.py` — full log assertions.
+1. The record holds 16 entries: an opening and a closing record, the root step,
+   7 simulate attempts (6 cases plus one retried), and 6 evaluations.
+2. Each case's attempts are numbered in order, and a failed first attempt is
+   recorded before the successful one.
+3. A step whose dependency failed gets exactly one record marking it skipped.
+4. The record is complete the moment the campaign returns, one plain-text entry
+   per line, greppable and diffable.
+5. A failed run still leaves the records it produced; the record explains the
+   failure but does not re-run it.
+
+**The evidence** is `tests/flow/test_runlog.py` — serialization policy and
+writer thread safety; `tests/flow/test_run.py` — skipped records, bookends,
+summary mode; `tests/flow/test_acceptance.py` — full record assertions.
 
 **Where it fits.** The retry behavior that produces the attempts is
 (Retry, back off, and bound a task) `CP-019`.
 
-**Where it strains.** Replay of a run is out of scope, and how the need is
-met belongs to (Shipped surface) `INFO-002` and
-(Engine design) `INFO-011`.
+**Where it strains.** Replay by re-execution is out of scope: the record proves
+what ran, and a re-run is a fresh run.

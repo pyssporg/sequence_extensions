@@ -2,7 +2,7 @@
 id: CP-031
 type: capability
 title: See a flow before it runs
-summary: The complete pre-execution task graph, fan-out width, and parameter values, as one plan document; nothing executed, no log written
+summary: The complete pre-run shape, how many copies of each step run, and the input values, as one plan; nothing executed and no run record written
 date: 2026-11-13
 status: current
 ---
@@ -12,36 +12,46 @@ status: current
 ## Purpose
 
 A non-programmer handed a predefined campaign uses this capability to see the
-complete task graph, fan-out width, and parameter values before the run starts,
-with nothing executed and no log written.
+run's full shape and inputs before it starts; without it, the only way to learn
+what will run is to start it.
 
 ---
 
-A non-programmer handed a predefined campaign asks: "show me what this run will
-do before it starts" — which tasks, in which order, how wide each fan-out. The
-answer is a complete picture of the run's task graph and fan-out width, with
-nothing executed, no data touched, no log written.
+A non-programmer handed a predefined campaign asks what the run will do before
+it starts: which steps, in what order, and how many copies of each. The answer
+is one plan that shows the whole shape and the values that will feed it, with no
+step executed, no data touched, and no run record written.
 
 **The request** is "show me what this run will do before it starts" — which
-tasks, in which order, how wide each fan-out.
+steps, in which order, how many copies of each.
 
-**The goal** is a complete picture of the run's task graph and fan-out width,
-with nothing executed, no data touched, no log written.
+**The goal** is a complete picture of the run's shape and inputs, with no step
+executed, no data touched, and no run record written.
 
-**The observable outcome** is that one plan document lists every node in bind
-order, its kind, its policy, and its incoming dependencies as explicit edges.
-The document is deterministic: the same flow and inputs give the same plan. The
-document validates against the published `flow-plan/2` JSON Schema, which the
-GUI consumes (Deliverables) `INFO-002`. The run's body executes nothing beyond
-pure orchestration during planning.
+**The observable outcome** is one plan listing every step the run would take, in
+run order, with each step's kind, effective policy, and incoming dependencies as
+explicit links; how many copies of a repeated step will run is visible; the same
+flow and inputs give the same plan; and producing it executes no step's work,
+touches no run data, and writes no run record.
+
+1. Every step the run would take appears once, in run order, with its kind and
+   effective policy.
+2. Dependencies appear as explicit links, so a verifier can see which step waits
+   on which and how many copies of a repeated step will run.
+3. The same flow and inputs produce the same plan every time.
+4. Producing the plan executes no step's work, touches no run data, and writes
+   no run record.
+5. The plan describes one run for the inputs it was given; changing the inputs
+   can change the shape, and the run record remains the executed truth (See what
+   a run did) `CP-024`.
 
 **The evidence** is `tests/flow/test_plan_document.py` and
 `tests/flow/test_plan_schema.py`.
 
 **Where it fits.** This leaf owns the pre-execution visibility need: the
-complete graph, fan-out width, and parameter surface before any node runs.
+complete shape, copy count, and input surface before any step runs. The browser
+presents it as (See the plan as a simple graph) `CP-038`; the settable inputs
+are (Extract what a flow can be tuned with) `CP-032`.
 
-**Where it strains.** How the plan pass works is
-(Flow engine — one node primitive over the graph substrate) `INFO-011` and
-(Build-mode plan pass: pre-execution flow graph for non-programmers) `IMP-023`.
-The run-log view of what a run did is (See what a run did) `CP-024`.
+**Where it strains.** The plan is only as complete as the work the inputs
+determine, and what a run actually did is (See what a run did) `CP-024`.

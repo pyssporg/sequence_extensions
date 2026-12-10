@@ -2,7 +2,7 @@
 id: CP-027
 type: capability
 title: Embed the engine in a host application
-summary: Host application calls execute_flow with per-call RunOptions, reads the returned Run — no service, no global configuration, no dependencies
+summary: A host program runs flows as a library, sets options per call, and reads each verdict in code — no service, no global configuration, no dependencies
 date: 2026-10-16
 status: current
 ---
@@ -18,8 +18,8 @@ a service, global configuration, or a parsed log.
 ---
 
 A service, notebook, or analysis application owns the process and runs flows as
-one component among others, calling `execute_flow` with per-call options and
-reading the returned `Run` without parsing the log.
+one component among others, setting options per call and reading the returned
+verdict without parsing the record.
 
 **The request** is "embed the engine in my application and read the result
 programmatically."
@@ -27,23 +27,30 @@ programmatically."
 **The goal** is to have no service, no global configuration to install or reset,
 and no runtime dependencies to deploy.
 
-**The observable outcome** is that
-`execute_flow(node, ..., options=RunOptions(...))` is the only run entry point,
-with no import-order constraint and no process-wide configuration; a successful
-call returns a `Run` with `result`, `run_id`, `node`, `status`, `log`,
-`duration_ms`, `attempt`, and `error`, while a failure raises with `.run`
-attached; per-tenant or per-request settings are different `RunOptions` values,
-with `node_defaults` carrying per-request node policy; the host picks the log
-directory per call and `log=None` disables run logging; runs run side by side in
-the host process (Run flows concurrently in one process) `CP-023` and CPU-bound
-work runs on `ProcessGraphPool` (Run CPU-bound tasks in parallel) `CP-022`; and
-the host deploys one import (Shipped surface) `INFO-002`.
+**The observable outcome** is that the host calls the library directly, with
+per-call settings, and gets a verdict back; no service, no import-order
+constraint, and no process-wide configuration is needed.
 
-**The evidence** is `tests/flow/test_run.py`; `tests/flow/test_options.py`.
+1. A host calls the library directly with per-call settings; no service, global
+   configuration, or import-order constraint is needed.
+2. A successful call returns the result and the run's identity; a failed call
+   raises and still exposes the run's report.
+3. Per-tenant or per-request settings are separate values per call, including
+   per-request step policy; the host chooses the record directory per call and
+   can turn recording off.
+4. Several campaigns run side by side in the host process, and compute-heavy
+   work uses several cores of one machine.
+5. The host deploys one import with no runtime dependencies; a host that needs
+   preview, plan editing, or job control builds those itself.
 
-**Where it fits.** The host archives run logs beside its own data or turns run
-logging off; CLI launch is (Start runs from a shell or pipeline) `CP-028`.
+**The evidence** is `tests/flow/test_run.py` — run identity, return value,
+failure carrying the run, recording on and off, concurrent runs;
+`tests/flow/test_options.py` — per-call options and per-request step policy.
 
-**Where it strains.** Running at HPC is
-(Running flows local and at HPC) `INFO-012`, and run options and
-node-default mechanics belong to (Engine design) `INFO-011`.
+**Where it fits.** Running campaigns side by side is
+(Run flows concurrently in one process) `CP-023`; compute-heavy work is
+(Run CPU-bound tasks in parallel) `CP-022`; shell launch is
+(Start runs from a shell or pipeline) `CP-028`.
+
+**Where it strains.** A host that needs preview, plan editing, or job control
+builds those itself, and running beyond one machine is out of scope.

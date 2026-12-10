@@ -19,26 +19,37 @@ work can stop another's and a shared context is corrupted.
 
 Several campaigns run at the same time in one process, for example a server
 handling two requests, each managing its own work by default while a caller may
-share one execution context.
+deliberately share one concurrency budget.
 
 **The request** is "run two campaigns at the same time without one interfering
 with the other."
 
 **The goal** is to let each campaign manage its own work by default, or share
-one execution context when the caller chooses, and to keep stopping one campaign
-from stopping the other.
+one concurrency budget when the caller chooses, and to keep stopping one
+campaign from stopping the other.
 
 **The observable outcome** is that both campaigns complete and each leaves a
 complete record of its run, and stopping one campaign's work does not stop the
 other's, whose spared work still completes.
+
+1. Two campaigns submitted at the same time both complete, and each leaves a
+   complete record of its own run.
+2. Stopping one campaign's work does not stop the other's, whose spared work
+   still completes.
+3. Each campaign manages its own work by default; a caller may deliberately
+   share one concurrency budget.
+4. A campaign that runs work on another core, and then stops, does not cancel
+   another campaign's queued work.
+5. Campaigns share one process and one machine; isolation across hosts is out of
+   scope.
 
 **The evidence** is
 `tests/flow/test_run.py::test_concurrent_runs_in_one_process`;
 `tests/flow/test_process_pool.py::test_concurrent_runs_one_process_pool_per_run`
 and `tests/graph/test_graph_future.py::test_pool_exit_spares_other_pools_nodes`.
 
-**Where it fits.** Concurrency limits and shared-context ownership are
+**Where it fits.** Concurrency limits and shared-budget ownership are
 (Bound the concurrency) `CP-021`.
 
-**Where it strains.** How the need is met belongs to
-(Shipped surface) `INFO-002` and (Engine design) `INFO-011`.
+**Where it strains.** Campaigns share one process and one machine; isolation
+across hosts is out of scope.

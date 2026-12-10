@@ -2,7 +2,7 @@
 id: CP-017
 type: capability
 title: Run independent tasks concurrently
-summary: Independent nodes inside one run execute at the same time; the run returns only once every node has finished
+summary: Independent steps inside one run execute at the same time; the run returns only once every step has finished
 date: 2026-10-14
 status: current
 ---
@@ -26,10 +26,18 @@ series."
 **The goal** is to keep each simulation independent, none needing another's
 result, and to let the run return only when all its work has finished.
 
-**The observable outcome** is that six parallel 0.15 s nodes finish under 0.6 s
-while sequential runs need at least 0.9 s; a concurrency limit of one serializes
-two 0.1 s nodes to at least 0.2 s; each attempt's record names the worker that
-ran it; and the run returns only after every node it launched has finished.
+**The observable outcome** is that six parallel 0.15 s steps finish under 0.6 s
+while the same work in series needs at least 0.9 s; each attempt's record names
+where it ran; and the run returns only after every step it launched has
+finished.
+
+1. Six parallel 0.15 s steps finish under 0.6 s while the same work in series
+   needs at least 0.9 s.
+2. A concurrency limit of one serializes two 0.1 s steps to at least 0.2 s.
+3. Each attempt's record names where it ran.
+4. The run returns only after every step it launched has finished.
+5. More ready work than the limit waits; the run still returns only after all of
+   it finishes.
 
 **The evidence** is `tests/flow/test_node.py::test_submit_runs_concurrently`;
 `tests/flow/test_run.py::test_max_workers_bounds_concurrency`;
@@ -40,5 +48,5 @@ ran it; and the run returns only after every node it launched has finished.
 (Bound the concurrency) `CP-021`; dependency ordering is
 (Order dependent tasks — general DAG) `CP-018`.
 
-**Where it strains.** How the need is met belongs to
-(Shipped surface) `INFO-002` and (Engine design) `INFO-011`.
+**Where it strains.** Concurrency is bounded by the caller's limit and one
+machine; work beyond the limit waits in the same run.

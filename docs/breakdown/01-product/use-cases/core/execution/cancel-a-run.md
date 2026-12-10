@@ -39,8 +39,9 @@ task already running is allowed to finish.
    (`CP-019`).
 5. A hard stop remains outside the engine.
 
-**The evidence** is `tests/flow/test_cancellation.py`; the public cancellation
-path is not yet built.
+**The evidence** is that the public cancellation path is not yet built;
+`tests/flow/test_cancellation.py` covers abandoned work and timeouts, not an
+operator stop.
 
 **Where it fits.** The record the cancellation closes is (Audit a run) `CP-020`;
 keeping other runs alive is (Run flows concurrently in one process) `CP-023`; the

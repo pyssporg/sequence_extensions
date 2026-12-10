@@ -2,7 +2,7 @@
 id: CP-057
 type: capability
 title: Run a flow from a host program
-summary: A host program calls the headless run API to load a module, select a flow, gate a plan, and get the run back — the minimal one-call surface over the core
+summary: A host program makes one call to run a chosen flow and gets its plan and run back — the smallest run surface over the core
 date: 2026-12-10
 status: current
 ---
@@ -11,26 +11,51 @@ status: current
 
 ## Purpose
 
-The integrator driving a run from a host program uses this capability to load, select, gate, and run a flow in one call; without it, every host re-implements module loading and flow selection the core does not own.
+The integrator driving a run from a host program uses this capability to run a
+chosen flow in one call and get its plan and result; without it, every host
+rebuilds the same loading and selection around the core.
 
 ---
 
-The headless run API is one minimal importable call over the core: it loads a flow module, selects the root, gates a plan document, applies overrides, and returns the run. It is the small path a host program embeds when a single run call is enough.
+A host program needs to run one flow without building its own launcher. It
+points at the code that defines the flow, chooses one flow when the code holds
+several, or supplies a plan; it wants the selected flow, the plan, and the run
+back, with its working directory left as it found it.
 
-**The request** is "run the flow this module or plan names, and give me the result."
+**The request** is "run the flow this module or plan names, and give me the
+result."
 
-**The goal** is to name a flow once — by module and optional flow name, or by a plan document — and get the selected flow, its plan, and its run back without re-implementing the application steps the library does not own.
+**The goal** is to name a flow once — by the code that defines it and an
+optional flow name, or by a plan — and get the selected flow, its plan, and its
+run back, or the plan alone, without rebuilding the launcher in the host.
 
-**The observable outcome** is that the host names a module or package by dotted name or path; picks the root flow when the module holds more than one and gets a clear error otherwise; optionally gates a plan document to the plan schema and applies overrides before the run; gets the selected flow name, the plan, and the run back, or only the plan when it asks for plan-only; and has the working directory entered for load, plan, and run and restored even when an error escapes.
+**The observable outcome** is that the host names the flow by module or file
+path, or supplies a plan; a code file with one flow runs without a name, and an
+ambiguous or unknown selection fails before any step runs; a plan is accepted
+only in the expected format, and any edits it carries are applied before the
+run; the host gets the selected flow, the plan, and the run back, or only the
+plan when it asks; the working directory it chose stays in force for the whole
+call and is restored even when an error escapes.
 
-1. A module with exactly one node runs without a flow name; an ambiguous or unknown name fails before any node runs.
-2. A plan document is accepted only when it carries the plan schema marker; a bad plan fails before execution.
-3. Plan-only returns the plan and no run.
-4. The unit stays one call: it adds no preview, plan editing, or job control; a host that needs those uses the core.
-5. The working directory is restored after the call, including on failure.
+1. A flow file with exactly one flow runs without a flow name; an ambiguous or
+   unknown name fails before any step runs and names the alternatives.
+2. A plan is accepted only in the expected format; a malformed or wrong-format
+   plan fails before execution.
+3. Asking for the plan alone returns the plan, starts no run, and writes no run
+   record.
+4. The call returns the selected flow, the plan, and the run, and the working
+   directory is restored after the call, including on failure.
+5. It stays one call: it adds no preview, plan editing, or job control; a host
+   that needs those uses the core.
 
 **The evidence** is `tests/runner/test_headless.py`.
 
-**Where it fits.** It consumes the library contract (Embed the engine in a host application) `CP-027`. The shell (Start runs from a shell or pipeline) `CP-028` and the browser are richer surfaces with their own selection, preview, and job control, beyond this one call.
+**Where it fits.** It consumes the library contract (Embed the engine in a host
+application) `CP-027`. The shell (Start runs from a shell or pipeline) `CP-028`
+and the browser are richer surfaces with their own selection, preview, and job
+control, beyond this one call.
 
-**Where it strains.** It is deliberately minimal and drives thread-mode runs: a process pool is constructed in code, not by the runner. It is an application surface, not an engine capability; loading, selection, and the plan gate stay out of the core.
+**Where it strains.** It runs one flow with the caller's settings and no
+preview, plan editing, or job control; a host that needs CPU-bound work in
+separate processes or a live job view supplies that itself. It is an
+application surface, not an engine capability.

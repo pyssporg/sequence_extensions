@@ -2,7 +2,7 @@
 id: CP-018
 type: capability
 title: Order dependent tasks — general DAG
-summary: Nodes may depend on other nodes in any shape, joins and diamonds included; a dependent node receives its dependency's result; cycles are rejected at declaration
+summary: Steps may depend on other steps in any shape, joins and diamonds included; a dependent step receives its dependency's result; cycles are rejected at declaration
 date: 2026-10-14
 status: current
 ---
@@ -27,19 +27,29 @@ fan-out, fan-in, diamonds."
 **The goal** is to have a dependent finish before its dependent starts and to
 reject a circular dependency when it is declared, not at deadlock.
 
-**The observable outcome** is that a dependent node never starts before its
+**The observable outcome** is that a dependent step never starts before its
 dependency finishes, receives its dependency's result as its input, and a
 circular dependency is rejected when declared.
+
+1. A step never starts before every step it depends on has finished, and it
+   receives its dependency's result as input.
+2. The dependency shape is whatever the work needs — fan-out, fan-in, diamonds,
+   and one upstream shared by two dependents.
+3. A circular dependency is rejected when declared, not at deadlock.
+4. A pending result passed as an input, by position or by name, becomes a
+   dependency.
+5. A failed dependency does not let its dependents start; a cycle is rejected
+   rather than broken.
 
 **The evidence** is
 `tests/flow/test_node.py::test_submit_future_argument_becomes_dependency`;
 `tests/flow/test_node.py::test_submit_future_as_keyword_argument`;
-`tests/graph/test_graph_future.py` — substrate edge semantics and cycle
+`tests/graph/test_graph_future.py` — edge semantics, diamonds, and cycle
 detection.
 
-**Where it fits.** Independent nodes running at the same time is
+**Where it fits.** Independent steps running at the same time is
 (Run independent tasks concurrently) `CP-017`; a failed dependency's
 effect on dependents is (Audit a run) `CP-020`.
 
-**Where it strains.** How the need is met belongs to
-(Shipped surface) `INFO-002` and (Engine design) `INFO-011`.
+**Where it strains.** A cycle is rejected; the engine does not try to break or
+reorder one.

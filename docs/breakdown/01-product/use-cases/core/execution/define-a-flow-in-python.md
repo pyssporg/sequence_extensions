@@ -24,22 +24,33 @@ simulating each, and aggregating one verdict.
 in."
 
 **The goal** is to make the module the workflow and its functions the actions,
-with no schema, registry, or XML, and to let a node also run alone outside any
+with no schema, registry, or XML, and to let a step also run alone outside any
 campaign like any other function.
 
-**The observable outcome** is that `execute_flow(campaign, ...)` runs the
-campaign and returns a `Run` carrying its own result; a node used outside a run
-still returns its value and leaves no record; and an impossible policy choice is
-rejected at decoration, before any run starts.
+**The observable outcome** is that running the campaign returns its own result
+and leaves the run's record; a function used alone still returns its value and
+leaves no record; and an impossible policy choice is rejected before any run
+starts.
 
-**The evidence** is `tests/flow/test_node.py` for decoration forms, inline
-execution, and validation; `tests/flow/test_run.py` for run identity, return
-value, and default log; and `tests/flow/test_acceptance.py` for the campaign end
+1. The engineer discovers cases, simulates each, and aggregates one verdict in
+   ordinary Python functions, calls, and returns, with no schema, registry, or
+   XML.
+2. Running the campaign returns its own result and leaves the run's record; a
+   function used alone still returns its value and leaves no record.
+3. The same campaign runs again unchanged from the same code.
+4. An impossible policy choice is rejected before any run starts, naming the
+   choice.
+5. The campaign is Python; a schema, registry, or XML form is out of scope.
+
+**The evidence** is `tests/flow/test_node.py` — how a step is declared, a
+function run alone, invalid policy; `tests/flow/test_run.py` — run identity,
+return value, default record; `tests/flow/test_acceptance.py` — the campaign end
 to end.
 
-**Where it fits.** The concurrent execution of its nodes is (Run independent
-tasks concurrently) `CP-017`; the retry and wall-budget policy is (Retry, back
-off, and bound a task) `CP-019`; the run's record is (Audit a run) `CP-020`.
+**Where it fits.** The concurrent execution of its steps is
+(Run independent tasks concurrently) `CP-017`; the retry and wall-budget policy
+is (Retry, back off, and bound a task) `CP-019`; the run's record is
+(Audit a run) `CP-020`.
 
-**Where it strains.** How the need is met belongs to (Shipped surface)
-`INFO-002` and (Engine design) `INFO-011`.
+**Where it strains.** A campaign is Python; no schema, registry, or XML form is
+offered.
