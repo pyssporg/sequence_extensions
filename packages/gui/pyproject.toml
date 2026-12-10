@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sequence-extensions-gui"
+version = "3.2.0"
+requires-python = ">=3.11"
+dependencies = [
+  "sequence-extensions-runner==3.2.0",
+  "fastapi>=0.115,<1",
+  "jsonschema>=4.21,<5",
+  "uvicorn[standard]>=0.30,<1",
+]
+
+[project.scripts]
+seq-ext-gui = "seq_ext_gui.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["seq_ext_gui*"]
+
+[tool.setuptools.package-data]
+seq_ext_gui = ["static/*"]

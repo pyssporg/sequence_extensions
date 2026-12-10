@@ -14,11 +14,25 @@ pull request.
    source .venv/bin/activate   # Windows: .venv\Scripts\activate
    ```
 
-3. Install the package in editable mode with dev and GUI dependencies:
+3. Install the workspace packages in editable mode with dev and GUI
+   dependencies:
 
    ```bash
-   pip install -e ".[dev,gui]"
+   ./setup.sh
    ```
+
+   Or do it by hand:
+
+   ```bash
+   pip install pytest "pytest-cov>=5,<7" "ruff>=0.16.10,<0.17" \
+     "jsonschema>=4.21,<5" "httpx>=0.27,<1"
+   pip install -e packages/ext -e packages/graph -e packages/flow \
+     -e packages/runner -e packages/gui -e packages/umbrella
+   ```
+
+   There is no root project: `pyproject.toml` at the repo root is workspace
+   tooling only (pytest/ruff/coverage), and each distribution lives under
+   `packages/` (`ext`, `graph`, `flow`, `runner`, `gui`, `umbrella`).
 
 4. (Optional) Install the pre-commit hooks:
 
@@ -33,18 +47,20 @@ pull request.
 pytest
 ```
 
-Bare `pytest` works because `pythonpath` is configured in `pyproject.toml`. It
-runs the engine suite under `tests/` and the GUI suite under `tests/gui/`.
+Bare `pytest` works because `pythonpath` and `testpaths` are configured in
+`pyproject.toml`. It runs the workspace suite: root `tests/` (workspace marker
+policy) plus `packages/{ext,graph,flow,runner,gui,umbrella}/tests/`.
 Run engine tests with coverage (the engine enforces a 90% coverage floor):
 
 ```bash
-pytest tests --ignore=tests/gui --cov=sequence_extensions --cov-report=term-missing
+pytest tests packages/ext/tests packages/graph/tests packages/flow/tests packages/runner/tests \
+  packages/umbrella/tests --cov --cov-report=term-missing
 ```
 
 GUI coverage is reported separately and is not gated:
 
 ```bash
-pytest tests/gui --cov=seq_ext_gui --cov-report=term-missing
+pytest packages/gui/tests --cov=seq_ext_gui --cov-report=term-missing
 ```
 
 For an HTML coverage report:
@@ -56,15 +72,15 @@ pytest --cov --cov-report html
 ## Running lint and format
 
 ```bash
-ruff check .
-ruff format --check .
+ruff check packages tests
+ruff format --check packages tests
 ```
 
 To auto-fix lint issues and format your changes:
 
 ```bash
-ruff check . --fix
-ruff format .
+ruff check packages tests --fix
+ruff format packages tests
 ```
 
 ## Pull request process
@@ -72,7 +88,8 @@ ruff format .
 1. Create a feature branch from `main` (`git checkout -b my-feature`).
 2. Make your changes, keeping the scope focused.
 3. Add or update tests for your changes; all tests must pass.
-4. Run `ruff check .` and `ruff format --check .` and fix any issues.
+4. Run `ruff check packages tests` and
+   `ruff format --check packages tests` and fix any issues.
 5. Update `CHANGELOG.md` under the "Unreleased" section (or the next version
    entry) describing your change.
 6. Commit your changes with a clear, descriptive message.

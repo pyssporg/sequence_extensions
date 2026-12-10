@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sequence-extensions-ext"
+version = "3.2.0"
+requires-python = ">=3.11"
+dependencies = []
+license = "MIT"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = true
+include = ["sequence_extensions.ext*"]

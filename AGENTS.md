@@ -4,7 +4,7 @@
 
 Before you read code, edit files, or plan a change, read the project vision:
 
-**`docs/breakdown/00-intent/vision.md`**
+**`packages/umbrella/docs/breakdown/00-intent/vision.md`**
 
 It states why this repository exists, what it commits to, and what it refuses to
 become. It is the first document to read, not a reference of last resort.
@@ -31,21 +31,41 @@ become. It is the first document to read, not a reference of last resort.
 mini flow engine on dependency-graph futures: bounded parallel campaigns,
 deterministic policy, and a JSON-lines run log, local or at HPC.
 
-- `src/sequence_extensions/ext/` holds the list, dict, and generator helpers.
-- `src/sequence_extensions/graph/` holds `GraphFuture` and `GraphPool`, the
+The repository is a six-distribution workspace under `packages/`:
+
+- `packages/ext` -> `sequence_extensions.ext` (dist `sequence-extensions-ext`)
+  holds the list, dict, and generator helpers.
+- `packages/graph` -> `sequence_extensions.graph` (dist
+  `sequence-extensions-graph`) holds `GraphFuture` and `GraphPool`, the
   dependency-graph substrate.
-- `src/sequence_extensions/flow/` holds `@node`, `execute_flow`, the run log,
-  and the process pool; `src/sequence_extensions/flow_runner/` holds the public
-  headless run API (`headless.py`) and the `flow-runner` CLI over it.
+- `packages/flow` -> `sequence_extensions.flow` + `sequence_extensions.schemas`
+  (dist `sequence-extensions-engine`) holds `@node`, `execute_flow`, the run
+  log, the process pool, and the published `flow-plan/2` JSON Schema.
+- `packages/runner` -> `sequence_extensions.flow_runner` (dist
+  `sequence-extensions-runner`, script `flow-runner`) holds the public headless
+  run API (`headless.py`) and the CLI over it.
+- `packages/gui` -> `seq_ext_gui` (dist `sequence-extensions-gui`, script
+  `seq-ext-gui`) holds the optional web GUI.
+- `packages/umbrella` -> the `sequence_extensions` root facade (dist
+  `sequence-extensions-flow`): it depends on the four engine distributions and
+  carries the `dev` and `gui` extras.
 - The run log is the executed truth of a run; re-running is a fresh run.
+
+Tests live beside the packages
+(`packages/{ext,graph,flow,runner,gui,umbrella}/tests`); the flow package owns
+the e2e golden and its fixture guard. Root `tests/` keeps only the workspace
+marker policy; the examples themselves live beside their packages. Root
+`pyproject.toml` is workspace tooling only (pytest/ruff/coverage), not a
+distribution.
 
 ### GUI
 
-- `src/seq_ext_gui/` holds the optional local web GUI: a FastAPI app, a
-  one-shot subprocess worker, and a vanilla-JS front end that previews and runs
-  `flow-plan/2` documents. It ships in the same distribution
-  (`sequence-extensions-flow`) behind the `gui` extra; its tests live in
-  `tests/gui/` and its sample project in `examples/imaginary_flow/`.
+- `packages/gui/src/seq_ext_gui/` holds the optional local web GUI: a FastAPI
+  app, a one-shot subprocess worker, and a vanilla-JS front end that previews
+  and runs `flow-plan/2` documents. It ships as its own distribution
+  (`sequence-extensions-gui`), pulled in by the umbrella's `gui` extra
+  (`sequence-extensions-flow[gui]`); its tests live in `packages/gui/tests/`
+  and its sample project in `packages/gui/examples/imaginary_flow/`.
 - The dependency is one-way: the GUI imports the engine, the engine never
   imports `seq_ext_gui`. Engine changes are their own work, not a GUI feature.
 - **Engine API only.** Call the headless run API — `run_flow`,
@@ -96,21 +116,28 @@ deterministic policy, and a JSON-lines run log, local or at HPC.
 
 ## Conventions
 
-- `docs/breakdown/` holds current state, in the eight layers (review is the
-  eighth).
-- Dated history lives in `docs/archive/archive.zip`; read it record-by-record
-  and never treat it as current state.
-- Candidate changes live in `docs/breakdown/06-evolution/selected/`; the
-  roadmap is `docs/breakdown/06-evolution/roadmap.md`.
+- Current state lives in the package breakdowns under `packages/*/docs/breakdown/`
+  plus the product-wide umbrella store at `packages/umbrella/docs/breakdown/`,
+  in the eight layers (review is the eighth).
+- Dated history lives in `packages/umbrella/docs/archive/archive.zip`; read it
+  record-by-record and never treat it as current state.
+- Candidate changes live in `packages/umbrella/docs/breakdown/06-evolution/selected/`; the
+  roadmap is `packages/umbrella/docs/breakdown/06-evolution/roadmap.md`.
 - Current-state leaves are present tense. One fact has exactly one home.
-- Generated registers in `docs/archive/` are not hand-edited.
+- Generated registers in `packages/umbrella/docs/archive/` are not hand-edited.
 
 ## Environment
 
-- Install for development with `pip install -e ".[dev,gui]"`; the base install
-  (`pip install sequence-extensions-flow`) stays zero-dependency.
-- Run tests with `pytest` (the repo config sets `pythonpath`); coverage target
-  is 90 percent for the engine (`pytest tests --ignore=tests/gui --cov`), and
-  the GUI suite is `pytest tests/gui`.
-- Lint with `ruff check src tests examples` (one root config, line length 100,
-  target py311).
+- Bootstrap with `./setup.sh`, which creates `.venv` at the repo root and
+  installs all six packages editable plus the dev tools. Manually:
+  `pip install -e packages/ext -e packages/graph -e packages/flow -e packages/runner -e packages/gui -e packages/umbrella`,
+  then `pytest`, `pytest-cov`, `ruff`, `jsonschema`, and `httpx`. The base
+  install (`pip install sequence-extensions-flow`) stays zero-dependency; GUI
+  dependencies arrive only through the `gui` extra.
+- Run tests with `pytest` (the root config sets `pythonpath` and `testpaths`,
+  so bare `pytest` runs the workspace suite). The coverage target is 90 percent
+  for the engine:
+  `pytest tests packages/ext/tests packages/graph/tests packages/flow/tests packages/runner/tests packages/umbrella/tests --cov`;
+  the GUI suite is `pytest packages/gui/tests`.
+- Lint with `ruff check packages tests` (one root config, line length
+  100, target py311).

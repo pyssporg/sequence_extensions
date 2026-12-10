@@ -1,0 +1,24 @@
+# pb.toml — overrides only; everything else matches the built-in defaults
+# (skill templates/pb.toml; pbstd/config.py is authoritative on disagreement).
+
+[meta]
+version = "1.0"
+
+[layout]
+# Cold-storage decision archive (ZIP): records at the zip root, tombstones
+# under its deprecated/ namespace, reached only via `pb archive`.
+archive = "../archive/archive.zip"
+# The breakdown root is packages/umbrella/docs/breakdown/, four levels below the
+# repo root, so record `artifacts:` paths (src/..., tests/...) resolve from the
+# repo root.
+repo_root = "../../../.."
+
+[registers]
+# Archive mode resolves these relative to the archive's parent
+# (packages/umbrella/docs/archive/). Flat names: a "decisions/README.md" index
+# would create packages/umbrella/docs/archive/decisions/, which hijacks pb root
+# discovery from the repo root (find_root probes for a decisions/ dir before
+# packages/umbrella/docs/breakdown/pb.toml).
+index = "README.md"
+log = "design-choice-log.md"
+traceability = "traceability-map.md"

@@ -20,32 +20,47 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: |
+            pyproject.toml
+            packages/*/pyproject.toml
 
+      # No root project: install every distribution editable from packages/.
+      # The GUI package pulls its FastAPI/uvicorn runtime deps.
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,gui]"
+          python -m pip install \
+            -e packages/ext \
+            -e packages/graph \
+            -e packages/flow \
+            -e packages/runner \
+            -e packages/gui \
+            -e packages/umbrella
+          python -m pip install \
+            pytest "pytest-cov>=5,<7" "ruff>=0.16.10,<0.17" \
+            "jsonschema>=4.21,<5" "httpx>=0.27,<1"
 
-      # The tree is flat: one ruff config at the repo root governs both packages.
+      # One ruff config at the repo root governs every package.
       - name: Lint
-        run: ruff check src tests examples
+        run: ruff check packages tests
 
       - name: Format check
-        run: ruff format --check src tests examples
+        run: ruff format --check packages tests
 
       # --cov without a target uses [tool.coverage.run] source from pyproject.toml.
       - name: Engine tests
-        run: pytest tests --ignore=tests/gui --cov --cov-report=term-missing
+        run: pytest tests packages/ext/tests packages/graph/tests packages/flow/tests packages/runner/tests packages/umbrella/tests --cov --cov-report=term-missing
 
       - name: GUI tests
         # The GUI is not held to the engine's 90% floor.
-        run: pytest tests/gui --cov=seq_ext_gui --cov-report=term-missing --cov-fail-under=0
+        run: pytest packages/gui/tests --cov=seq_ext_gui --cov-report=term-missing --cov-fail-under=0
 
-      - name: Build package
+      - name: Build packages
         run: |
           python -m pip install build
-          python -m build
+          for pkg in packages/*; do
+            python -m build "$pkg"
+          done
 
       - name: Tests leave the checkout clean
         run: git diff --exit-code && test -z "$(git status --porcelain)"

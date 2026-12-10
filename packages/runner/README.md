@@ -1,0 +1,24 @@
+# flow_runner — headless API and CLI
+
+The headless way to drive the [flow engine](../flow/README.md) from outside
+Python: run a `flow-plan/2` plan against a module, list a module's nodes, or
+embed the headless API in a host program. It consumes the same `flow-plan/2`
+wire contract as the GUI and does not re-implement the engine.
+
+- Import path: `sequence_extensions.flow_runner`; entry point `flow-runner`.
+- Code: [`src/sequence_extensions/flow_runner/`](src/sequence_extensions/flow_runner/).
+- Tests: [`tests/`](tests/).
+- Details: [reference](docs/reference.md), the [flow reference](/packages/flow/docs/reference.md),
+  and [HPC recipes](docs/hpc-recipes.md).
+- Runnable tour: [`examples/flow_runner/`](examples/flow_runner/) and its
+  [`examples/README.md`](examples/README.md).
+
+## Boundaries
+
+`flow-plan/2` is the wire contract between plan writers, the runner, and the
+GUI; its shape is owned by the engine in
+[flow-plan/2 is the wire contract](/packages/flow/docs/breakdown/02-architecture/flow/flow-plan-2-is-the-wire-contract.md).
+
+## Breakdown
+
+The runner breakdown is [package breakdown](/packages/runner/docs/breakdown/README.md) and is authoritative for this package. Product-wide state stays in the [umbrella breakdown](/packages/umbrella/docs/breakdown/README.md).

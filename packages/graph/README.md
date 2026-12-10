@@ -1,0 +1,35 @@
+# graph — dependency-graph futures
+
+**Section home:** code under `src/sequence_extensions/graph/`; tests under `tests/`.
+
+The execution substrate: `GraphFuture` nodes form a DAG, and `GraphPool` runs
+them on a bounded thread pool once their dependencies complete. Code lives in
+[`src/sequence_extensions/graph/`](src/sequence_extensions/graph/);
+`GraphFuture` and `GraphPool` are re-exported from the package root, and the
+module path also exposes `is_dependency` and `iter_postorder`.
+
+## Public names
+
+- `GraphFuture` — one node in the DAG; its function runs after its inputs.
+- `GraphPool` — drives scheduling and evaluation of a graph.
+- `is_dependency` — report whether a value is a graph dependency.
+- `iter_postorder` — the deterministic leaves-first dependency walk.
+
+## Where to look
+
+- Signatures, callable contracts, and worked examples: [reference](docs/reference.md).
+- Runnable tour: [`examples/graph_futures.py`](examples/graph_futures.py) and its
+  [`examples/README.md`](examples/README.md).
+- Tests: [`tests/`](tests/).
+
+## Boundaries
+
+This layer is the substrate, not the product. The flow layer builds on it
+unchanged: `@node` and `execute_flow` add policy, run identity, and the run log
+around the same graph — see the [flow package](../flow/README.md) and the
+[components map](/packages/umbrella/docs/breakdown/02-architecture/components.md).
+
+## Breakdown
+
+- [Graph package breakdown](/packages/graph/docs/breakdown/README.md) — authoritative for this package's scope, interface, architecture, implementation, verification, and operation.
+- [Umbrella product breakdown](/packages/umbrella/docs/breakdown/README.md) — cross-package facts for the six distributions.

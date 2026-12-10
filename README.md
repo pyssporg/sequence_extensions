@@ -1,6 +1,6 @@
 # sequence_extensions
 
-**Version:** 3.1.0 · **Python:** >=3.11
+**Version:** 3.2.0 · **Python:** >=3.11
 
 Higher-order function extensions for Python lists, dicts, and generators, plus a
 mini flow engine on dependency-graph futures: deterministic parallel campaigns,
@@ -8,19 +8,21 @@ local or at HPC — retries, timeouts, and a JSON-lines run log that is the
 executed truth of every run.
 
 <p align="center">
-  <img src="docs/assets/gui.png" width="1000" alt="sequence_extensions flow studio: the flow_runner campaign dependency graph, node parameters, and streamed run log after a successful Execute">
+  <img src="packages/gui/docs/assets/gui.png" width="1000" alt="sequence_extensions flow studio: the flow_runner campaign dependency graph, node parameters, and streamed run log after a successful Execute">
 </p>
 
-<p align="center"><em>Evaluate builds the dependency graph and plan; Execute runs it and streams the run log — see <a href="docs/gui.md">docs/gui.md</a>.</em></p>
+<p align="center"><em>Evaluate builds the dependency graph and plan; Execute runs it and streams the run log — see <a href="packages/gui/docs/gui.md">packages/gui/docs/gui.md</a>.</em></p>
 
-The package is organized into three subpackages plus the CLI:
+The workspace is organized into six distributions under `packages/`:
 
 ```
-sequence_extensions/
-├── ext/           # functional helpers for built-in sequences
+packages/
+├── ext/           # sequence helpers (list_ext, dict_ext, gen_ext)
 ├── graph/         # the execution substrate (GraphFuture / GraphPool)
 ├── flow/          # the mini flow engine (node / execute_flow / run log)
-└── flow_runner/   # the flow-runner CLI
+├── runner/        # the flow-runner headless API and CLI
+├── gui/           # the optional local web GUI (seq-ext-gui)
+└── umbrella/      # the sequence_extensions root facade
 ```
 
 - `ext.list_ext` — an extended `list` class with functional helpers (`map`, `filter`, `reduce`, `window`, ...)
@@ -32,7 +34,7 @@ sequence_extensions/
 
 `ext` and `graph` names are re-exported from the package root; `flow` is imported
 as its own package (`from sequence_extensions.flow import node, execute_flow`).
-See [docs/API.md](docs/API.md) for the full API reference.
+See the [umbrella reference](packages/umbrella/docs/reference.md) for the root facade and exports, or the per-package references for each surface.
 
 ## Contents
 
@@ -53,10 +55,10 @@ Requires **Python >= 3.11**.
 pip install sequence-extensions-flow
 ```
 
-From source:
+From source, install the packages together:
 
 ```
-pip install .
+pip install packages/ext packages/graph packages/flow packages/runner packages/gui packages/umbrella
 ```
 
 The base install has **zero runtime dependencies**: Python >= 3.11 and the
@@ -65,6 +67,16 @@ uvicorn for the local web GUI:
 
 ```
 pip install "sequence-extensions-flow[gui]"
+```
+
+Each distribution also installs on its own:
+
+```
+pip install sequence-extensions-ext
+pip install sequence-extensions-graph
+pip install sequence-extensions-engine
+pip install sequence-extensions-runner
+pip install sequence-extensions-gui
 ```
 
 The PyPI name `sequence-extensions` is held by an unrelated, older project
@@ -97,9 +109,12 @@ run = execute_flow(campaign, [1, 2, 3], options=RunOptions(max_workers=8, log="r
 print(run.status, run.result, run.log)
 ```
 
-Semantics, run options, and the plan document are in
-[docs/flow-reference.md](docs/flow-reference.md); per-method API detail is in
-[docs/API.md](docs/API.md).
+Semantics, run options, and the plan document are in the
+[flow reference](packages/flow/docs/reference.md); per-method API detail is in
+the per-package references ([ext](packages/ext/docs/reference.md),
+[graph](packages/graph/docs/reference.md), [flow](packages/flow/docs/reference.md),
+[runner](packages/runner/docs/reference.md),
+[umbrella](packages/umbrella/docs/reference.md)).
 
 ## flow-runner
 
@@ -134,7 +149,7 @@ pools are constructed in code, and the runner drives thread-mode runs. A plan
 names a module to import, so treat it as trusted code.
 
 For Make, CI, and application-embedding recipes, see
-[docs/hpc-recipes.md](docs/hpc-recipes.md).
+[packages/runner/docs/hpc-recipes.md](packages/runner/docs/hpc-recipes.md).
 
 ## GUI
 
@@ -144,64 +159,76 @@ parameters and run options, execute, and watch the run log stream. The GUI
 imports the engine; the engine never imports the GUI and stays zero-dependency.
 
 ```bash
-./setup.sh                    # venv at .venv, both packages installed editable
+./setup.sh                    # venv at .venv, all packages installed editable
 source .venv/bin/activate
-seq-ext-gui --project-root examples/flow_runner
+seq-ext-gui --project-root packages/runner/examples/flow_runner
 # open http://127.0.0.1:8765
 ```
 
-See [docs/gui.md](docs/gui.md) for the walkthrough, options, and the wire
-contract, and [docs/gui-architecture.md](docs/gui-architecture.md) for the
+See [packages/gui/docs/gui.md](packages/gui/docs/gui.md) for the walkthrough, options, and the wire
+contract, and [packages/gui/docs/gui-architecture.md](packages/gui/docs/gui-architecture.md) for the
 implementation narrative and subprocess protocol.
 
 ## Examples
 
-[`examples/`](examples/) is a hands-on tour of the library: one small,
+The runnable examples live beside the package that owns them: one small,
 self-contained program per aspect, plus a plan-file `flow-runner` setup.
-They are part of the test suite (`tests/usage_examples/`), so they cannot
-drift from the code.
+They are part of the test suite, so they cannot drift from the code.
 
 | Example | What it shows |
 | --- | --- |
-| [`examples/sequences.py`](examples/sequences.py) | `list_ext`, `dict_ext`, `KeyValueTuple`, `gen_ext` |
-| [`examples/graph_futures.py`](examples/graph_futures.py) | `GraphFuture` / `GraphPool`: DAGs, chaining, errors, timeouts |
-| [`examples/campaign.py`](examples/campaign.py) | `@node`, `.submit()`, dependency edges, `gather`, retries, run log |
-| [`examples/policies.py`](examples/policies.py) | retries/backoff, `node_defaults`, node/run timeouts, skipped dependencies |
-| [`examples/run_log.py`](examples/run_log.py) | `RunLog.records` / `filter` / `summarize` / `diff`, reference mode |
-| [`examples/process_pool.py`](examples/process_pool.py) | `ProcessGraphPool` for CPU-bound fan-out |
-| [`examples/flow_runner/`](examples/flow_runner) | the plan-file `flow-runner` command |
+| [`packages/ext/examples/sequences.py`](packages/ext/examples/sequences.py) | `list_ext`, `dict_ext`, `KeyValueTuple`, `gen_ext` |
+| [`packages/graph/examples/graph_futures.py`](packages/graph/examples/graph_futures.py) | `GraphFuture` / `GraphPool`: DAGs, chaining, errors, timeouts |
+| [`packages/flow/examples/campaign.py`](packages/flow/examples/campaign.py) | `@node`, `.submit()`, dependency edges, `gather`, retries, run log |
+| [`packages/flow/examples/policies.py`](packages/flow/examples/policies.py) | retries/backoff, `node_defaults`, node/run timeouts, skipped dependencies |
+| [`packages/flow/examples/run_log.py`](packages/flow/examples/run_log.py) | `RunLog.records` / `filter` / `summarize` / `diff`, reference mode |
+| [`packages/flow/examples/process_pool.py`](packages/flow/examples/process_pool.py) | `ProcessGraphPool` for CPU-bound fan-out |
+| [`packages/flow/examples/plan_workflow/plan_workflow.py`](packages/flow/examples/plan_workflow/plan_workflow.py) | the plan document: export, override, and rerun |
+| [`packages/runner/examples/flow_runner/`](packages/runner/examples/flow_runner) | the plan-file `flow-runner` command |
+| [`packages/gui/examples/imaginary_flow/`](packages/gui/examples/imaginary_flow) | the GUI sample project |
 
 ```bash
-python examples/campaign.py --out /tmp/campaign
-python examples/policies.py --out /tmp/policies
-cd examples/flow_runner && flow-runner plan.json --module flows --flow campaign
+python packages/flow/examples/campaign.py --out /tmp/campaign
+python packages/flow/examples/policies.py --out /tmp/policies
+cd packages/runner/examples/flow_runner && flow-runner plan.json --module flows --flow campaign
 ```
 
-The file-writing scripts take `--out` (default `examples/_out/<name>`,
-gitignored) and print the result they check. See
-[examples/README.md](examples/README.md) for the walkthrough and the expected
-output of each example.
+The file-writing scripts take `--out` and print the result they check. See the
+examples README beside each package for the walkthrough and expected output:
+[ext](packages/ext/examples/README.md), [graph](packages/graph/examples/README.md),
+[flow](packages/flow/examples/README.md), and
+[runner](packages/runner/examples/README.md).
 
 ## Documentation
 
-- [docs/API.md](docs/API.md) — canonical per-method API reference.
-- [docs/flow-reference.md](docs/flow-reference.md) — sequence helper tours, graph futures, flow semantics, run options, and the plan document.
-- [docs/hpc-recipes.md](docs/hpc-recipes.md) — Make, CI, and application-embedding recipes.
+Each distribution under `packages/` owns its README, reference, and breakdown.
+
+- [packages/ext/README.md](packages/ext/README.md) — sequence helpers; [reference](packages/ext/docs/reference.md); [breakdown](packages/ext/docs/breakdown/README.md).
+- [packages/graph/README.md](packages/graph/README.md) — dependency-graph futures; [reference](packages/graph/docs/reference.md); [breakdown](packages/graph/docs/breakdown/README.md).
+- [packages/flow/README.md](packages/flow/README.md) — the mini flow engine; [reference](packages/flow/docs/reference.md); [breakdown](packages/flow/docs/breakdown/README.md).
+- [packages/runner/README.md](packages/runner/README.md) — the headless runner and CLI; [reference](packages/runner/docs/reference.md); [breakdown](packages/runner/docs/breakdown/README.md).
+- [packages/gui/README.md](packages/gui/README.md) — the local web GUI; [breakdown](packages/gui/docs/breakdown/README.md).
+- [packages/umbrella/README.md](packages/umbrella/README.md) — the umbrella distribution; [reference](packages/umbrella/docs/reference.md); [product breakdown](packages/umbrella/docs/breakdown/README.md).
+- [packages/runner/docs/hpc-recipes.md](packages/runner/docs/hpc-recipes.md) — Make, CI, application-embedding, and simulator recipes.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — development setup, tests, lint, and the pull-request process.
 
 ## Development
 
-Editable install with dev extras (plus the GUI extra to run `seq-ext-gui` and
-its tests):
+Bootstrap every package editable, plus the dev and GUI extras, with the setup
+script (or the equivalent pip command):
 
 ```bash
-pip install -e ".[dev,gui]"
+./setup.sh
+# or
+pip install -e packages/ext -e packages/graph -e packages/flow \
+  -e packages/runner -e packages/gui -e packages/umbrella
 ```
 
-Run the suite with `pytest` (the 90% coverage floor is enforced on the engine;
-the GUI suite is excluded from it) and lint with `ruff check .`. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the full test, coverage, lint, and format
-commands.
+Run the suite from the repository root with `pytest` (the 90% coverage floor is
+enforced on the engine; the GUI suite is excluded from it) and the GUI suite
+with `pytest packages/gui/tests`. Lint with `ruff check packages tests`.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full test, coverage, lint, and
+format commands.
 
 ## License
 

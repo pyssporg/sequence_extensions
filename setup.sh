@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Create the venv at the repository root and install the distribution editable
-# with the dev and GUI extras (engine plus seq_ext_gui). Idempotent: safe to re-run.
+# Create the venv at the repository root and install every workspace package
+# editable, plus the dev and GUI extras. Idempotent: safe to re-run.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -11,12 +11,21 @@ if [ ! -d "$VENV" ]; then
   "$PY" -m venv "$VENV"
 fi
 
-"$VENV/bin/pip" install --upgrade pip
-"$VENV/bin/pip" install -e ".[dev,gui]"
+"$VENV/bin/python" -m pip install --upgrade pip
+"$VENV/bin/python" -m pip install \
+  pytest "pytest-cov>=5,<7" "ruff>=0.16.10,<0.17" "jsonschema>=4.21,<5" "httpx>=0.27,<1"
+"$VENV/bin/python" -m pip install \
+  -e packages/ext \
+  -e packages/graph \
+  -e packages/flow \
+  -e packages/runner \
+  -e packages/gui \
+  -e packages/umbrella
 
-"$VENV/bin/python" -c "import seq_ext_gui, sequence_extensions"  # smoke check
+"$VENV/bin/python" -c "import seq_ext_gui, sequence_extensions, sequence_extensions.flow"  # smoke check
 
 echo
 echo "Venv ready: $(cd "$VENV" && pwd)"
 echo "  source .venv/bin/activate"
-echo "  seq-ext-gui --project-root examples/flow_runner"
+echo "  flow-runner --help"
+echo "  seq-ext-gui --project-root packages/runner/examples/flow_runner"

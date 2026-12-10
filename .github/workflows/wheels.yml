@@ -21,10 +21,19 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip build
-          python -m pip install -e ".[dev]"
+          python -m pip install \
+            -e packages/ext \
+            -e packages/graph \
+            -e packages/flow \
+            -e packages/runner \
+            -e packages/gui \
+            -e packages/umbrella
 
-      - name: Build wheel and sdist
-        run: python -m build --wheel --sdist
+      - name: Build all distributions
+        run: |
+          for pkg in packages/*; do
+            python -m build --wheel --sdist --outdir dist "$pkg"
+          done
 
       - name: Check the version tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -35,29 +44,24 @@ jobs:
             exit 1
           fi
 
-      - name: Smoke test the wheel
+      - name: Smoke test the wheels
         run: |
           python -m venv /tmp/smoke
-          shopt -s nullglob
-          wheels=(dist/*.whl)
-          if [ "${#wheels[@]}" -ne 1 ]; then
-            echo "Expected exactly one wheel in dist/, found ${#wheels[@]}." >&2
-            exit 1
-          fi
-          /tmp/smoke/bin/pip install "${wheels[0]}[gui]"
+          # The six workspace distributions must resolve from dist/ alone.
+          # FastAPI, uvicorn, and jsonschema are the GUI's third-party deps.
+          /tmp/smoke/bin/pip install "fastapi>=0.115,<1" "uvicorn[standard]>=0.30,<1" "jsonschema>=4.21,<5"
+          /tmp/smoke/bin/pip install --no-index --find-links dist "sequence-extensions-flow[gui]"
           /tmp/smoke/bin/flow-runner --help
           /tmp/smoke/bin/seq-ext-gui --help
-          /tmp/smoke/bin/python -c "from importlib.resources import files; assert (files('seq_ext_gui') / 'static' / 'index.html').is_file(); assert (files('sequence_extensions') / 'schemas' / 'flow-plan-2.schema.json').is_file()"
+          /tmp/smoke/bin/python -c "from importlib.resources import files; assert (files('seq_ext_gui') / 'static' / 'index.html').is_file(); assert (files('sequence_extensions.schemas') / 'flow-plan-2.schema.json').is_file()"
 
       - name: Stage the plan schema
-        run: cp src/sequence_extensions/schemas/flow-plan-2.schema.json dist/
+        run: cp packages/flow/src/sequence_extensions/schemas/flow-plan-2.schema.json dist/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sequence-extensions-flow-wheel
-          path: |
-            dist/*.whl
-            dist/*.schema.json
+          name: sequence-extensions-dist
+          path: dist/*
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')

@@ -1,0 +1,43 @@
+# graph examples — the execution substrate
+
+Runnable tours for `sequence-extensions-graph`. `tests/test_examples.py` executes
+them as part of `pytest`, so the examples cannot drift from the library.
+
+Run from the repository root:
+
+```bash
+python packages/graph/examples/graph_futures.py
+```
+
+## `graph_futures.py` — the execution substrate
+
+Build a diamond (`base` → `left` / `right` → `total`), chain a node that
+returns another future, and handle the two failure modes of a future pool.
+
+```bash
+python packages/graph/examples/graph_futures.py
+```
+
+```text
+diamond:  50
+chained:  20
+plain:    20
+node error: ZeroDivisionError
+timeout:    TimeoutError
+```
+
+Worth noticing:
+
+- `GraphFuture(fn, dependency, ...)` replaces dependency arguments with their
+  results before `fn` runs. `base` runs once, `left` and `right` in parallel.
+- A node function may return another `GraphFuture`; its result is forwarded
+  without holding a worker.
+- Any `concurrent.futures.Future` is a dependency too, so a graph can join a
+  future produced outside the graph layer.
+- A node's exception propagates from `pool.result()`; `timeout=` bounds the
+  wait, not the node body.
+- `with GraphPool(...)` is the cleanup form: pending nodes are cancelled on
+  exit and the executor is shut down.
+
+See also the [graph reference](../docs/reference.md) for signatures and pool
+lifecycle.
