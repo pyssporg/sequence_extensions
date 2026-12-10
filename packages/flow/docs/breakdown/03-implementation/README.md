@@ -1,6 +1,6 @@
 # 03-implementation — flow implementation
 
-The concrete assets that realize the flow engine: the per-file source map, the packaged schema, and the distribution that carries them.
+The concrete assets that realize the flow engine: the per-file source map, the packaged schema, and the distribution that carries them. The map records what each module owns, where the tests and docs sit, and which distribution carries them.
 
 ## Ask
 
@@ -13,6 +13,6 @@ The concrete assets that realize the flow engine: the per-file source map, the p
 
 ## Boundary
 
-- Holds assets only.
-- The design they realize is `02-architecture/`; the package front door is [breakdown](../README.md).
-- The per-file map is [Which files make up the package](/packages/flow/docs/breakdown/03-implementation/flow/which-files-make-up-the-package.md) `INFO-055`.
+- Holds assets only — the file map, not the design.
+- The design they realize is [flow architecture](../02-architecture/README.md); the package front door is [breakdown](../README.md).
+- The per-file map is [Which files make up the package](which-files-make-up-the-package.md) `INFO-055`.

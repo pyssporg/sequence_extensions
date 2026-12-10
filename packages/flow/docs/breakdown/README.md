@@ -14,11 +14,11 @@ Import the engine from `sequence_extensions.flow`. Its 29-name `__all__` centres
 
 ## Architecture
 
-One node primitive over the graph substrate: `@node` wraps a plain function with retry, backoff, and timeout policy plus `.submit()`; futures passed as arguments are dependency edges; `execute_flow` opens one run with one pool and one log. The run log is the executed truth of a run, and planning produces the `flow-plan/2` wire contract without executing a node. The moved leaves own the detail: [Flow engine](02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md) `INFO-011` for the execution model, [Node body and future consumption](02-architecture/flow/node-body-and-future-consumption.md) `INFO-015`, [Flow-plan/2](02-architecture/flow/flow-plan-2-is-the-wire-contract.md) `INFO-049`, and [Engine internal components](02-architecture/flow/engine-internal-components.md) `INFO-054` for the subpackage seams.
+One node primitive over the graph substrate: `@node` wraps a plain function with retry, backoff, and timeout policy plus `.submit()`; futures passed as arguments are dependency edges; `execute_flow` opens one run with one pool and one log. The run log is the executed truth of a run, and planning produces the `flow-plan/2` wire contract without executing a node. The moved leaves own the detail: [Flow engine](02-architecture/flow-engine-decorators-over-the-graph-substrate.md) `INFO-011` for the execution model, [Node body and future consumption](02-architecture/node-body-and-future-consumption.md) `INFO-015`, [Flow-plan/2](02-architecture/flow-plan-2-is-the-wire-contract.md) `INFO-049`, and [Engine internal components](02-architecture/engine-internal-components.md) `INFO-054` for the subpackage seams.
 
 ## Implementation
 
-The source is `/packages/flow/src/sequence_extensions/flow/`, which holds the execution, planning, recording, and configuration seams, and `/packages/flow/src/sequence_extensions/schemas/`. The distribution is `sequence-extensions-engine`, declared in `/packages/flow/pyproject.toml`; the JSON Schema ships as package data, and [Which files make up the package](03-implementation/flow/which-files-make-up-the-package.md) `INFO-055` owns the per-file map.
+The source is `/packages/flow/src/sequence_extensions/flow/`, which holds the execution, planning, recording, and configuration seams, and `/packages/flow/src/sequence_extensions/schemas/`. The distribution is `sequence-extensions-engine`, declared in `/packages/flow/pyproject.toml`; the JSON Schema ships as package data, and [Which files make up the package](03-implementation/which-files-make-up-the-package.md) `INFO-055` owns the per-file map.
 
 ## Verification
 
@@ -30,4 +30,4 @@ Install through the umbrella (`sequence-extensions-flow`) or directly with `pip 
 
 ## Index
 
-The execution leaves `CP-016`–`CP-027`, `CP-029`, `CP-030`, and `CP-056` are indexed in [core execution](01-product/use-cases/core/execution/INDEX.md); inspection `CP-045`, `CP-049`, `CP-051`, `CP-055` in [core inspection](01-product/use-cases/core/inspection/INDEX.md); planning `CP-031`–`CP-035` in [core planning](01-product/use-cases/core/planning/INDEX.md). Architecture leaves are collected in [flow architecture](02-architecture/flow/INDEX.md), implementation in [flow implementation](03-implementation/flow/INDEX.md), and verification in [flow verification](04-verification/INDEX.md).
+The execution leaves `CP-016`–`CP-027`, `CP-029`, `CP-030`, and `CP-056` are indexed in [execution](01-product/use-cases/execution/INDEX.md); inspection `CP-045`, `CP-049`, `CP-051`, `CP-055` in [inspection](01-product/use-cases/inspection/INDEX.md); planning `CP-031`–`CP-035` in [planning](01-product/use-cases/planning/INDEX.md). Architecture leaves are collected in [flow architecture](02-architecture/INDEX.md), implementation in [flow implementation](03-implementation/INDEX.md), and verification in [flow verification](04-verification/INDEX.md).

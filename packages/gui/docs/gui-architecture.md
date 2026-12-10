@@ -6,13 +6,13 @@ document is derived implementation narrative.
 The GUI is a thin, offline, local presentation layer around the
 `sequence_extensions` flow engine. The process split, subprocess isolation, path
 confinement, and the one-way engine border are owned by
-[how the GUI is split into processes](/packages/gui/docs/breakdown/02-architecture/gui-application/how-the-gui-is-split-into-processes.md),
-[why every job runs in a subprocess](/packages/gui/docs/breakdown/02-architecture/gui-application/why-every-job-runs-in-a-subprocess.md),
-[how project paths are confined](/packages/gui/docs/breakdown/02-architecture/gui-application/how-project-paths-are-confined.md),
-and [how the GUI stays decoupled from the engine](/packages/gui/docs/breakdown/02-architecture/gui-application/how-the-gui-stays-decoupled-from-the-engine.md).
+[how the GUI is split into processes](/packages/gui/docs/breakdown/02-architecture/how-the-gui-is-split-into-processes.md),
+[why every job runs in a subprocess](/packages/gui/docs/breakdown/02-architecture/why-every-job-runs-in-a-subprocess.md),
+[how project paths are confined](/packages/gui/docs/breakdown/02-architecture/how-project-paths-are-confined.md),
+and [how the GUI stays decoupled from the engine](/packages/gui/docs/breakdown/02-architecture/how-the-gui-stays-decoupled-from-the-engine.md).
 Explicit code bindings are not overridable; the override route and its
-precedence are owned by [how overrides reach the engine](/packages/gui/docs/breakdown/02-architecture/gui-application/how-overrides-reach-the-engine.md)
-and [override an input for one node occurrence](/packages/flow/docs/breakdown/01-product/use-cases/core/planning/override-an-input-for-one-node-occurrence.md).
+precedence are owned by [how overrides reach the engine](/packages/gui/docs/breakdown/02-architecture/how-overrides-reach-the-engine.md)
+and [override an input for one node occurrence](/packages/flow/docs/breakdown/01-product/use-cases/planning/override-an-input-for-one-node-occurrence.md).
 
 ## Wire contract
 
@@ -165,7 +165,7 @@ The stream closes after `done`. Late subscribers get the current status first.
 
 The two-panel layout, file tree, toolbar, graph, parameter widgets, and
 run-option placement are owned by
-[what the browser UI consists of](/packages/gui/docs/breakdown/03-implementation/gui-application/what-the-browser-ui-consists-of.md).
+[what the browser UI consists of](/packages/gui/docs/breakdown/03-implementation/what-the-browser-ui-consists-of.md).
 
 The GUI-only payload is `{flow_file, flow_name, plan}`: Evaluate sends the
 current plan (if any) as the seed, Execute sends it and requires one, and Export

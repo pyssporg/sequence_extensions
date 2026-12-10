@@ -24,5 +24,5 @@ How it is run day to day: install, build, test, lint, release, and routine maint
 <!-- GENERATED FILE — do not edit. Regenerate with pb-registers. -->
 - **INFO-007** [Install, run, and maintain](running.md) — Workspace install, run, test, lint, CI, and release steps; the plan CLI surface is the runner's and the test strategy is INFO-006
 - **INFO-012** [Running flows — local and at HPC](/packages/runner/docs/breakdown/05-operation/running-flows-local-and-at-hpc.md) — Operational shape of running a flow — bounded local pool, HPC through the recipe pattern, subprocess timeout layering
-- [gui-application](/packages/gui/docs/breakdown/05-operation/gui-application/README.md)
+- [gui](/packages/gui/docs/breakdown/05-operation/README.md)
 <!-- pb:index:end -->

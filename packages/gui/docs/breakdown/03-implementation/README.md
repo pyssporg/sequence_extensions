@@ -1,4 +1,4 @@
-# 03-implementation/gui-application — GUI Implementation
+# 03-implementation — GUI Implementation
 
 The concrete assets — modules, endpoints, flags, worker protocol, plan validation, and the engine wiring.
 
@@ -14,7 +14,7 @@ The concrete assets — modules, endpoints, flags, worker protocol, plan validat
 ## Boundary
 
 - Holds assets only.
-- The design they realize is `/packages/gui/docs/breakdown/02-architecture/gui-application/`; how to run them is `/packages/gui/docs/breakdown/05-operation/gui-application/`.
+- The design they realize is `/packages/gui/docs/breakdown/02-architecture/`; how to run them is `/packages/gui/docs/breakdown/05-operation/`.
 - The engine's own asset map stays in the parent layer, `/packages/umbrella/docs/breakdown/03-implementation/`.
 
 ## Contents

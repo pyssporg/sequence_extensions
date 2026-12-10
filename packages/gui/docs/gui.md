@@ -8,8 +8,8 @@ run log stream in. The plan imports and exports as one JSON document and is
 the only runner configuration.
 
 Offline operation, subprocess isolation, and the process split are owned by the
-breakdown: [why every job runs in a subprocess](/packages/gui/docs/breakdown/02-architecture/gui-application/why-every-job-runs-in-a-subprocess.md)
-and [how the GUI is split into processes](/packages/gui/docs/breakdown/02-architecture/gui-application/how-the-gui-is-split-into-processes.md).
+breakdown: [why every job runs in a subprocess](/packages/gui/docs/breakdown/02-architecture/why-every-job-runs-in-a-subprocess.md)
+and [how the GUI is split into processes](/packages/gui/docs/breakdown/02-architecture/how-the-gui-is-split-into-processes.md).
 
 ## Install (development)
 
@@ -51,8 +51,8 @@ flow binds explicitly always win and are shown read-only. Per-node policy edits
 go into `plan.nodes[].policy` and reach the engine as
 `RunOptions.node_policies`; edits target one occurrence by identity
 (`name #instance`). The override semantics are owned by
-[how overrides reach the engine](/packages/gui/docs/breakdown/02-architecture/gui-application/how-overrides-reach-the-engine.md)
-and [override an input for one node occurrence](/packages/flow/docs/breakdown/01-product/use-cases/core/planning/override-an-input-for-one-node-occurrence.md).
+[how overrides reach the engine](/packages/gui/docs/breakdown/02-architecture/how-overrides-reach-the-engine.md)
+and [override an input for one node occurrence](/packages/flow/docs/breakdown/01-product/use-cases/planning/override-an-input-for-one-node-occurrence.md).
 
 Run options (`max_workers`, `summary`, `fixed_clock`, run-level
 `retries`/`retry_delay_seconds`/`timeout`) are bound directly to the plan's
@@ -74,4 +74,4 @@ narrative.
 ## Layout
 
 The module roles and static files are owned by
-[which files make up the package](/packages/gui/docs/breakdown/03-implementation/gui-application/which-files-make-up-the-package.md).
+[which files make up the package](/packages/gui/docs/breakdown/03-implementation/which-files-make-up-the-package.md).

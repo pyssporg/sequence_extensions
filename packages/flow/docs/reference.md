@@ -15,7 +15,7 @@ The engine design is owned by the
 
 ## flow
 
-The mini flow engine — parallel, deterministic, audited. A **node** is a function with retry/backoff/timeout policy; `execute_flow` opens a **run**: run identity, a bounded pool, and one JSON-lines audit log. The execution model is owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md).
+The mini flow engine — parallel, deterministic, audited. A **node** is a function with retry/backoff/timeout policy; `execute_flow` opens a **run**: run identity, a bounded pool, and one JSON-lines audit log. The execution model is owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md).
 
 ```python
 from pathlib import Path
@@ -56,8 +56,8 @@ run.result, run.run_id, run.status, run.log, run.duration_ms, run.failed_nodes
 Run semantics — the run boundary, plain versus `.submit()` calls, retry/timeout
 policy, dependency edges, future consumption and `gather` shapes, drain and
 failure behaviour, nested nodes, log records, and process-pool limits — are
-owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md)
-and the [node-body contract](/packages/flow/docs/breakdown/02-architecture/flow/node-body-and-future-consumption.md).
+owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md)
+and the [node-body contract](/packages/flow/docs/breakdown/02-architecture/node-body-and-future-consumption.md).
 The `Run`/`RunOptions` surface is in the API reference below.
 
 CPU-bound campaigns swap threads for processes:
@@ -80,7 +80,7 @@ For wrapping real simulators (subprocess timeouts, `sbatch`-and-poll for HPC), s
 
 ## Run options
 
-There is no global configuration: everything a run needs travels with the `execute_flow` call. Field defaults and precedence are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md); the API reference below has the per-field table.
+There is no global configuration: everything a run needs travels with the `execute_flow` call. Field defaults and precedence are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md); the API reference below has the per-field table.
 
 ```python
 from sequence_extensions.flow import NodePolicy, RunOptions, execute_flow
@@ -107,13 +107,13 @@ run = execute_flow(
 
 Resolution precedence (exact-identity plan policy over name-wide plan policy,
 then the `@node` keyword, `node_defaults`, and the built-in default) is owned by
-the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md);
-the per-occurrence rule is in [override an input for one node occurrence](/packages/flow/docs/breakdown/01-product/use-cases/core/planning/override-an-input-for-one-node-occurrence.md).
+the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md);
+the per-occurrence rule is in [override an input for one node occurrence](/packages/flow/docs/breakdown/01-product/use-cases/planning/override-an-input-for-one-node-occurrence.md).
 
 `fixed_clock = true` opts a run into **reference mode**: an identical run
 produces a byte-identical log, with the run id pinned to `<node>-fixed`. The
 pinned fields, canonical order, retry rejection, and path exclusivity are owned
-by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md).
+by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md).
 
 ## Plan document
 
@@ -160,11 +160,11 @@ run = execute_plan(campaign, json.loads(Path("plan.json").read_text()), log="run
 
 The capabilities — preview the graph, extract settable inputs, override one
 occurrence, see an override's effect, and diff two plan exports — are owned by
-[see a flow](/packages/flow/docs/breakdown/01-product/use-cases/core/planning/see-a-flow-before-it-runs.md),
-[extract](/packages/flow/docs/breakdown/01-product/use-cases/core/planning/extract-what-a-flow-can-be-tuned-with.md),
-[override](/packages/flow/docs/breakdown/01-product/use-cases/core/planning/override-an-input-for-one-node-occurrence.md),
-[see an override's effect](/packages/flow/docs/breakdown/01-product/use-cases/core/planning/see-an-override-s-effect-before-the-run.md),
-and [diff two plan exports](/packages/flow/docs/breakdown/01-product/use-cases/core/planning/diff-two-plan-exports.md). The function
+[see a flow](/packages/flow/docs/breakdown/01-product/use-cases/planning/see-a-flow-before-it-runs.md),
+[extract](/packages/flow/docs/breakdown/01-product/use-cases/planning/extract-what-a-flow-can-be-tuned-with.md),
+[override](/packages/flow/docs/breakdown/01-product/use-cases/planning/override-an-input-for-one-node-occurrence.md),
+[see an override's effect](/packages/flow/docs/breakdown/01-product/use-cases/planning/see-an-override-s-effect-before-the-run.md),
+and [diff two plan exports](/packages/flow/docs/breakdown/01-product/use-cases/planning/diff-two-plan-exports.md). The function
 contracts and wire shape are in the API reference below.
 
 ## API reference
@@ -199,7 +199,7 @@ process-mode fan-out is built, and it cannot wait on a future either. A body
 already running inside a process worker cannot submit or return a live future.
 
 - **`__init__(max_workers=None)`** — worker process count; `None` keeps the executor's own default (the CPU count).
-- **Contract:** pickle transport, parent-side record replay, dependency handling, process-worker limits, and start-method differences are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md). An unpicklable payload still names `ProcessDispatchError` and records `skipped` / `dispatch failed`.
+- **Contract:** pickle transport, parent-side record replay, dependency handling, process-worker limits, and start-method differences are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md). An unpicklable payload still names `ProcessDispatchError` and records `skipped` / `dispatch failed`.
 
 ---
 
@@ -252,7 +252,7 @@ def simulate(case): ...
 | `name` | function name | node name used in the run id, records, and discovery. |
 
 - `@node` returns a `NodeFunction`: still callable, and additionally `.submit(...)` schedules on the current run's pool and returns a `FlowFuture`.
-- Direct calls run inline; inside a node body an unsettled call returns a `FlowOutcome` to return rather than block. Futures as dependency edges, `.submit()`, composite nodes, `BaseException` wrapping, and policy resolution are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md).
+- Direct calls run inline; inside a node body an unsettled call returns a `FlowOutcome` to return rather than block. Futures as dependency edges, `.submit()`, composite nodes, `BaseException` wrapping, and policy resolution are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md).
 - A node may return a value or a future; a returned future (`submit()` or `gather(...)`) is awaited by that node's attempt and frees the worker. `.result()` on an incomplete future inside a node body (root or worker) raises `RuntimeError` with guidance instead of deadlocking. The guard covers `FlowFuture`/`FlowOutcome`; `.future.result()`, `.exception()`, `wait`/`as_completed`, plain futures, and threads a body starts itself are not inspected.
 - `gather(value)` returns one future for `value` with its futures replaced by their results. Containers keep their shape at any depth — `{"a": submit(1)}` resolves to `{"a": 1}`; lists, tuples, dicts, sets and namedtuples included, and dict keys are kept as-is. Any other `Mapping` resolves to a plain dict; orderable tuple subclasses keep their type. A bare future resolves to a one-element list, any other iterable to a list, and `[]` is accepted. `gather` needs an active run (it raises `RuntimeError` outside one). Return it from a node or pass it as a dependency (`merge.submit(gather(evals))`). A node returning a list/dict containing futures is rejected; wrap it with `gather`.
 
@@ -278,17 +278,17 @@ run = execute_flow(node, *args, options=RunOptions(...), **kwargs)
 | `parameters` | `None` | `{node or NodeIdentity: {param: value}}`; fills omitted node parameters. Exact identity wins over name; a value bound in code still wins. |
 
 - Returns a `Run`: `result`, `run_id`, `node`, `status` (`ok` / `error` / `timeout`), `log`, `duration_ms`, `attempt`, `started`, `ended`, `error`, `failed_nodes`.
-- `failed_nodes` is a tuple of node paths whose settled future carries an exception, including fire-and-forget children; `status` stays the root verdict. Failure handling and `.run` attachment are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md).
+- `failed_nodes` is a tuple of node paths whose settled future carries an exception, including fire-and-forget children; `status` stays the root verdict. Failure handling and `.run` attachment are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md).
 - `options` is a reserved keyword; pass a node parameter with that name positionally. `execute_plan` binds root parameters from the plan, so a root parameter named `options` travels positionally there too.
-- `execute_flow` is a top-level entry point and its first argument must be a `@node` (`NodeFunction`). Calling it inside an active run or a process worker raises, and a thread a node body starts does not inherit the run `ContextVar`; `node.submit()` outside an active run also raises. The engine rules are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md).
+- `execute_flow` is a top-level entry point and its first argument must be a `@node` (`NodeFunction`). Calling it inside an active run or a process worker raises, and a thread a node body starts does not inherit the run `ContextVar`; `node.submit()` outside an active run also raises. The engine rules are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md).
 
 ### Lifecycle
 
-Run ids keep the form `<name>-<UTC timestamp>-<short uuid>` (`<name>-fixed` in reference mode). Drain-on-return, failure cancellation, caller-owned pools, concurrent runs, and abandoned attempts are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md).
+Run ids keep the form `<name>-<UTC timestamp>-<short uuid>` (`<name>-fixed` in reference mode). Drain-on-return, failure cancellation, caller-owned pools, concurrent runs, and abandoned attempts are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md).
 
 ### Configuration
 
-There is no global configuration: run-level knobs travel with `execute_flow` (`RunOptions`), and node defaults come from `node_defaults`, the decorator, or the plan's per-node policy. Resolution and precedence are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md); plan identity rules are owned by [override an input for one node occurrence](/packages/flow/docs/breakdown/01-product/use-cases/core/planning/override-an-input-for-one-node-occurrence.md).
+There is no global configuration: run-level knobs travel with `execute_flow` (`RunOptions`), and node defaults come from `node_defaults`, the decorator, or the plan's per-node policy. Resolution and precedence are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md); plan identity rules are owned by [override an input for one node occurrence](/packages/flow/docs/breakdown/01-product/use-cases/planning/override-an-input-for-one-node-occurrence.md).
 
 ```python
 RunOptions(
@@ -416,7 +416,7 @@ Reading:
 
 `jsonable` marks cyclic and over-deep containers, maps non-finite floats to `{"float": "nan" | "inf" | "-inf"}`, disambiguates colliding dict keys, and describes unprintable objects. The writer emits strict JSON (`allow_nan=False`) and UTF-8 bytes that survive lone surrogates.
 
-Reference mode (`fixed_clock=True`) buffers records and writes them at close so identical runs produce byte-identical files for reference storage. The pinned fields, canonical order, retry rejection, and path exclusivity are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md).
+Reference mode (`fixed_clock=True`) buffers records and writes them at close so identical runs produce byte-identical files for reference storage. The pinned fields, canonical order, retry rejection, and path exclusivity are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md).
 
 ### Example campaign
 

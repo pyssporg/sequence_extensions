@@ -1,4 +1,4 @@
-# 04-verification/gui-application — GUI Verification
+# 04-verification — GUI Verification
 
 How the GUI is proven — the suite levels, CI, the end-to-end acceptance run, and the gaps left open.
 
@@ -14,7 +14,7 @@ How the GUI is proven — the suite levels, CI, the end-to-end acceptance run, a
 ## Boundary
 
 - Holds evidence only.
-- The design under test is `/packages/gui/docs/breakdown/02-architecture/gui-application/`.
+- The design under test is `/packages/gui/docs/breakdown/02-architecture/`.
 - The engine's test strategy stays in the parent layer at `/packages/umbrella/docs/breakdown/04-verification/`, and the stress findings in `/packages/flow/docs/breakdown/04-verification/`.
 
 ## Contents

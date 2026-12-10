@@ -1,9 +1,9 @@
 ---
-title: GUI
+title: GUI use cases
 summary: The browser realization of core use cases and the simple plan view
 ---
 
-# GUI
+# GUI use cases
 
 ## Contents
 

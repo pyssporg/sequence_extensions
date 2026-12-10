@@ -1,4 +1,4 @@
-# 00-intent/gui-application — GUI Intent
+# 00-intent — GUI Intent
 
 Why a GUI exists beside the engine and the CLI, who runs it, and what it refuses to do.
 
@@ -14,7 +14,7 @@ Why a GUI exists beside the engine and the CLI, who runs it, and what it refuses
 ## Boundary
 
 - Holds intent only.
-- What the GUI must deliver is `/packages/gui/docs/breakdown/01-product/gui-application/`; how it is built is `/packages/gui/docs/breakdown/02-architecture/gui-application/`.
+- What the GUI must deliver is `/packages/gui/docs/breakdown/01-product/`; how it is built is `/packages/gui/docs/breakdown/02-architecture/`.
 - The engine's own vision and non-goals stay in the parent layer, `/packages/umbrella/docs/breakdown/00-intent/` (`INFO-001`); this folder defers to it and never restates it.
 
 ## Contents

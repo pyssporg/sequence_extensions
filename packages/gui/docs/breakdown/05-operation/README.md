@@ -1,4 +1,4 @@
-# 05-operation/gui-application — GUI Operation
+# 05-operation — GUI Operation
 
 How an author starts the GUI, sets up the project, and finds what a run left behind.
 

@@ -30,7 +30,7 @@ is equivalent because it puts the current directory on `sys.path`.
 
 `flow-plan/2` is the wire contract between plan writers, the runner, and the
 GUI; its shape is owned by the engine in
-[flow-plan/2 is the wire contract](/packages/flow/docs/breakdown/02-architecture/flow/flow-plan-2-is-the-wire-contract.md).
+[flow-plan/2 is the wire contract](/packages/flow/docs/breakdown/02-architecture/flow-plan-2-is-the-wire-contract.md).
 
 ## Breakdown
 

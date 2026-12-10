@@ -23,7 +23,7 @@ passed as arguments become dependency edges. Code lives in
 - Semantics, run options, the plan document, and per-symbol contracts: [reference](docs/reference.md).
 - Runnable tours: [`examples/README.md`](examples/README.md) — `campaign.py`,
   `policies.py`, `run_log.py`, `process_pool.py`, and `plan_workflow/`.
-- Current-state engine design: [flow engine — one node primitive](/packages/flow/docs/breakdown/02-architecture/flow/flow-engine-decorators-over-the-graph-substrate.md).
+- Current-state engine design: [flow engine — one node primitive](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md).
 - Tests: [`tests/`](tests/).
 
 ## Boundaries

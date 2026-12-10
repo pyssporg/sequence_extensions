@@ -4,4 +4,4 @@ The standalone application category: `flow-runner` uses the core library and own
 
 ## How to read this folder
 
-Enter through `INDEX.md`; the one leaf states the shell entry point, and the core library contract lives under `/packages/flow/docs/breakdown/01-product/use-cases/core/README.md`.
+Enter through `INDEX.md`; the one leaf states the shell entry point, and the core library contract lives under `/packages/flow/docs/breakdown/01-product/use-cases/README.md`.

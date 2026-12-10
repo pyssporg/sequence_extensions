@@ -15,4 +15,4 @@ The evidence that the flow engine and its subpackages behave as the architecture
 
 - Holds verification only.
 - The test files themselves live in `packages/flow/tests/`.
-- Execution semantics are `02-architecture/flow/`; the suite map is [How the flow suite is organised](how-the-flow-suite-is-organised.md) `TEST-005`, and the hardening record is [Stress-hardening findings and dispositions](stress-hardening-findings-and-dispositions.md) `INFO-014`.
+- Execution semantics are `02-architecture/`; the suite map is [How the flow suite is organised](how-the-flow-suite-is-organised.md) `TEST-005`, and the hardening record is [Stress-hardening findings and dispositions](stress-hardening-findings-and-dispositions.md) `INFO-014`.

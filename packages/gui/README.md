@@ -28,10 +28,10 @@ lists the three nodes and the `flow-runner` fallback.
 
 The dependency is one-way: the GUI imports the engine, the engine never imports
 `seq_ext_gui` — see
-[how the GUI stays decoupled from the engine](/packages/gui/docs/breakdown/02-architecture/gui-application/how-the-gui-stays-decoupled-from-the-engine.md).
+[how the GUI stays decoupled from the engine](/packages/gui/docs/breakdown/02-architecture/how-the-gui-stays-decoupled-from-the-engine.md).
 `flow-plan/2` is the wire contract between plan writers, the runner, and the
 GUI; its shape is owned by the engine in
-[flow-plan/2 is the wire contract](../flow/docs/breakdown/02-architecture/flow/flow-plan-2-is-the-wire-contract.md).
+[flow-plan/2 is the wire contract](../flow/docs/breakdown/02-architecture/flow-plan-2-is-the-wire-contract.md).
 
 ## Breakdown
 

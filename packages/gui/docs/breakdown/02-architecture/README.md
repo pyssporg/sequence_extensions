@@ -1,4 +1,4 @@
-# 02-architecture/gui-application — GUI Architecture
+# 02-architecture — GUI Architecture
 
 How the GUI is organized to meet its requirements — process split, message flow, and the engine border.
 
@@ -14,8 +14,8 @@ How the GUI is organized to meet its requirements — process split, message flo
 ## Boundary
 
 - Holds the organizing design only.
-- Files, endpoints, and flags are `/packages/gui/docs/breakdown/03-implementation/gui-application/`; the proof is `/packages/gui/docs/breakdown/04-verification/gui-application/`.
-- Engine-internal architecture stays in the parent layer: cross-package components in `/packages/umbrella/docs/breakdown/02-architecture/` (`INFO-003`) and the flow engine in `/packages/flow/docs/breakdown/02-architecture/flow/` (`INFO-011`).
+- Files, endpoints, and flags are `/packages/gui/docs/breakdown/03-implementation/`; the proof is `/packages/gui/docs/breakdown/04-verification/`.
+- Engine-internal architecture stays in the parent layer: cross-package components in `/packages/umbrella/docs/breakdown/02-architecture/` (`INFO-003`) and the flow engine in `/packages/flow/docs/breakdown/02-architecture/` (`INFO-011`).
 
 ## Contents
 

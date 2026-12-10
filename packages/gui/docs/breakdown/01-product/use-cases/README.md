@@ -1,4 +1,4 @@
-# GUI — core use cases realized in the browser
+# Use cases — the GUI
 
 The browser is presentation and a process boundary over the core; it does not own a second set of workflow capabilities. This folder lists the core use cases the GUI must realize and the GUI-only behavior that has no core owner. Its capability leaves are (See the plan as a simple graph) `CP-038`, which owns presentation, plus the browser journey (Watch a run while it runs) `CP-062`.
 

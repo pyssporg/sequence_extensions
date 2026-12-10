@@ -24,7 +24,7 @@ The runner loads the JSON document and checks `schema == "flow-plan/2"` (invalid
 
 ### Headless run API
 
-`sequence_extensions.flow_runner.headless` is the one importable run unit the CLI and the GUI worker are thin adapters over; the `flow-plan/2` document shape itself is owned by [flow-plan/2](/packages/flow/docs/breakdown/02-architecture/flow/flow-plan-2-is-the-wire-contract.md).
+`sequence_extensions.flow_runner.headless` is the one importable run unit the CLI and the GUI worker are thin adapters over; the `flow-plan/2` document shape itself is owned by [flow-plan/2](/packages/flow/docs/breakdown/02-architecture/flow-plan-2-is-the-wire-contract.md).
 
 - `load_flow_module(source)` — import a dotted module, a `.py` file (by path, under a synthetic module name), or a package directory (dotted import with its parent on `sys.path`). Raises `ValueError` for a non-`.py` file, `FileNotFoundError` for a missing path, and `ImportError` on a load failure.
 - `select_flow(module, name=None)` — the module's only node, or the exact `name`; raises `ValueError` with the available names otherwise.
