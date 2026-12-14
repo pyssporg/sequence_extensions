@@ -17,6 +17,8 @@ The reader deciding whether the workspace delivers a needed capability uses this
 
 `sequence_extensions` is a Python library (>= 3.11, no runtime dependencies) shipped as six distributions under `packages/`: `ext`, `graph`, `flow`, `runner`, `gui`, and the umbrella `sequence-extensions-flow`. `ext` and `graph` re-export from the package root; `flow` and `flow_runner` are imported as their own packages. The reader-facing map is the [repository README](/README.md).
 
+The umbrella exists for one install and one import root over the packages it ships; the split between them is an internal concern ([architecture](/docs/architecture.md)).
+
 ## What ships
 
 | Distribution | What it delivers |

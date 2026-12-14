@@ -4,6 +4,10 @@
 
 The integrator or pipeline owner uses this map to find the runner's scope, public API, verification, and operating entry points; without it, the boundary against the engine is unclear.
 
+## Intent
+
+Why the package exists as the core run API beside its adapters, and what it refuses to become, is owned by [Why the runner exists](00-intent/why-the-runner-exists.md) `INFO-057`; the layer order stays outside this package breakdown.
+
 ---
 
 ## Package contract

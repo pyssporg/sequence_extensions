@@ -2,7 +2,7 @@
 id: INFO-056
 type: info
 title: Why flow exists
-summary: Plain functions gain policy and one audit log over the graph substrate, without a second execution model
+summary: Declared policy, run identity, and one complete JSON-lines log are one reason; a campaign stays verifiable after it runs
 date: 2026-12-10
 status: current
 ---
@@ -11,28 +11,49 @@ status: current
 
 ## Purpose
 
-The engineer changing the executor uses this node to see why the engine is its own package and where its responsibility ends; without it, policy and audit logic drift into the graph substrate or a surrounding product.
+The engineer placing a change in the executor uses this node to see why declared policy, run identity, and one log are one engine reason rather than separate features; without it, the reason splits and the run stops being verifiable.
 
 ---
 
-`flow` exists because ordering is not execution. A campaign needs each step to
-carry retry, backoff, and timeout policy, each occurrence to keep its own
-identity, and every attempt to land in one record. `graph` resolves the order;
-`flow` adds those guarantees over it and keeps the step an ordinary function, so
-no second execution model appears.
+`flow` exists because a campaign must stay verifiable after it runs. That one need
+does not arrive as three features. Audit, declared policy, and run identity are
+one thing: one run boundary, one bounded pool, one verdict, and one complete
+JSON-lines log that carries the policy a step declared and the identity of every
+attempt. `graph` resolves the order; `flow` adds the run around it and keeps each
+step an ordinary function, so no second execution model appears.
 
-Two users rely on the same guarantees:
+A run opens with `execute_flow`, returns a `Run`, and writes the log as JSON
+lines: `run_start`, one `node` record per attempt, then `run_end`. The `@node`
+policy — `retries`, `retry_delay_seconds`, `timeout` — is resolved through
+`RunOptions` and `NodePolicy` at run time, and each `node` record carries that
+effective policy beside the attempt's `path`, `instance`, and `attempt`. A reader
+can say, from the log alone, which occurrence ran, under what policy, and how
+many attempts it took.
+
+Splitting the three loses the point:
+
+| Split | What is lost |
+| --- | --- |
+| Policy alone | A declared retry has no record of what it did on the attempt that used it |
+| Log alone | The record shows attempts but not the policy that produced them |
+| Identity alone | Path and attempt name an occurrence whose verdict lives in another file |
+
+Each piece is the evidence for the others. Only one boundary that owns the pool,
+the policy resolution, and the log keeps them attached.
+
+The same guarantees serve two users:
 
 | User | What `flow` supplies | What stays outside |
 | --- | --- | --- |
-| Flow author | Policy, dependency edges, one run log | Scheduling, packaging, UI |
+| Flow author | Policy, dependency edges, one run log | Scheduling, packaging, a user interface |
 | Host embedder | The engine API in another tool | A command line, a user interface |
 
-Both rely on three properties: a run opens one pool and one log; an independent
-step runs concurrently within the bound; and the log is complete the moment
-`execute_flow` returns.
+The construct-only pass keeps that shape before execution: `plan_document` yields
+the `flow-plan/2` document of the DAG and its resolved policy without running a
+node, and `execute_plan` runs that document, so the pre-run plan and the post-run
+log describe one campaign.
 
-It refuses four things:
+`flow` refuses four things:
 
 1. The runtime dependency set stays empty; the standard library is the only
    support.
@@ -46,6 +67,5 @@ It refuses four things:
 Success means a flow author writes plain functions, passes futures as arguments,
 and gets one diffable JSON-lines log per run without a new dependency;
 `packages/flow/tests/` covers the package; the product-wide vision and success
-criteria stay at the product level, not here. Parallelism
-stays in process and bounded, and the caller owns every payload the engine
-forwards.
+criteria stay at the product level, not here. Parallelism stays in process and
+bounded, and the caller owns every payload the engine forwards.

@@ -9,5 +9,5 @@ summary: Why flow exists — an auditable engine layer over the graph substrate
 
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with `bdf registers`. -->
-- **INFO-056** [Why flow exists](why-flow-exists.md) — Plain functions gain policy and one audit log over the graph substrate, without a second execution model
+- **INFO-056** [Why flow exists](why-flow-exists.md) — Declared policy, run identity, and one complete JSON-lines log are one reason; a campaign stays verifiable after it runs
 <!-- pb:index:end -->

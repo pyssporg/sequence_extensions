@@ -24,4 +24,7 @@ summary: The execution use cases — authoring, concurrency, cancellation, order
 - **CP-029** [Keep a run log byte-stable for reference storage](keep-a-run-log-byte-stable-for-reference-storage.md) — Reference mode pins run identity, timing, and record order so identical runs produce byte-identical log files
 - **CP-030** [Compose nodes — a node inside a node](compose-nodes-a-node-inside-a-node.md) — A reusable sub-workflow runs as one step in a larger campaign — one run, one record, and policy that covers the whole subtree
 - **CP-056** [Cancel a run](cancel-a-run.md) — An operator stops one running flow; no new work starts, pending work is skipped, and the run record ends as cancelled
+- **CP-077** [Identify one occurrence among repeats](identify-one-occurrence-among-repeats.md) — A repeated submission is told apart by its 1-based instance within one name and path, so each result or failure lands on the occurrence that produced it
+- **CP-078** [See the policy an attempt actually used](see-the-policy-an-attempt-actually-used.md) — Each executed record names the effective retries, delay, and timeout and, field by field, whether they came from the node, run defaults, a plan override, or the built-in default
+- **CP-079** [Read the failure set of a run](read-the-failure-set-of-a-run.md) — The settled failing paths are visible on the run and in its closing record even when the root succeeded, and the run's status stays the root verdict
 <!-- pb:index:end -->

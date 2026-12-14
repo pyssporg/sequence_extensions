@@ -9,5 +9,5 @@ summary: Why ext exists — sequence work with no runtime dependency
 
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with `bdf registers`. -->
-- **INFO-050** [Why ext exists](why-ext-exists.md) — Sequence work stays ordinary Python — composable helpers with no runtime dependency
+- **INFO-050** [Why ext exists](why-ext-exists.md) — A standalone, dependency-free functional toolbox over built-in lists, dicts, and generators; this workspace only hosts it
 <!-- pb:index:end -->

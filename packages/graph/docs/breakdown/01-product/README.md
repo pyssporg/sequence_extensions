@@ -4,7 +4,7 @@ The capabilities a caller needs from the dependency-graph substrate, stated in u
 
 ## Ask
 
-"What must a caller be able to do with a dependency graph?" — order steps by their dependencies, chain returned work, bound and inspect a result, and keep independent evaluations isolated and acyclic.
+"What must a caller be able to do with a dependency graph?" — order steps by their dependencies, chain returned work, bound and inspect a result, keep independent evaluations isolated and acyclic, rely on a shared dependency running once, and decide what a failure does.
 
 ## When to Read
 

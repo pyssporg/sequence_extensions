@@ -53,11 +53,11 @@ assume about the ones below.
 
 | Package | The need it answers |
 | --- | --- |
-| `ext` | Functional helpers over `list`, `dict`, and generators, for a caller who wants no execution engine |
-| `graph` | Work whose arguments are other work's results, expressed as ordinary functions with bounded, deterministic scheduling |
-| `flow` | A campaign that needs declared policy, a run identity, and one complete audit log |
-| `runner` | A headless run of a plan document and a command line over it, without the engine's internals |
-| `gui` | A local web view that previews and runs a plan, isolated from the user's flow modules |
+| `ext` | A general-purpose, dependency-free toolbox for `list`, `dict`, and generator work; useful in any Python project, and this workspace only hosts it |
+| `graph` | A thin wrapper over Python futures, so a future can be an input and an output of another future, with scheduling and result forwarding kept apart from policy and audit |
+| `flow` | One audited run: declared policy, run identity, and one complete log arrive as a single thing, so a campaign stays verifiable after it runs |
+| `runner` | A headless run API as the core, with a command line and other frontends as adapters over it |
+| `gui` | Non-programmer operation: a campaign owner runs and inspects a flow without writing Python |
 | `umbrella` | One install and one import root over the five packages below it |
 
 ## Where facts live

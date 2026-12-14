@@ -2,7 +2,7 @@
 id: INFO-050
 type: info
 title: Why ext exists
-summary: Sequence work stays ordinary Python — composable helpers with no runtime dependency
+summary: A standalone, dependency-free functional toolbox over built-in lists, dicts, and generators; this workspace only hosts it
 date: 2026-12-10
 status: current
 ---
@@ -11,14 +11,18 @@ status: current
 
 ## Purpose
 
-The Python developer cleaning a result set uses this package to keep sequence work readable and dependency-free; without it, the same work becomes hand-written loops and one-off conversions.
+The Python developer reaching for a list, mapping, or generator helper uses this package instead of rewriting the same loop in every project; without it, each project grows its own uneven utility module.
 
 ---
 
-`ext` exists because callers already hold lists, mappings, and generators and need to transform, filter, combine, or convert them. The package removes repetitive loops without introducing a new pipeline model; the caller keeps writing ordinary Python.
+`ext` is a general-purpose toolbox. It is a standalone, dependency-free functional-helper library over built-in `list`, `dict`, and generator types: it would exist in any Python project, and this workspace merely hosts it. A caller keeps working with values they already have and gains reusable transformations.
 
-The package serves two related users: the analyst shaping a run report and the library author who needs a small sequence helper inside another tool. Both need the same properties: results stay in a form they can keep working with, the public names import from one stable path, and the runtime dependency set stays empty.
+Three capability families share the one stable import path `sequence_extensions.ext`:
 
-It refuses to become a dataframe, an execution engine, or a scheduler; it takes on none of those concerns, and a helper here reaches into no other project's internals.
+1. `list_ext` supplies functional map, filter, window, conversion, and predicate helpers over lists.
+2. `dict_ext` supplies helpers of the same style over mappings and `(key, value)` pairs.
+3. `gen_ext` supplies static helpers over generators and iterables.
 
-Success means a caller can express a chain of transformations, a column-to-record conversion, and a bounded recursive walk in one readable expression each, with the behaviour covered by the package tests in `packages/ext/tests/`.
+The properties stay fixed. The runtime dependency set is empty, with the standard library as the only support. Results stay ordinary Python values the caller composes with their own code; there is no pipeline or dataframe model to learn, and public names import from one stable path.
+
+It refuses to become a dataframe, an execution engine, or a scheduler; those concerns belong to other tools, and a helper here reaches into no other project's internals. The behaviour is proven by `packages/ext/tests/`.

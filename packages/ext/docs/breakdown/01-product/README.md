@@ -4,7 +4,7 @@ The capabilities a caller needs from the sequence helpers, stated in user-observ
 
 ## Ask
 
-"What must a caller be able to do with a sequence?" — chaining transformations, moving between lists and keyed records, and walking a recursive chain with a bound.
+"What must a caller be able to do with a sequence?" — chaining transformations, moving between lists and keyed records, walking a recursive chain with a bound, asking predicate and membership questions, combining two result lists, merging and inverting keyed maps, aggregating to one summary, and rendering or coercing values for a report.
 
 ## When to Read
 
