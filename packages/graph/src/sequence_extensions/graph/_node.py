@@ -242,6 +242,10 @@ class GraphFuture:
     # ------------------------------------------------------------ #
     # Execution (runs on a pool worker thread)
     # ------------------------------------------------------------ #
+    def _settle(self, exc) -> None:
+        """Settle this node's future unless it is already done."""
+        settle_exception(self.future, exc)
+
     def _run(self) -> None:
         """Execute this node's function on a worker thread and settle ``future``."""
         if self.future.done():
@@ -276,7 +280,7 @@ class GraphFuture:
             # Settlement normalises SystemExit/KeyboardInterrupt, so a hung
             # future is impossible; the attempt's own layer decides what to
             # report.
-            settle_exception(self.future, e)
+            self._settle(e)
 
     def _forward_result(self, inner_future) -> None:
         """Copy a chained future's result into this node's future."""
@@ -286,7 +290,7 @@ class GraphFuture:
             except concurrent.futures.InvalidStateError:
                 pass
         except BaseException as e:
-            settle_exception(self.future, e)
+            self._settle(e)
 
     def _resolve_arguments(self):
         """
@@ -302,3 +306,6 @@ class GraphFuture:
         args = [materialize(pos[k]) for k in sorted(pos)]
         kwargs = {k: materialize(v) for k, v in kw.items()}
         return args, kwargs
+
+
+GraphFuture.is_dependency = staticmethod(is_dependency)

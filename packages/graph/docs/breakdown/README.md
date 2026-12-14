@@ -39,7 +39,7 @@ signatures, parameters, returns, and raises are owned by
 
 `graph_future.py` is the public module path; the implementation lives in private modules beside it: `_node.py`, `_pool.py`, `_traversal.py`, `_settlement.py`, and `_errors.py`.
 The substrate supplies dependency ordering, event-driven scheduling on a bounded
-thread pool, result forwarding, and cycle detection; two extension seams let a
+thread pool, result forwarding, and cycle detection; the extension seams let a
 caller change dispatch or failure settlement without touching graph internals.
 The two architecture leaves own the detail:
 [Graph substrate](02-architecture/graph-substrate.md) covers scheduling,

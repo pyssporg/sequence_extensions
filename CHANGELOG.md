@@ -19,8 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names and import paths are unchanged.
 - **Declared edges freeze on bind.** `GraphFuture.function`, `arguments`, and
   `dependencies` are read-only once a pool claims the node.
-- **Dispatch hooks documented.** The four subclass hooks are now recorded as a
+- **Dispatch hooks documented.** The five subclass hooks are now recorded as a
   supported contract rather than "not public API".
+- **Graph surface gains the common call aliases.** `GraphFuture` carries
+  `is_dependency`, `iter_postorder`, and `dependency_graph` as `staticmethod`
+  aliases, so a caller who imports only `GraphFuture` and `GraphPool` reaches
+  them; the module-level functions stay canonical.
+- **Settlement gains `GraphFuture._settle(exc)`.** The protected hook delegates
+  to the module-level `settle_exception`, settles a future at most once, and
+  swallows the cancellation race; `ProcessGraphPool` calls it as
+  `node._settle(exc)`. `normalise_exception` and `settle_exception` stay public
+  on purpose: together they encode the rule that a `BaseException` never crosses
+  a future boundary, and the flow attempt loop needs that rule without
+  re-implementing it.
 
 ### Fixed
 

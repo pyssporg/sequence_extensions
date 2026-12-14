@@ -70,3 +70,7 @@ def dependency_graph(futures):
     roots = [futures] if isinstance(futures, GraphFuture) else futures
     order = iter_postorder(roots, _graph_dependencies)
     return {node: _graph_dependencies(node) for node in order}
+
+
+GraphFuture.iter_postorder = staticmethod(iter_postorder)
+GraphFuture.dependency_graph = staticmethod(dependency_graph)

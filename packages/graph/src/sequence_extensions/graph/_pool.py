@@ -7,7 +7,6 @@ import weakref
 
 from ._errors import CycleError
 from ._node import GraphFuture
-from ._settlement import settle_exception
 from ._traversal import iter_postorder
 
 # Every GraphPool still alive, so the atexit handler can shut down lazily
@@ -181,7 +180,7 @@ class GraphPool:
         try:
             self._dispatch(node, executor)
         except Exception as exc:
-            settle_exception(node.future, exc)
+            node._settle(exc)
 
     def _dispatch(self, node: GraphFuture, executor) -> None:
         """Submit ``node._run`` to ``executor`` (default dispatch hook).

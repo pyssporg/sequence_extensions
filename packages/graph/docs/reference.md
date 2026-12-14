@@ -19,6 +19,10 @@ verification lives in `packages/graph/tests/`.
 
 `function`, `arguments`, and `dependencies` are read-only once a pool binds the node. `name` is settable through `set_name`; `future` is the underlying settlement handle used by a dispatch hook.
 
+### Static aliases
+
+`GraphFuture.is_dependency`, `GraphFuture.iter_postorder`, and `GraphFuture.dependency_graph` are `staticmethod` aliases of the module-level functions, so a caller who imports only `GraphFuture` and `GraphPool` gets the common call surface. The module-level functions under [Module functions](#module-functions) are canonical: they are what the flow engine imports, and the aliases carry the same signatures and behaviour.
+
 ### `__init__`
 
 ```python
@@ -214,17 +218,19 @@ def close(self) -> None
 
 ### Subclass dispatch hooks
 
-Supported subclass contract, not public names. These hooks are stable across minor releases and covered by the contract tests; a subclass may override them. Everything else named with a leading underscore is internal.
+Supported subclass contract, not public names. These five hooks are stable across minor releases and covered by the contract tests; a subclass may override them. Everything else named with a leading underscore is internal.
 
-`_submit_node` is the base method that locks, handles shutdown, ensures the executor, and calls `_dispatch`; a dispatch failure is settled on the node. `_resolve_arguments` (above) is part of the same contract.
+`_submit_node` is the base method that locks, handles shutdown, ensures the executor, and calls `_dispatch`; a dispatch failure is settled on the node. `_resolve_arguments` (above) and `_settle` (below) are part of the same contract.
 
 ```python
 def _ensure_executor(self) -> None
 def _dispatch(self, node, executor) -> None
+def _settle(self, exc) -> None
 ```
 
 - **`_ensure_executor`:** create the executor and store it in `self._executor`. The default creates a bounded `ThreadPoolExecutor`.
 - **`_dispatch`:** hand a ready `node` to `executor`; default `executor.submit(node._run)`. It must settle `node.future` exactly once and must not raise.
+- **`_settle`:** takes `exc`, the exception that failed the node, and settles this node's future with it exactly once; a done or cancelled future is left untouched, and the `concurrent.futures.InvalidStateError` from the cancellation race is swallowed. A `BaseException` (`SystemExit`, `KeyboardInterrupt`) is wrapped as `RuntimeError`. `ProcessGraphPool` calls it as `node._settle(exc)`. Use it when you hold a `GraphFuture`; when you hold any `concurrent.futures.Future`, call the module-level `settle_exception(future, exc)` instead.
 
 ---
 
@@ -283,10 +289,10 @@ def dependency_graph(futures)
 def normalise_exception(exc) -> Exception
 ```
 
-- **Parameters:** `exc` — any raised value.
-- **Returns:** `exc` itself when it is an `Exception`; otherwise `RuntimeError(f"{type(exc).__qualname__}: {exc}")`.
+- **Parameters:** `exc` — the exception to normalise.
+- **Returns:** `Exception` — `exc` itself when it is an `Exception`, otherwise a `RuntimeError` naming the original type and message.
 - **Raises:** nothing.
-- **Description:** Give every settlement an ordinary exception; a worker cannot propagate `SystemExit`/`KeyboardInterrupt` to the caller.
+- **Description:** Keep a `BaseException` (`SystemExit`, `KeyboardInterrupt`) from crossing a future boundary as a raw base exception. Public by design; the reason is owned by [Graph public interface](/packages/graph/docs/breakdown/02-architecture/public-interface.md).
 
 ### `settle_exception`
 
@@ -294,7 +300,7 @@ def normalise_exception(exc) -> Exception
 def settle_exception(future, exc) -> None
 ```
 
-- **Parameters:** `future` — a `concurrent.futures.Future`; `exc` — the exception to settle it with.
-- **Returns:** nothing.
-- **Raises:** nothing. A done future is left untouched, and `concurrent.futures.InvalidStateError` from a cancellation race is swallowed.
-- **Description:** Settle `future` with `normalise_exception(exc)` unless it is already done.
+- **Parameters:** `future` — any `concurrent.futures.Future`; `exc` — the exception to settle it with.
+- **Returns:** `None`.
+- **Raises:** nothing; a done or cancelled future is left untouched, and the `concurrent.futures.InvalidStateError` from the cancellation race is swallowed.
+- **Description:** Settle `future` with `normalise_exception(exc)` at most once. Use it when you hold any `concurrent.futures.Future`; when you hold a `GraphFuture`, call its `_settle(exc)` instead. Public by design; the reason is owned by [Graph public interface](/packages/graph/docs/breakdown/02-architecture/public-interface.md).

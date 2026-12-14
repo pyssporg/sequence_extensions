@@ -7,7 +7,8 @@ them on a bounded thread pool once their dependencies complete. Code lives in
 [`src/sequence_extensions/graph/`](src/sequence_extensions/graph/);
 `GraphFuture` and `GraphPool` are re-exported from the package root, and the
 module path also exposes `is_dependency`, `iter_postorder`, and
-`dependency_graph`.
+`dependency_graph`; `GraphFuture` carries the same three as `staticmethod`
+aliases.
 
 ## Public names
 
@@ -16,9 +17,10 @@ module path also exposes `is_dependency`, `iter_postorder`, and
 - `is_dependency` — report whether a value is a graph dependency.
 - `iter_postorder` — the deterministic leaves-first dependency walk.
 - `dependency_graph` — map each reachable node to its direct graph dependencies.
+- `normalise_exception` — wrap a `BaseException` as an ordinary `Exception` for a future boundary.
+- `settle_exception` — settle any `concurrent.futures.Future` once, swallowing the cancellation race.
 
-The full surface is ten names; the error types and the evaluator helpers
-(`normalise_exception`, `settle_exception`) are listed in the
+The full surface is ten names; the error types are listed in the
 [public interface](docs/breakdown/02-architecture/public-interface.md).
 
 ## Where to look

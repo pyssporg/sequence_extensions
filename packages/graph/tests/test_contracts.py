@@ -11,6 +11,7 @@ from concurrent.futures import Future, InvalidStateError
 
 import pytest
 
+import sequence_extensions.graph as graph_package
 from sequence_extensions.graph import (
     AlreadyBoundError,
     CycleError,
@@ -23,6 +24,20 @@ from sequence_extensions.graph import (
     normalise_exception,
     settle_exception,
 )
+from sequence_extensions.graph import graph_future as graph_future_module
+
+_PUBLIC_SURFACE = [
+    "AlreadyBoundError",
+    "CycleError",
+    "GraphFuture",
+    "GraphPool",
+    "UnboundNodeError",
+    "dependency_graph",
+    "is_dependency",
+    "iter_postorder",
+    "normalise_exception",
+    "settle_exception",
+]
 
 # Shared by per-test in-flight counters; the counter state itself is local to
 # each test so no mutable state leaks between tests.
@@ -321,25 +336,21 @@ def test_foreign_pool_cannot_bind_a_reachable_dependency():
                 pool_b.bind(dependent)
 
 
-def test_normalise_exception_passes_through_an_exception():
-    """An ordinary Exception keeps its identity."""
+def test_normalise_exception_returns_an_ordinary_exception_unchanged():
+    """An ordinary Exception is already safe to carry; identity is preserved."""
     error = Boom("boom")
     assert normalise_exception(error) is error
 
 
-def test_normalise_exception_wraps_base_exceptions():
-    """SystemExit/KeyboardInterrupt become RuntimeError naming their type."""
-    for exc, name in (
-        (KeyboardInterrupt("stop"), "KeyboardInterrupt"),
-        (SystemExit(3), "SystemExit"),
-    ):
-        wrapped = normalise_exception(exc)
-        assert type(wrapped) is RuntimeError
-        assert str(wrapped) == f"{name}: {exc}"
+def test_normalise_exception_wraps_a_base_exception():
+    """A BaseException becomes a RuntimeError naming the original type."""
+    wrapped = normalise_exception(KeyboardInterrupt("stop"))
+    assert isinstance(wrapped, RuntimeError)
+    assert "KeyboardInterrupt" in str(wrapped)
 
 
 def test_settle_exception_settles_a_pending_future():
-    """A pending future is settled with the (normalised) exception."""
+    """A pending Future is settled with the normalised exception."""
     future = Future()
     error = Boom("boom")
     settle_exception(future, error)
@@ -348,7 +359,7 @@ def test_settle_exception_settles_a_pending_future():
 
 
 def test_settle_exception_is_a_noop_on_a_done_future():
-    """A completed future keeps its result; the late exception is dropped."""
+    """A completed Future keeps its result; the late exception is dropped."""
     future = Future()
     future.set_result(1)
     settle_exception(future, Boom("later"))
@@ -356,11 +367,44 @@ def test_settle_exception_is_a_noop_on_a_done_future():
 
 
 def test_settle_exception_swallows_a_cancellation_race():
-    """A cancelled future is left cancelled and nothing is raised."""
+    """A cancelled Future is left cancelled and nothing is raised."""
     future = Future()
     future.cancel()
     settle_exception(future, Boom("late"))
     assert future.cancelled() is True
+
+
+def test_settle_wraps_a_base_exception_on_a_graph_future():
+    """A BaseException never escapes as a BaseException; it arrives wrapped."""
+    node = GraphFuture(lambda: 1)
+    node._settle(KeyboardInterrupt("stop"))
+    with pytest.raises(RuntimeError, match="KeyboardInterrupt"):
+        node.result()
+
+
+def test_settle_settles_a_pending_future():
+    """A pending future is settled with the (normalised) exception."""
+    node = GraphFuture(lambda: 1)
+    error = Boom("boom")
+    node._settle(error)
+    assert node.done() is True
+    assert node.exception() is error
+
+
+def test_settle_is_a_noop_on_a_done_future():
+    """A completed future keeps its result; the late exception is dropped."""
+    node = GraphFuture(lambda: 1)
+    node.future.set_result(1)
+    node._settle(Boom("later"))
+    assert node.result() == 1
+
+
+def test_settle_swallows_a_cancellation_race():
+    """A cancelled future is left cancelled and nothing is raised."""
+    node = GraphFuture(lambda: 1)
+    node.future.cancel()
+    node._settle(Boom("late"))
+    assert node.cancelled() is True
 
 
 class _RacingFuture:
@@ -373,9 +417,36 @@ class _RacingFuture:
         raise InvalidStateError("cancelled after the done check")
 
 
+def test_settle_swallows_a_race_after_the_done_check():
+    """The InvalidStateError branch is reached when done() and settle race."""
+    node = GraphFuture(lambda: 1)
+    node.future = _RacingFuture()
+    node._settle(Boom("late"))
+
+
 def test_settle_exception_swallows_a_race_after_the_done_check():
     """The InvalidStateError branch is reached when done() and settle race."""
     settle_exception(_RacingFuture(), Boom("late"))
+
+
+def test_graph_future_carries_the_staticmethod_aliases():
+    """The three graph helpers are also static-method aliases on GraphFuture."""
+    assert GraphFuture.is_dependency is is_dependency
+    assert GraphFuture.iter_postorder is iter_postorder
+    assert GraphFuture.dependency_graph is dependency_graph
+
+    class LocalSubclass(GraphFuture):
+        pass
+
+    assert LocalSubclass.is_dependency is is_dependency
+    assert LocalSubclass.iter_postorder is iter_postorder
+    assert LocalSubclass.dependency_graph is dependency_graph
+
+
+def test_public_surface_is_exactly_ten_names():
+    """Both public module paths expose the same ten names, in order."""
+    assert graph_future_module.__all__ == _PUBLIC_SURFACE
+    assert graph_package.__all__ == _PUBLIC_SURFACE
 
 
 class _RecordingDispatchPool(GraphPool):

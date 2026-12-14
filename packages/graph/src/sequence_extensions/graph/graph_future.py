@@ -11,7 +11,9 @@ executor is shut down).
 
 This module is the public module path: it re-exports all ten public names.
 The implementation lives in the private sibling modules ``_errors``,
-``_settlement``, ``_node``, ``_traversal``, and ``_pool``.
+``_settlement``, ``_node``, ``_traversal``, and ``_pool``.  ``is_dependency``,
+``iter_postorder``, and ``dependency_graph`` are also reachable as
+static-method aliases on :class:`GraphFuture`.
 """
 
 from ._errors import AlreadyBoundError, CycleError, UnboundNodeError
