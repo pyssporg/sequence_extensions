@@ -9,7 +9,7 @@ Why `graph` exists, who it serves, and what it refuses to become.
 ## When to Read
 
 - Before proposing a substrate change that alters the package's scope.
-- When judging whether a request belongs in `graph`, `ext`, or `flow`.
+- When judging whether a request belongs in `graph`, in `ext`, or outside both.
 
 ## Boundary
 

@@ -29,10 +29,12 @@ passed as arguments become dependency edges. Code lives in
 ## Boundaries
 
 The run log is the executed truth of a run; re-running is a fresh run. The
-engine is zero-dependency and does not know about the CLI or the GUI — those are
-the [runner](../runner/README.md) and [GUI](../gui/README.md) packages.
+engine adds no third-party runtime dependency and imports and declares only the
+graph substrate. What crosses the engine's library border is the published
+`flow-plan/2` schema and the public symbols; the layer order and the one-way
+rule live in the [architecture document](/docs/architecture.md).
 
 ## Breakdown
 
 The package breakdown is authoritative for flow: [package breakdown](/packages/flow/docs/breakdown/README.md).
-Cross-package facts stay in the [umbrella breakdown](/packages/umbrella/docs/breakdown/README.md).
+Cross-package facts live in [Architecture](/docs/architecture.md).

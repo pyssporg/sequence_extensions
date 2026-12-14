@@ -2,8 +2,8 @@
 
 **Section home:** code under `src/sequence_extensions/ext/`; tests under `tests/`.
 
-Functional helpers for Python's built-in sequences, independent of the graph and
-flow layers. Code lives in [`src/sequence_extensions/ext/`](src/sequence_extensions/ext/);
+Functional helpers for Python's built-in sequences, with no runtime dependency.
+Code lives in [`src/sequence_extensions/ext/`](src/sequence_extensions/ext/);
 the three classes and the tuple type are re-exported from the package root.
 
 ## Public names
@@ -19,16 +19,15 @@ the three classes and the tuple type are re-exported from the package root.
   [reference](docs/reference.md).
 - Runnable tour: [`examples/sequences.py`](examples/sequences.py) and its
   [`examples/README.md`](examples/README.md).
-- Tests: [`tests/`](tests/) — how each helper area is verified is
-  owned by the [test strategy](/packages/umbrella/docs/breakdown/04-verification/testing.md).
+- Tests: [`tests/`](tests/).
 
 ## Boundaries
 
-The layer is config-free and depends only on the standard library. It does not
-import `graph` or `flow`, and nothing in the engine depends on a helper here;
-the [repository README](/README.md) places it beside the other five.
+The package is config-free and depends only on the standard library; it declares
+no sibling distribution and takes on no concern outside sequence work. The layer
+order and the one-way dependency rule are owned by
+[architecture](/docs/architecture.md).
 
 ## Breakdown
 
 - [ext package breakdown](/packages/ext/docs/breakdown/README.md) — authoritative for this package's scope, interface, and verification.
-- [Product breakdown](/packages/umbrella/docs/breakdown/README.md) — cross-package facts for the umbrella and the other distributions.

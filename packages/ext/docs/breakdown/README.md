@@ -11,17 +11,17 @@ sequences without a runtime dependency.
 
 This file is the authoritative current-state account for the
 `sequence-extensions-ext` distribution; it owns this package's scope,
-interface, boundaries, implementation, verification, and operation.
-Cross-package facts stay in the [product breakdown](/packages/umbrella/docs/breakdown/README.md).
+interface, boundaries, implementation, verification, and operation. Facts that
+cross packages belong to the [architecture document](/docs/architecture.md).
 
-The package owns `list_ext`, `dict_ext`, `gen_ext`, and `KeyValueTuple`. It is
-independent of `graph` and `flow`, and nothing in those layers depends on a
-helper here.
+The package owns `list_ext`, `dict_ext`, `gen_ext`, and `KeyValueTuple`. It
+depends only on the standard library and declines every other concern.
 
 ## Public interface
 
-The package imports as `sequence_extensions.ext`. The umbrella root re-exports
-the four public names as `sequence_extensions.list_ext`,
+The package imports as `sequence_extensions.ext`; the same four public names are
+exported from the `sequence_extensions` import root as
+`sequence_extensions.list_ext`,
 `sequence_extensions.dict_ext`, `sequence_extensions.gen_ext`, and
 `sequence_extensions.KeyValueTuple`.
 
@@ -48,8 +48,8 @@ the built-in `dict`, and `gen_ext.py` defines the static `gen_ext` helpers.
   `list_ext.filter`, and `list_ext.window` return `list_ext`;
   `dict_ext.filter`, `dict_ext.extend`, and `dict_ext.inverse` return
   `dict_ext`.
-- No module imports `sequence_extensions.graph` or `sequence_extensions.flow`.
-  The package uses the standard library and its own modules only.
+- The package uses the standard library and its own modules only, and declares
+  no dependency.
 
 ## Implementation
 
@@ -74,11 +74,10 @@ declared in the root `pyproject.toml` and assigned by section in
 
 ## Operation
 
-Install the package alone, or let the umbrella pull it in:
+Install the package on its own:
 
 ```bash
 pip install sequence-extensions-ext
-pip install sequence-extensions-flow
 ```
 
 The four public names import from `sequence_extensions` or

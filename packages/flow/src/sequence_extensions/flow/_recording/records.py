@@ -55,6 +55,50 @@ def arguments_fields(args, kwargs, *, summary: bool) -> dict:
     }
 
 
+def identity_fields(identity) -> dict:
+    """The canonical identity of one node occurrence, as JSON fields.
+
+    ``instance`` is the existing :class:`NodeIdentity` notion: the 1-based
+    occurrence among submissions sharing ``(name, path)`` in submission
+    order.  A dependency reference uses the same shape, so a reader can join
+    it to a node record without a second identity scheme.
+    """
+    return {
+        "node": identity.name,
+        "path": list(identity.path),
+        "instance": int(identity.instance),
+    }
+
+
+def dependency_fields(identities) -> list:
+    """Upstream producers, deduplicated and ordered by identity.
+
+    Ordering is by ``(path, instance)``, never by submission or completion
+    order: the dependency set is the execution fact, not the order in which
+    arguments happen to mention it.
+    """
+    unique = {(tuple(identity.path), int(identity.instance)): identity for identity in identities}
+    return [identity_fields(unique[key]) for key in sorted(unique)]
+
+
+def policy_fields(*, retries, retry_delay_seconds, timeout, sources) -> dict:
+    """The effective node policy of one attempt and where each field came from.
+
+    ``sources`` maps ``retries`` / ``retry_delay_seconds`` / ``timeout`` to
+    ``node`` (explicit ``@node`` keyword), ``flow`` (``RunOptions.node_defaults``),
+    ``plan`` (``RunOptions.node_policies`` override), or ``builtin``.
+    """
+    return {
+        "retries": int(retries),
+        "retry_delay_seconds": float(retry_delay_seconds),
+        "timeout": None if timeout is None else float(timeout),
+        "source": {
+            field: str(sources[field])
+            for field in ("retries", "retry_delay_seconds", "timeout")
+        },
+    }
+
+
 def run_start_record(*, run_id, node, attempt, started, version, args, kwargs, summary) -> dict:
     """The ``run_start`` bookend record."""
     return {
@@ -101,6 +145,7 @@ def node_record(
     run_id,
     node,
     path,
+    instance,
     attempt,
     parent_attempt,
     status,
@@ -110,19 +155,29 @@ def node_record(
     ended,
     duration_ms,
     worker,
+    dependencies=(),
+    policy=None,
     value=None,
     error=None,
     summary=False,
 ) -> dict:
-    """One executed attempt: ``status`` is ``ok``, ``error``, or ``timeout``."""
+    """One executed attempt: ``status`` is ``ok``, ``error``, or ``timeout``.
+
+    Carries the occurrence ``instance``, the upstream producer identities the
+    attempt waited on, and the effective retry/backoff/timeout policy with its
+    per-field source.
+    """
     record = {
         "record": "node",
         "run_id": run_id,
         "node": node,
         "path": list(path),
+        "instance": instance,
         "attempt": attempt,
         "parent_attempt": parent_attempt,
         "status": status,
+        "dependencies": dependency_fields(dependencies),
+        "policy": policy,
         **arguments_fields(args, kwargs, summary=summary),
         "start": started,
         "end": ended,
@@ -136,16 +191,25 @@ def node_record(
     return record
 
 
-def skipped_record(*, run_id, node, path, parent_attempt, reason, error=None) -> dict:
-    """A node that never executed (``attempt`` 0) and why."""
+def skipped_record(
+    *, run_id, node, path, instance, parent_attempt, reason, dependencies=(), error=None
+) -> dict:
+    """A node that never executed (``attempt`` 0) and why.
+
+    A skip carries its occurrence identity and the upstream producers it
+    would have waited on, so the dependency graph stays reconstructable even
+    when a dependency failed.
+    """
     record = {
         "record": "node",
         "run_id": run_id,
         "node": node,
         "path": list(path),
+        "instance": instance,
         "attempt": 0,
         "parent_attempt": parent_attempt,
         "status": "skipped",
+        "dependencies": dependency_fields(dependencies),
         "reason": reason,
     }
     if error is not None:

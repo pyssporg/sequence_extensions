@@ -43,4 +43,4 @@ Stable error contracts:
 
 A `SystemExit` or `KeyboardInterrupt` from a node body arrives wrapped in `RuntimeError`. The reference lists these raises per method, including the exact messages where a message is part of the contract.
 
-`set_exception_if_pending` and `_submit_node` are extension contracts, not public API. A subclass may override them to change failure settlement or dispatch, as the flow plan and process pools do; callers must not depend on them. Everything else named with a leading underscore is internal.
+`set_exception_if_pending` and `_submit_node` are extension contracts, not public API. A subclass may override them to change failure settlement or dispatch; callers must not depend on them. Everything else named with a leading underscore is internal.

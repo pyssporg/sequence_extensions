@@ -1,6 +1,6 @@
 # Use cases — the library
 
-The execution, inspection, and planning capabilities a program calls directly. These leaves own the library contract; the `shell/`, `headless/`, and `gui/` surfaces consume it.
+The execution, inspection, and planning capabilities a program calls directly. These leaves own the library contract the engine publishes at its library border.
 
 ## How to read this folder
 

@@ -355,6 +355,127 @@ def test_node_records_carry_worker_names(tmp_path):
 
 
 # ---------------------------------------------------------------- #
+# Applied policy, dependency edges, instance identity
+# ---------------------------------------------------------------- #
+def test_node_policy_records_values_and_per_field_source(tmp_path):
+    @node(retries=2, retry_delay_seconds=0.0)
+    def flaky():
+        return 1
+
+    @node
+    def campaign():
+        return flaky.submit()
+
+    execute_flow(
+        campaign,
+        options=RunOptions(log=tmp_path, node_defaults=NodePolicy(timeout=5.0)),
+    )
+    record = next(r for r in _node_records(_read_log(tmp_path)) if r["node"] == "flaky")
+    assert record["policy"] == {
+        "retries": 2,
+        "retry_delay_seconds": 0.0,
+        "timeout": 5.0,
+        "source": {
+            "retries": "node",
+            "retry_delay_seconds": "node",
+            "timeout": "flow",
+        },
+    }
+
+    @node
+    def plain():
+        return 2
+
+    @node
+    def root():
+        return plain.submit()
+
+    execute_flow(
+        root,
+        options=RunOptions(
+            log=tmp_path / "plan",
+            node_defaults=NodePolicy(timeout=5.0),
+            node_policies={"plain": NodePolicy(retries=0, retry_delay_seconds=0.0, timeout=1.0)},
+        ),
+    )
+    record = next(
+        r for r in _node_records(_read_log(tmp_path / "plan")) if r["node"] == "plain"
+    )
+    assert record["policy"]["timeout"] == 1.0
+    assert record["policy"]["source"] == {
+        "retries": "plan",
+        "retry_delay_seconds": "plan",
+        "timeout": "plan",
+    }
+
+
+def test_node_records_record_upstream_producers_through_gather(tmp_path):
+    @node
+    def make(value):
+        return value
+
+    @node
+    def join(values):
+        return values
+
+    @node
+    def campaign():
+        made = [make.submit(1), make.submit(2)]
+        return join.submit(gather(made))
+
+    execute_flow(campaign, options=RunOptions(log=tmp_path))
+    records = _node_records(_read_log(tmp_path))
+    made = [r for r in records if r["node"] == "make"]
+    joined = next(r for r in records if r["node"] == "join")
+    assert [r["dependencies"] for r in made] == [[], []]
+    # gather is an internal structural step, not a node record; its upstream
+    # producer identities are what the log can join on.
+    assert joined["dependencies"] == [
+        {"node": "make", "path": ["campaign", "make"], "instance": 1},
+        {"node": "make", "path": ["campaign", "make"], "instance": 2},
+    ]
+
+
+def test_fanout_records_carry_distinct_instances_and_skips_keep_dependencies(tmp_path):
+    @node
+    def leaf(value):
+        return value
+
+    @node
+    def campaign():
+        return gather([leaf.submit(i) for i in range(3)])
+
+    execute_flow(campaign, options=RunOptions(log=tmp_path))
+    leaves = [r for r in _node_records(_read_log(tmp_path)) if r["node"] == "leaf"]
+    assert [r["instance"] for r in leaves] == [1, 2, 3]
+
+    @node
+    def boom():
+        raise RuntimeError("upstream failed")
+
+    @node
+    def child(value):
+        return value
+
+    @node
+    def failing():
+        return child.submit(boom.submit())
+
+    with pytest.raises(RuntimeError, match="upstream failed"):
+        execute_flow(failing, options=RunOptions(log=tmp_path / "failing"))
+    skipped = next(
+        r
+        for r in _node_records(_read_log(tmp_path / "failing"))
+        if r["node"] == "child" and r["status"] == "skipped"
+    )
+    assert skipped["instance"] == 1
+    assert skipped["dependencies"] == [
+        {"node": "boom", "path": ["failing", "boom"], "instance": 1}
+    ]
+    assert "policy" not in skipped
+
+
+# ---------------------------------------------------------------- #
 # Nesting
 # ---------------------------------------------------------------- #
 def test_nested_nodes_share_one_log_and_record_their_path(tmp_path):

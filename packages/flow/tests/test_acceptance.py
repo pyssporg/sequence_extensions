@@ -180,3 +180,14 @@ def test_campaign_verdict_and_audit_log(tmp_path):
     assert all(r["duration_ms"] >= 150 for r in sim_records)
     # and ran on pool workers
     assert all(r["worker"].startswith("graph-worker") for r in sim_records)
+
+    # applied policy, dependency edges, and instance identity are in the log
+    assert all(r["policy"]["retries"] == 2 for r in sim_records)
+    assert all(r["policy"]["source"]["retries"] == "node" for r in sim_records)
+    assert [r["instance"] for r in flaked] == [3, 3]
+    assert eval_args["case_5"]["dependencies"] == [
+        {"node": "simulate", "path": ["campaign", "simulate"], "instance": 5}
+    ]
+    assert eval_args["case_3"]["dependencies"] == [
+        {"node": "simulate", "path": ["campaign", "simulate"], "instance": 3}
+    ]

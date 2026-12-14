@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The integrator or pipeline owner uses this map to find the runner's scope, public API, verification, and operating entry points; without it, the boundary against the engine and GUI is unclear.
+The integrator or pipeline owner uses this map to find the runner's scope, public API, verification, and operating entry points; without it, the boundary against the engine is unclear.
 
 ---
 
@@ -11,7 +11,8 @@ The integrator or pipeline owner uses this map to find the runner's scope, publi
 The runner drives a `flow-plan/2` run from outside the flow code. It owns the
 host-side steps around the engine: load the module, select the root node, gate
 the plan document, execute, and project the result. It depends on
-`sequence-extensions-engine` and contains no GUI.
+`sequence-extensions-engine`; the one-way layer order is
+[Architecture](/docs/architecture.md).
 
 ### Public interface
 
@@ -33,8 +34,8 @@ walkthrough is [`hpc-recipes.md`](/packages/runner/docs/hpc-recipes.md).
 ### Architecture
 
 The runner is a thin adapter over `sequence_extensions.flow`. The CLI parses
-arguments, reads the plan, words the output, and maps exit codes; both
-frontends call the same headless API. No engine logic is copied here: the plan
+arguments, reads the plan, words the output, and maps exit codes, then calls
+the headless API. No engine logic is copied here: the plan
 schema, execution, node policy, and run log stay in the engine.
 
 ### Implementation

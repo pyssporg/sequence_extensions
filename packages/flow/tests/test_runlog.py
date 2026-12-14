@@ -257,6 +257,29 @@ def test_reference_mode_orders_nodes_by_path_and_attempt(tmp_path):
     ]
 
 
+def test_reference_mode_orders_identical_inputs_by_instance(tmp_path):
+    """Instance, not arrival, breaks a tie between identical fan-out attempts."""
+    path = tmp_path / "ref.jsonl"
+    log = RunLog(path, fixed_clock=True)
+    log.open()
+    for instance in (2, 1):
+        log.write(
+            {
+                "record": "node",
+                "node": "simulate",
+                "path": ["campaign", "simulate"],
+                "instance": instance,
+                "attempt": 1,
+                "parent_attempt": 1,
+                "status": "ok",
+                "args": ["a.csv"],
+                "kwargs": {},
+            }
+        )
+    log.close()
+    assert [r["instance"] for r in RunLog.records(path)] == [1, 2]
+
+
 def test_runlog_records_roundtrip(tmp_path):
     log = RunLog(tmp_path / "run.jsonl")
     log.open()

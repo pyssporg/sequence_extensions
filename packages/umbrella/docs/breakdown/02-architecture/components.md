@@ -2,7 +2,7 @@
 id: INFO-003
 type: info
 title: Components
-summary: Cross-package decomposition of the five import packages — responsibilities, dependency order, data flow, and package-level interfaces; engine internals live in the package breakdowns
+summary: Cross-package decomposition of the five import packages — responsibilities, stable interfaces, and data flow; the layer order and one-way rule live in docs/architecture.md; engine internals live in the package breakdowns
 date: 2026-11-13
 status: current
 ---
@@ -11,11 +11,11 @@ status: current
 
 ## Purpose
 
-The engineer placing a change in the right package uses this node to see the cross-package decomposition and the one-way dependency order; without it, a change lands in the wrong distribution or a package boundary is crossed silently.
+The engineer placing a change in the right package uses this node to see the cross-package decomposition and the interfaces that cross a boundary; without it, a change lands in the wrong distribution or a package boundary is crossed silently. The layer order and the one-way dependency rule are owned by [`docs/architecture.md`](/docs/architecture.md), not restated here.
 
 ---
 
-The workspace decomposes into five import packages — `ext`, `graph`, `flow`, `flow_runner`, and `seq_ext_gui` — plus the umbrella `sequence_extensions` facade. Dependencies run one way: `flow` depends on `graph`; `flow_runner` and `seq_ext_gui` depend on `flow`; `graph` and `ext` import no sibling package.
+The workspace decomposes into five import packages — `ext`, `graph`, `flow`, `flow_runner`, and `seq_ext_gui` — plus the umbrella `sequence_extensions` facade. This node owns what each package is responsible for, the stable interfaces at the boundaries, and the data flow between them.
 
 | Package | Responsibility |
 | --- | --- |
@@ -24,6 +24,7 @@ The workspace decomposes into five import packages — `ext`, `graph`, `flow`, `
 | `flow` | The audit-first engine: policy, run boundary, run log, planning |
 | `flow_runner` | The headless run API and `flow-runner` CLI over `flow` |
 | `seq_ext_gui` | The optional local web GUI, isolated in subprocesses |
+| `sequence_extensions` | The umbrella root facade: one install and one import root |
 
 The stable interfaces are `list_ext`, `dict_ext`, `gen_ext`, and `KeyValueTuple` for `ext`; `GraphFuture` and `GraphPool` for `graph`; the `sequence_extensions.flow` public symbols for `flow`; `run_flow` and the CLI for `flow_runner`; and the engine headless API plus `flow-plan/2` for the GUI.
 

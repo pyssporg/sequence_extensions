@@ -52,4 +52,4 @@ and graphs acyclic) `CP-069`.
 Independent roots overlap only when they are all in flight before the first
 result is read; reading one root at a time runs them one at a time. The
 substrate does not declare retry or task timeout policy, and it keeps no run
-record; those are flow concerns.
+record; those stay outside the substrate.

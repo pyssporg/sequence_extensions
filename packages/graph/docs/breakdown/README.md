@@ -5,22 +5,21 @@
 This folder is the authoritative current-state record for the `graph`
 distribution: a reader uses it to decide what the dependency-graph substrate
 guarantees and where its interface ends, and without it those package facts
-drift back into the umbrella product breakdown.
+drift back into a cross-package document.
 
 `GraphFuture` nodes form a DAG and `GraphPool` executes them on a bounded thread
-pool. This is the execution substrate, not the flow product. The distribution
-has zero runtime dependencies, and the dependency direction is one way: the flow
-layer imports and subclasses this substrate, while `graph` never imports
-`sequence_extensions.flow`
-([graph `__init__.py:1`](/packages/graph/src/sequence_extensions/graph/__init__.py),
-[`process_pool.py:36`](/packages/flow/src/sequence_extensions/flow/_execution/process_pool.py)).
+pool. This is an execution substrate, not a product of its own. The distribution
+has zero runtime dependencies, and the package imports and declares no sibling;
+the layer order and the one-way rule live in the
+[architecture document](/docs/architecture.md)
+([graph `__init__.py:1`](/packages/graph/src/sequence_extensions/graph/__init__.py)).
 
 ## Public interface
 
-The package is imported as `sequence_extensions.graph`. The umbrella facade
-re-exports `GraphFuture`, `GraphPool`, and the `graph_future` module from
-`sequence_extensions`; `is_dependency` and `iter_postorder` stay on the package
-path (`sequence_extensions.graph`).
+The package is imported as `sequence_extensions.graph`. The `sequence_extensions`
+import root re-exports `GraphFuture`, `GraphPool`, and the `graph_future` module;
+`is_dependency` and `iter_postorder` stay on the package path
+(`sequence_extensions.graph`).
 
 | Public name | Module | Role |
 | --- | --- | --- |
@@ -39,8 +38,9 @@ signatures, parameters, returns, and raises are owned by
 
 `graph_future.py` is the whole implementation: one module, no internal package.
 The substrate supplies dependency ordering, event-driven scheduling on a bounded
-thread pool, result forwarding, and cycle detection; the flow layer imports and
-subclasses it. The two architecture leaves own the detail:
+thread pool, result forwarding, and cycle detection; two extension seams let a
+caller change dispatch or failure settlement without touching graph internals.
+The two architecture leaves own the detail:
 [Graph substrate](02-architecture/graph-substrate.md) covers scheduling,
 lifetime, bind versus result, cancellation, ownership, chaining, cycle
 detection, and the extension seams; [Graph public interface](02-architecture/public-interface.md)
@@ -59,23 +59,22 @@ The suite is `/packages/graph/tests/`: `test_graph_future.py` covers the
 substrate and `test_examples.py` runs the tour. Run it from the repository root
 with `pytest packages/graph/tests`. The section policy assigns these tests the
 `level_component` marker ([`markers.py:24`](/markers.py)), and
-`test_graph_future.py` imports the names from the umbrella root, so a passing
-run also proves the `sequence_extensions` re-export
+`test_graph_future.py` imports the names from the `sequence_extensions` import
+root, so a passing run also proves that re-export
 ([`test_graph_future.py:10`](/packages/graph/tests/test_graph_future.py)).
 
 ## Operation
 
-Install the distribution directly, or install the umbrella that carries it:
+Install the distribution directly:
 
 ```bash
 pip install sequence-extensions-graph
-pip install sequence-extensions-flow
 ```
 
-With only the graph distribution installed, import from
-`sequence_extensions.graph` instead of the umbrella root. Runnable usage is the
-[graph tour](/packages/graph/examples/README.md); this package does not carry an
-inline example.
+Imported on its own, the package is reachable at `sequence_extensions.graph`;
+the `sequence_extensions` import root also exports the same names there.
+Runnable usage is the [graph tour](/packages/graph/examples/README.md); this
+package does not carry an inline example.
 
 ## Layers
 

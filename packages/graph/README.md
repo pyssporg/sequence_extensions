@@ -29,10 +29,11 @@ module path also exposes `is_dependency` and `iter_postorder`.
 
 ## Boundaries
 
-This layer is the substrate, not the product. The flow layer builds on it
-unchanged: `@node` and `execute_flow` add policy, run identity, and the run log
-around the same graph — see the [flow package](../flow/README.md) and the
-[graph substrate](docs/breakdown/02-architecture/graph-substrate.md).
+This package is the substrate, not a product of its own. It supplies
+dependency ordering, bounded scheduling, result forwarding, and cycle detection
+over ordinary functions, and it imports and declares no sibling. The layer order
+and the one-way rule live in the [architecture document](/docs/architecture.md);
+the mechanics in the [graph substrate](docs/breakdown/02-architecture/graph-substrate.md).
 
 ## Breakdown
 

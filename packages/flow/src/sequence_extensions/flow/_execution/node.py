@@ -48,6 +48,9 @@ _BIND_LOCK = threading.Lock()
 #: workers submit the same ``(name, path)`` concurrently.
 _IDENTITY_LOCK = threading.Lock()
 
+#: Policy fields recorded with their per-field source.
+_POLICY_FIELDS = ("retries", "retry_delay_seconds", "timeout")
+
 
 def _claim_identity(ctx: RunContext, name: str) -> NodeIdentity:
     """Reserve the next submission-order identity for ``name`` in ``ctx``."""
@@ -57,6 +60,35 @@ def _claim_identity(ctx: RunContext, name: str) -> NodeIdentity:
         instance = ctx.node_instances.get(key, 0) + 1
         ctx.node_instances[key] = instance
     return NodeIdentity(name, path, instance)
+
+
+def _dependency_identities(dependencies) -> tuple[NodeIdentity, ...]:
+    """The logged upstream producers of a node, as existing identities.
+
+    A direct dependency may itself be an internal graph step (``gather``)
+    with no node record; descend through such steps until a submitted node
+    identity is reached, so every recorded edge joins two node records.  An
+    external plain future has no identity and is omitted: it is not a node
+    occurrence the log can name.
+    """
+    found: dict[tuple, NodeIdentity] = {}
+    seen: set[int] = set()
+
+    def visit(dependency) -> None:
+        marker = id(dependency)
+        if marker in seen:
+            return
+        seen.add(marker)
+        identity = getattr(dependency, "identity", None)
+        if isinstance(identity, NodeIdentity):
+            found[(tuple(identity.path), identity.instance)] = identity
+            return
+        for child in getattr(dependency, "dependencies", None) or ():
+            visit(child)
+
+    for dependency in dependencies:
+        visit(dependency)
+    return tuple(found[key] for key in sorted(found))
 
 
 class NodeFunction:
@@ -103,13 +135,15 @@ class NodeFunction:
     # ------------------------------------------------------------ #
     # Policy
     # ------------------------------------------------------------ #
-    def _effective_policy(self, identity: NodeIdentity | None = None):
-        """Resolve this attempt's policy.
+    def _resolve_policy(self, identity: NodeIdentity | None = None):
+        """Resolve this attempt's policy and each field's source.
 
         Precedence: plan override (``RunOptions.node_policies``) > explicit
         ``@node`` keyword > ``RunOptions.node_defaults`` > built-in default.
         An exact ``identity`` policy wins over a name-wide policy; callers
-        without an identity look up the name only.
+        without an identity look up the name only.  Plan policy is all-or-
+        nothing; below it each field resolves on its own, so a single attempt
+        can mix sources.  Returns ``((retries, delay, timeout), sources)``.
         """
         ctx = current_run()
         options = ctx.options if ctx is not None else None
@@ -127,18 +161,30 @@ class NodeFunction:
                 int(plan_policy.retries),
                 float(plan_policy.retry_delay_seconds),
                 None if plan_policy.timeout is None else float(plan_policy.timeout),
-            )
+            ), dict.fromkeys(_POLICY_FIELDS, "plan")
         defaults = getattr(options, "node_defaults", None) if options is not None else None
         if defaults is UNSET:
             defaults = None
-        retries = self.retries if self.retries is not UNSET else getattr(defaults, "retries", 0)
-        delay = (
-            self.retry_delay_seconds
-            if self.retry_delay_seconds is not UNSET
-            else getattr(defaults, "retry_delay_seconds", 0.0)
-        )
-        timeout = self.timeout if self.timeout is not UNSET else getattr(defaults, "timeout", None)
-        return int(retries), float(delay), None if timeout is None else float(timeout)
+        values = {}
+        sources = {}
+        for field, fallback in (("retries", 0), ("retry_delay_seconds", 0.0), ("timeout", None)):
+            own = getattr(self, field)
+            if own is not UNSET:
+                values[field], sources[field] = own, "node"
+            elif defaults is not None:
+                values[field], sources[field] = getattr(defaults, field, fallback), "flow"
+            else:
+                values[field], sources[field] = fallback, "builtin"
+        return (
+            int(values["retries"]),
+            float(values["retry_delay_seconds"]),
+            None if values["timeout"] is None else float(values["timeout"]),
+        ), sources
+
+    def _effective_policy(self, identity: NodeIdentity | None = None):
+        """Resolve this attempt's policy values (see :meth:`_resolve_policy`)."""
+        values, _sources = self._resolve_policy(identity)
+        return values
 
     def __repr__(self):
         return f"<NodeFunction {self.name} retries={self.retries} timeout={self.timeout}>"
@@ -207,12 +253,13 @@ class NodeFunction:
 
         parent_token = token
         run_attempt_token = current_run_attempt_token()
+        dependencies = _dependency_identities((*args, *kwargs.values()))
         if ctx.pool.process_workers:
             # Process mode: the node's function must be picklable, so the
             # runner is this module-level function carrying the node and a
             # plain-dict run header; the worker buffers run-log records and
             # the run replays them before run_end.
-            retries, delay, timeout = self._effective_policy(identity)
+            (retries, delay, timeout), policy_sources = self._resolve_policy(identity)
             resolved = NodeFunction(
                 self.fn,
                 retries=retries,
@@ -228,6 +275,9 @@ class NodeFunction:
                 "node_defaults": ctx.options.node_defaults,
                 "parent_path": list(current_node_path()),
                 "parent_attempt": current_node_attempt(),
+                "identity": identity,
+                "dependencies": dependencies,
+                "policy_sources": policy_sources,
             }
             gf = FlowFuture(_process_node_runner, resolved, run_info, *args, **kwargs)
         else:
@@ -252,11 +302,13 @@ class NodeFunction:
                         parent_token=parent_token,
                         run_attempt_token=run_attempt_token,
                         identity=identity,
+                        dependencies=dependencies,
                     )
 
             gf = FlowFuture(_runner, *args, **kwargs)
         gf.set_name(self.name)
         gf.path = identity.path
+        gf.identity = identity
         gf.parent_attempt = current_node_attempt()
         ctx.nodes.append(gf)
 
@@ -270,7 +322,16 @@ class NodeFunction:
     # ------------------------------------------------------------ #
     # Attempt loop (retry / backoff / timeout), shared by both paths
     # ------------------------------------------------------------ #
-    def _execute(self, args, kwargs, ctx: RunContext | None):
+    def _execute(
+        self,
+        args,
+        kwargs,
+        ctx: RunContext | None,
+        *,
+        identity: NodeIdentity | None = None,
+        dependencies=(),
+        policy_sources=None,
+    ):
         """Synchronous helper for process workers: run and return the value."""
         outcome = self._execute_deferred(
             args,
@@ -278,6 +339,9 @@ class NodeFunction:
             ctx,
             parent_token=current_attempt_token(),
             run_attempt_token=current_run_attempt_token(),
+            identity=identity,
+            dependencies=dependencies,
+            policy_sources=policy_sources,
         )
         return outcome.result()
 
@@ -290,9 +354,17 @@ class NodeFunction:
         parent_token: AttemptToken | None,
         run_attempt_token: AttemptToken | None,
         identity: NodeIdentity | None = None,
+        dependencies=(),
+        policy_sources=None,
     ) -> FlowOutcome:
         """Run the attempt loop; return a future settled at the final outcome."""
-        retries, delay, timeout = self._effective_policy(identity)
+        if policy_sources is None:
+            (retries, delay, timeout), policy_sources = self._resolve_policy(identity)
+        else:
+            # Process mode resolved the policy in the parent; the worker's
+            # NodeFunction carries the values explicitly, so only the source
+            # provenance needs to travel.
+            retries, delay, timeout = self._effective_policy(identity)
         return _AttemptRunner(
             self,
             args,
@@ -303,6 +375,9 @@ class NodeFunction:
             retries=retries,
             delay=delay,
             timeout=timeout,
+            identity=identity,
+            dependencies=dependencies,
+            policy_sources=policy_sources,
         ).run()
 
 

@@ -24,7 +24,7 @@ from .._config.context import (
     in_process_worker,
     in_worker,
 )
-from .._recording.records import node_record, utcnow
+from .._recording.records import node_record, policy_fields, utcnow
 from ._timeout import _run_with_timeout
 from .futures import FlowOutcome, NodeTimeoutError
 from .gather import _contains_future
@@ -54,6 +54,9 @@ class _AttemptRunner:
         retries: int,
         delay: float,
         timeout: float | None,
+        identity=None,
+        dependencies=(),
+        policy_sources=None,
     ):
         self.node = node
         self.args = args
@@ -61,9 +64,13 @@ class _AttemptRunner:
         self.ctx = ctx
         self.parent_token = parent_token
         self.run_attempt_token = run_attempt_token
+        self.retries = retries
         self.delay = delay
         self.timeout = timeout
         self.max_attempts = retries + 1
+        self.instance = 1 if identity is None else int(identity.instance)
+        self.dependencies = dependencies
+        self.policy_sources = policy_sources or {}
         self.path = tuple(current_node_path()) + (node.name,)
         self.parent_attempt = current_node_attempt()
         self.worker_name = threading.current_thread().name
@@ -103,9 +110,17 @@ class _AttemptRunner:
                 run_id=self.ctx.run_id,
                 node=self.node.name,
                 path=self.path,
+                instance=self.instance,
                 attempt=attempt,
                 parent_attempt=self.parent_attempt,
                 status=status,
+                dependencies=self.dependencies,
+                policy=policy_fields(
+                    retries=self.retries,
+                    retry_delay_seconds=self.delay,
+                    timeout=self.timeout,
+                    sources=self.policy_sources,
+                ),
                 args=self.args,
                 kwargs=self.kwargs,
                 started=started_at,

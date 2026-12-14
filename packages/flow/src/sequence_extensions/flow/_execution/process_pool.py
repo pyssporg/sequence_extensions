@@ -98,7 +98,14 @@ def _process_node_runner(node_fn, run_info, *args, **kwargs):
         in_body=False,
     ):
         try:
-            value = node_fn._execute(args, kwargs, ctx)
+            value = node_fn._execute(
+                args,
+                kwargs,
+                ctx,
+                identity=run_info.get("identity"),
+                dependencies=tuple(run_info.get("dependencies") or ()),
+                policy_sources=run_info.get("policy_sources"),
+            )
         except Exception as exc:  # _execute already wraps BaseExceptions
             value = None
             error = exc

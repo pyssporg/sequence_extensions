@@ -52,6 +52,7 @@ class FlowFuture(GraphFuture):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.path: tuple = ()
+        self.identity = None
         self.parent_attempt = None
         self.attempted = False
         self.process_records: list[dict] | None = None

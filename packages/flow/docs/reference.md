@@ -117,7 +117,7 @@ by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-d
 
 ## Plan document
 
-A `flow-plan/2` JSON document is the whole run configuration: the root parameters with bound values, every node (id, name, kind, path, instance, effective policy, parameters), the edges, and the run `options`. It never selects the flow — that stays outside the document (GUI dropdown, `flow-runner --flow`).
+A `flow-plan/2` JSON document is the whole run configuration: the root parameters with bound values, every node (id, name, kind, path, instance, effective policy, parameters), the edges, and the run `options`. It never selects the flow — that stays with the caller, outside the document.
 
 ```python
 import json
@@ -396,15 +396,15 @@ fall back to defaults or empty values.
 
 ### The run log — the executed truth
 
-One JSON-lines file per run (schema 2). Record kinds:
+One JSON-lines file per run (schema 3). Record kinds:
 
 - `run_start` — `run_id`, `node`, `attempt`, `started`, `version`, args/kwargs.
-- `node` — one record per attempt: `node`, `path` (the node-name chain), `attempt`, `parent_attempt`, `status` (`ok` / `error` / `timeout` / `skipped`), inputs, timing, `worker`, result/error. A `skipped` record also carries `reason` (`cancelled (run failed)`, `dispatch failed`, or `dependency failed`).
+- `node` — one record per attempt: `node`, `path` (the node-name chain), `instance` (the 1-based occurrence among submissions sharing `(node, path)`), `attempt`, `parent_attempt`, `status` (`ok` / `error` / `timeout` / `skipped`), `dependencies` (the upstream producer identities the attempt waited on, as `{node, path, instance}` objects ordered by `(path, instance)`), inputs, timing, `worker`, result/error. An executed attempt also carries `policy` — `{retries, retry_delay_seconds, timeout, source}` where `source` maps each field to `node` (explicit `@node` keyword), `flow` (`RunOptions.node_defaults`), `plan` (`RunOptions.node_policies` override), or `builtin`. A `skipped` record carries `instance`, `dependencies`, and `reason` (`cancelled (run failed)`, `dispatch failed`, or `dependency failed`) but no policy: it never executed.
 - `run_end` — `status` (`ok` / `error` / `timeout`), result/error.
 
 ```json
-{"seq": 2, "schema": 2, "record": "node", "run_id": "campaign-…", "node": "simulate", "path": ["campaign", "simulate"], "attempt": 1, "parent_attempt": 1, "status": "error", "error": {"type": "RuntimeError", "message": "flaky"}, "worker": "graph-worker_1"}
-{"seq": 3, "schema": 2, "record": "node", "run_id": "campaign-…", "node": "simulate", "path": ["campaign", "simulate"], "attempt": 2, "parent_attempt": 1, "status": "ok", "result": {"score": 0.3}, "worker": "graph-worker_1"}
+{"seq": 2, "schema": 3, "record": "node", "run_id": "campaign-…", "node": "simulate", "path": ["campaign", "simulate"], "instance": 1, "attempt": 1, "parent_attempt": 1, "status": "error", "dependencies": [], "policy": {"retries": 1, "retry_delay_seconds": 0.0, "timeout": null, "source": {"retries": "node", "retry_delay_seconds": "node", "timeout": "builtin"}}, "error": {"type": "RuntimeError", "message": "flaky"}, "worker": "graph-worker_1"}
+{"seq": 3, "schema": 3, "record": "node", "run_id": "campaign-…", "node": "evaluate", "path": ["campaign", "evaluate"], "instance": 1, "attempt": 1, "parent_attempt": 1, "status": "ok", "dependencies": [{"node": "simulate", "path": ["campaign", "simulate"], "instance": 1}], "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": null, "source": {"retries": "builtin", "retry_delay_seconds": "builtin", "timeout": "builtin"}}, "result": {"score": 0.3}, "worker": "graph-worker_1"}
 ```
 
 Reading:
@@ -412,7 +412,7 @@ Reading:
 - `RunLog.records(path)` — the whole log, in file order.
 - `RunLog.filter(records, record=..., node=..., status=..., attempt=..., path=...)` — selection. `run_start` also carries `node`, so add `record="node"` when only attempts are wanted.
 - `RunLog.summarize(path)` — per-path account (`attempts`, `statuses`, `status`, `duration_ms`) plus the run verdict.
-- `RunLog.diff(a, b, exclude=DIFF_EXCLUDE)` — semantic comparison; identity is `(path, parent_attempt, attempt, inputs)` for nodes and the kind for run records. Repeated identical executions are a multiset: the nth copy carries `occurrence: n` (the first omits it). `DIFF_EXCLUDE` drops order, run identity, wall-clock, and worker; pass a replacement set to compare more or less.
+- `RunLog.diff(a, b, exclude=DIFF_EXCLUDE)` — semantic comparison; identity is `(path, parent_attempt, attempt, instance, inputs)` for nodes and the kind for run records. Repeated records with the same identity are a multiset: the nth copy carries `occurrence: n` (the first omits it). `DIFF_EXCLUDE` drops order, run identity, wall-clock, and worker; pass a replacement set to compare more or less.
 
 `jsonable` marks cyclic and over-deep containers, maps non-finite floats to `{"float": "nan" | "inf" | "-inf"}`, disambiguates colliding dict keys, and describes unprintable objects. The writer emits strict JSON (`allow_nan=False`) and UTF-8 bytes that survive lone surrogates.
 

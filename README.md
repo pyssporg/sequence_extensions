@@ -25,6 +25,10 @@ packages/
 └── umbrella/      # the sequence_extensions root facade
 ```
 
+The listing is the dependency order. The one-way rule, the edges that exist
+today, and the package boundaries live in
+[`docs/architecture.md`](docs/architecture.md).
+
 - `ext.list_ext` — an extended `list` class with functional helpers (`map`, `filter`, `reduce`, `window`, ...)
 - `ext.dict_ext` — an extended `dict` class with functional helpers (`map`, `filter`, `reduce`, ...)
 - `ext.gen_ext` — static helpers for generators (`to_list`, `recursive_gen`)

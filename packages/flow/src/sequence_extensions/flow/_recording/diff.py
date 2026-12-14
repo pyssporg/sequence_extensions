@@ -37,11 +37,12 @@ def _path_of(rec) -> tuple:
 def _diff_identity(rec) -> tuple:
     """The identity of a record for comparison.
 
-    Node records: (path, parent attempt, attempt, args, kwargs) — an
-    attempt is what ran, where in the node tree, on which inputs, for the
-    which time, so a fan-out (many attempts of one node) compares case by
-    case and a retried composite's re-executed descendants stay distinct.
-    Run records: their kind (one per run).  Never the record's position.
+    Node records: (path, parent attempt, attempt, instance, args, kwargs) —
+    an attempt is what ran, which occurrence of it, where in the node tree,
+    on which inputs, for how many times, so a fan-out compares occurrence
+    by occurrence (``instance``) and a retried composite's re-executed
+    descendants stay distinct.  Run records: their kind (one per run).
+    Never the record's position.
     """
     if rec.get("record") == "node":
         parent_attempt = rec.get("parent_attempt")
@@ -53,6 +54,7 @@ def _diff_identity(rec) -> tuple:
             _path_of(rec),
             parent_attempt,
             attempt,
+            rec.get("instance"),
             _canon(rec.get("args")),
             _canon(rec.get("kwargs")),
         )
@@ -74,10 +76,11 @@ def _identity_out(key) -> dict:
             "path": path,
             "parent_attempt": key[2],
             "attempt": key[3],
-            "args": json.loads(key[4]),
-            "kwargs": json.loads(key[5]),
+            "instance": key[4],
+            "args": json.loads(key[5]),
+            "kwargs": json.loads(key[6]),
         }
-        occurrence = key[6] if len(key) > 6 else 0
+        occurrence = key[7] if len(key) > 7 else 0
     else:
         out = {"record": key[0]}
         occurrence = key[1] if len(key) > 1 else 0

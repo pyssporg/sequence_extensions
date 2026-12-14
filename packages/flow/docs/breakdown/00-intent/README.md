@@ -9,7 +9,7 @@ Why `flow` exists, who it serves, and what it refuses to become.
 ## When to Read
 
 - Before proposing an engine change that alters the package's scope.
-- When judging whether a request belongs in `flow`, `graph`, `runner`, or the GUI.
+- When judging whether a request belongs in `flow`, in `graph`, or outside both.
 
 ## Boundary
 

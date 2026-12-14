@@ -1,8 +1,9 @@
 """Headless run API: load a module, select a flow, gate the plan, run it.
 
-One public unit behind both frontends.  The CLI (:mod:`flow_runner`) and the
-GUI worker are thin adapters over :func:`run_flow`; neither re-derives module
-loading, flow selection, the plan-schema gate, or run projection.
+One public unit that loads a module, selects a flow, gates the plan, and runs
+it, returning a :class:`HeadlessRun`.  The CLI (:mod:`flow_runner`) is a thin
+adapter over :func:`run_flow`; it re-derives no module loading, flow selection,
+plan-schema gate, or run projection.
 
 The engine's ``flow-plan/2`` document remains the only wire contract:
 ``run_flow`` either builds one with :func:`plan_document`, merges overrides

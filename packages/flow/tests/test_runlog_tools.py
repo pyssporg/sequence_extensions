@@ -44,6 +44,7 @@ def _node(
     *,
     seq,
     path=None,
+    instance=1,
     parent_attempt=None,
     duration_ms=10,
     worker="w1",
@@ -58,9 +59,11 @@ def _node(
         "run_id": run_id,
         "node": name,
         "path": list(path or [name]),
+        "instance": instance,
         "attempt": attempt,
         "parent_attempt": parent_attempt,
         "status": status,
+        "dependencies": [],
         "args": list(args),
         "kwargs": {},
         "start": "2026-10-14T10:00:00+00:00",
@@ -75,7 +78,9 @@ def _node(
     return rec
 
 
-def _skip(run_id, name, *, seq, path=None, parent_attempt=None, reason="dependency failed"):
+def _skip(
+    run_id, name, *, seq, path=None, instance=1, parent_attempt=None, reason="dependency failed"
+):
     return {
         "seq": seq,
         "schema": SCHEMA_VERSION,
@@ -83,9 +88,11 @@ def _skip(run_id, name, *, seq, path=None, parent_attempt=None, reason="dependen
         "run_id": run_id,
         "node": name,
         "path": list(path or [name]),
+        "instance": instance,
         "attempt": 0,
         "parent_attempt": parent_attempt,
         "status": "skipped",
+        "dependencies": [],
         "reason": reason,
     }
 
@@ -333,6 +340,7 @@ def test_diff_changed_outcome_is_pinpointed():
             "path": ["campaign", "simulate"],
             "parent_attempt": 1,
             "attempt": 2,
+            "instance": 1,
             "args": ["a.csv"],
             "kwargs": {},
         }
@@ -396,6 +404,48 @@ def test_diff_exclude_override_brings_timing_back():
     )
     assert len(report["changed"]) == 5
     assert all("duration_ms" in c["fields"] for c in report["changed"])
+
+
+def _instance_log(run_id, results, *, seqs):
+    """Two fan-out siblings sharing path/attempt/inputs, distinguished by instance."""
+    return [
+        _run_start(run_id),
+        *[
+            _node(
+                run_id,
+                "simulate",
+                1,
+                "ok",
+                seq=seq,
+                path=["campaign", "simulate"],
+                instance=instance,
+                result=result,
+            )
+            for instance, result, seq in zip((1, 2), results, seqs, strict=True)
+        ],
+        _run_end(run_id, result=list(results)),
+    ]
+
+
+def test_diff_matches_fanout_by_instance_not_occurrence_order():
+    """Two occurrences with the same path/attempt/inputs are distinct by instance."""
+    # Same instance -> result pairing, records written in a different order.
+    left = _instance_log("run-a", (1, 2), seqs=(2, 3))
+    reordered = _instance_log("run-b", (1, 2), seqs=(3, 2))
+    assert RunLog.diff(left, reordered) == {
+        "equal": True,
+        "only_left": [],
+        "only_right": [],
+        "changed": [],
+    }
+
+    # Same multiset of results, but swapped between instances: occurrence
+    # order alone would call this equal; identity must catch it.
+    swapped = _instance_log("run-b", (2, 1), seqs=(2, 3))
+    report = RunLog.diff(left, swapped)
+    assert report["equal"] is False
+    assert report["only_left"] == [] and report["only_right"] == []
+    assert [entry["instance"] for entry in report["changed"] if entry["record"] == "node"] == [1, 2]
 
 
 def test_diff_duplicate_identity_is_not_collapsed():

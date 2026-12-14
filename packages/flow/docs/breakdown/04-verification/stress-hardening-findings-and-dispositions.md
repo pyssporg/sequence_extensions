@@ -10,7 +10,7 @@ status: current
 # Stress-hardening findings and dispositions
 
 Adversarial probes ran against 3.0.0: fork-isolated cases, hard timeouts, hash-seed subprocesses.
-Most regression probes live in `packages/flow/tests/test_hardening.py`; the runner probes for O2 and O8 live in `packages/runner/tests/test_runner.py`.
+Most regression probes live in `packages/flow/tests/test_hardening.py`; the O2 and O8 probes are recorded in `packages/runner/tests/test_runner.py`.
 Every item is fixed or documented; every fix has a named regression test.
 The release decision is `DR-019`.
 
@@ -28,13 +28,13 @@ The release decision is `DR-019`.
 | D4 | medium | Logs emit `NaN`/`Infinity`, invalid strict JSON | `jsonable` maps non-finite floats to `{"float": "nan"}` (also `"inf"`/`"-inf"`); `allow_nan=False`. `test_non_finite_floats_are_strict_json` |
 | D5 | medium | Fire-and-forget child failure leaves `Run.status` ok; only the log knew | `Run.failed_nodes` and `run_end.failed_nodes` list settled failing paths; `status` stays the root verdict. `test_fire_and_forget_failure_is_listed_in_failed_nodes`, `test_retried_then_successful_node_is_not_a_failure` |
 | O1 | low | Cross-pool bind cancels another pool's node | Bind raises `ValueError`; the owner keeps running. `test_cross_pool_bind_is_rejected_without_cancelling_the_owner` |
-| O2 | low | Runner cannot pass a node parameter named `options`; reports a call-time `TypeError` | Positional prefix up to `options`; keyword-only is a usage error. `test_runner_passes_an_options_parameter_positionally`, `test_runner_passes_options_after_other_positional_inputs`, `test_runner_rejects_keyword_only_options_as_usage_error` |
+| O2 | low | A node parameter named `options` cannot be passed through a plan; it reports a call-time `TypeError` | Positional prefix up to `options`; keyword-only is a usage error. `test_runner_passes_an_options_parameter_positionally`, `test_runner_passes_options_after_other_positional_inputs`, `test_runner_rejects_keyword_only_options_as_usage_error` |
 | O3 | low | `intersect`/`union` lose order, drop duplicates, reject unhashables | Order-preserving dedupe; unhashable-safe membership; sets ordered deterministically. `test_intersect_preserves_order_and_dedupes`, `test_intersect_supports_unhashable_items`, `test_union_preserves_first_occurrence_order`, `test_union_orders_a_set_operand_deterministically` |
 | O4 | low | Log dict-key collisions drop entries (`{1, "1"}`) | Deterministic `#<type>#n` suffix; no entry lost. `test_jsonable_disambiguates_dict_key_collisions` |
 | O5 | low | `gather` returns mapping keys; tuple subclasses lose type | Any `Mapping` resolves to a plain dict; orderable tuple subclasses keep type. `test_gather_resolves_mapping_proxy`, `test_gather_resolves_user_dict`, `test_gather_keeps_orderable_tuple_subclass` |
 | O6 | low | Nested run from a user-created thread is not detected; it opens a second log | Documented limit: `ContextVar` does not cross threads; use the same thread or propagate context. No engine fix possible without thread parentage |
 | O7 | low | `gather` outside a run and unbound `GraphFuture.result()` block forever | Both raise `RuntimeError` with guidance. `test_gather_outside_a_run_raises`, `test_unbound_graph_future_result_raises` |
-| O8 | low | Runner lets an import-time exception escape | Usage error (exit 2). `test_runner_import_time_exception_is_a_usage_error` |
+| O8 | low | An import-time exception escapes instead of being reported as a usage error | Usage error (exit 2). `test_runner_import_time_exception_is_a_usage_error` |
 | O9 | low | `filter(node=...)` also matches `run_start` | Documented; pass `record="node"`. `test_filter_node_includes_run_start_unless_record_is_node` |
 
 ## Limits
@@ -47,7 +47,7 @@ The release decision is `DR-019`.
 ## Verification
 
 - The suite map and current snapshot are owned by (How the flow suite is organised) `TEST-005`.
-- `pytest packages/flow/tests/test_hardening.py` - 38 regressions; `pytest packages/runner/tests/test_runner.py` - the O2/O8 runner regressions.
+- `pytest packages/flow/tests/test_hardening.py` - 38 regressions; `pytest packages/runner/tests/test_runner.py` - the O2/O8 regressions.
 - `ruff check packages tests` - clean.
 - `UPDATE_REF=1 pytest packages/flow/tests/e2e` - reference logs regenerated for D1/D5.
 

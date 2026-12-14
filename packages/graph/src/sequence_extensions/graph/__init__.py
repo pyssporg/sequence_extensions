@@ -5,8 +5,8 @@ Dependency-graph layer: the thread-pool execution substrate.
 ``ThreadPoolExecutor`` once their dependencies complete; ``GraphPool``
 drives the scheduling and evaluation of such a graph.  ``iter_postorder``
 exposes the deterministic dependency walk (leaves first) that the pool's
-bind uses and the flow layer's plan passes duplicate.  The flow layer
-(:mod:`sequence_extensions.flow`) builds on this substrate unchanged.
+bind uses.  The package imports no sibling distribution and declares no
+runtime dependency.
 """
 
 __version__ = "3.2.0"

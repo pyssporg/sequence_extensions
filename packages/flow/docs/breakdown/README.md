@@ -2,19 +2,19 @@
 
 ## Purpose
 
-The engineer or agent changing the flow executor uses this front door to reach its capabilities, architecture, implementation, verification, and operation; without it, flow facts split between the umbrella store and the package with no owning surface.
+The engineer or agent changing the flow executor uses this front door to reach its capabilities, architecture, implementation, verification, and operation; without it, flow facts have no owning surface and drift into product-wide notes.
 
 ## Intent
 
-Why the package exists beside the graph substrate, and what it refuses to become, is owned by [Why flow exists](00-intent/why-flow-exists.md) `INFO-056`; the product-wide vision stays in the [umbrella intent](/packages/umbrella/docs/breakdown/00-intent/vision.md).
+Why the package exists beside the graph substrate, and what it refuses to become, is owned by [Why flow exists](00-intent/why-flow-exists.md) `INFO-056`; the product-wide vision stays outside this package breakdown.
 
 ## Scope
 
-This store owns the flow executor: `@node`, `execute_flow`, `gather`, `Run`, `RunOptions`, `NodePolicy`, the JSON-lines run log, planning, and the process pool. The engine has zero runtime dependencies, depends on `sequence_extensions.graph`, and never imports the runner or the GUI. Product capabilities live here; cross-package facts stay in the [umbrella breakdown](/packages/umbrella/docs/breakdown/README.md).
+This store owns the flow executor: `@node`, `execute_flow`, `gather`, `Run`, `RunOptions`, `NodePolicy`, the JSON-lines run log, planning, and the process pool. The engine adds no third-party runtime dependency, depends only on `sequence_extensions.graph`, and declares nothing above it; the layer order, the one-way rule, and cross-package facts live in the [architecture document](/docs/architecture.md). Product capabilities live here.
 
 ## Public interface
 
-Import the engine from `sequence_extensions.flow`. Its 29-name `__all__` centres on `node`, `execute_flow`, `gather`, `Run`, `RunOptions`, `NodePolicy`, `NodeFunction`, `FlowFuture`, `RunLog`, and the planning symbols `plan_document`, `plan_manifest`, `plan_schema`, `apply_override`, and `execute_plan`. The package has no console entry point; the full per-symbol list is [`reference.md`](/packages/flow/docs/reference.md), and the `flow-plan/2` schema belongs to `sequence_extensions.schemas`, not to the GUI.
+Import the engine from `sequence_extensions.flow`. Its 29-name `__all__` centres on `node`, `execute_flow`, `gather`, `Run`, `RunOptions`, `NodePolicy`, `NodeFunction`, `FlowFuture`, `RunLog`, and the planning symbols `plan_document`, `plan_manifest`, `plan_schema`, `apply_override`, and `execute_plan`. The package has no console entry point; the full per-symbol list is [`reference.md`](/packages/flow/docs/reference.md), and the `flow-plan/2` schema belongs to `sequence_extensions.schemas`.
 
 ## Architecture
 
@@ -30,7 +30,7 @@ The suite is `/packages/flow/tests/`; run `pytest packages/flow/tests`. The work
 
 ## Operation
 
-Install through the umbrella (`sequence-extensions-flow`) or directly with `pip install sequence-extensions-engine`. The schema artifact lives at `/packages/flow/src/sequence_extensions/schemas/flow-plan-2.schema.json`.
+Install directly with `pip install sequence-extensions-engine`. The schema artifact lives at `/packages/flow/src/sequence_extensions/schemas/flow-plan-2.schema.json`.
 
 ## Index
 

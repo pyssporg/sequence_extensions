@@ -12,8 +12,12 @@ Record kinds (all get ``seq`` and ``schema`` added on write):
 * ``node`` — one record per node attempt: ``status`` is ``ok`` (with
   ``result``), ``error``, ``timeout``, or ``skipped`` (``attempt`` 0 —
   the node never executed because a dependency failed or the run failed
-  and cancelled it).  ``path`` is the node-name chain that executed and
-  ``parent_attempt`` is the enclosing node's attempt number.
+  and cancelled it).  ``path`` is the node-name chain that executed,
+  ``instance`` its occurrence among submissions sharing ``(node, path)``,
+  ``dependencies`` the upstream producer identities it waited on, and
+  ``parent_attempt`` the enclosing node's attempt number.  An executed
+  attempt also carries ``policy`` — the effective retry / backoff /
+  timeout values and the per-field source.
 * ``run_end`` — written at exit (``status`` ok/error/timeout, result or
   error).
 
@@ -49,7 +53,7 @@ except ImportError:  # pragma: no cover - Windows
     fcntl = None
 
 #: Bumped whenever the record format changes in a way readers must know about.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 __all__ = [
     "DIFF_EXCLUDE",
@@ -142,25 +146,28 @@ def _canonical_order(item) -> tuple:
     """Sort key for a buffered ``(arrival, record)`` pair.
 
     ``run_start`` first, ``run_end`` last, node records between — by
-    what ran (path, parent attempt, attempt, inputs), never by completion
-    order: on a frozen clock, completion order carries no information.
-    Arrival index only breaks exact ties.
+    what ran (path, parent attempt, attempt, instance, inputs), never by
+    completion order: on a frozen clock, completion order carries no
+    information.  Arrival index only breaks exact ties.
     """
     arrival, rec = item
     kind = rec.get("record")
     if kind == "run_start":
-        return (0, "", -1, -1, "", "", arrival)
+        return (0, "", -1, -1, -1, "", "", arrival)
     if kind == "run_end":
-        return (2, "", -1, -1, "", "", arrival)
+        return (2, "", -1, -1, -1, "", "", arrival)
     parent_attempt = rec.get("parent_attempt")
     parent_attempt = parent_attempt if isinstance(parent_attempt, int) else -1
     attempt = rec.get("attempt")
     attempt = attempt if isinstance(attempt, int) else -1
+    instance = rec.get("instance")
+    instance = instance if isinstance(instance, int) else -1
     return (
         1,
         "\x00".join(str(part) for part in (rec.get("path") or [rec.get("node")])),
         parent_attempt,
         attempt,
+        instance,
         _canon(rec.get("args")),
         _canon(rec.get("kwargs")),
         arrival,
@@ -188,7 +195,8 @@ class RunLog:
 
     ``fixed_clock=True`` opts the log into reference mode: records are
     buffered and written at :meth:`close`, in canonical order (``run_start``,
-    node records by path / parent attempt / attempt / inputs, ``run_end``) with ``seq``
+    node records by path / parent attempt / attempt / instance / inputs,
+    ``run_end``) with ``seq``
     assigned in that order; engine-written timing fields are pinned to
     :data:`FIXED_CLOCK`, ``duration_ms`` to ``0``, and ``worker`` to
     :data:`FIXED_WORKER`.  The log of an identical run comes out
@@ -394,7 +402,7 @@ class RunLog:
         """Compare two runs semantically — the determinism check.
 
         Records are identified by what ran — node path, parent attempt,
-        attempt, inputs (run records by kind) — never by position
+        attempt, instance, inputs (run records by kind) — never by position
         (``seq``).  Repeated executions with the same identity are compared as
         a multiset: the nth copy carries ``"occurrence": n`` (the first copy
         omits it), so a changed fan-out count is visible.  Fields named in

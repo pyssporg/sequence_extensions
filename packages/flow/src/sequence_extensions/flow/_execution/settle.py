@@ -15,6 +15,7 @@ from sequence_extensions.graph.graph_future import GraphPool
 
 from .._config.context import RunContext
 from .._recording.records import skipped_record
+from .node import _dependency_identities
 from .process_pool import ProcessDispatchError
 
 
@@ -80,8 +81,10 @@ def _write_skip(ctx: RunContext, node, *, reason: str, error=None) -> None:
             run_id=ctx.run_id,
             node=node.name,
             path=node.path,
+            instance=getattr(getattr(node, "identity", None), "instance", 1),
             parent_attempt=node.parent_attempt,
             reason=reason,
+            dependencies=_dependency_identities(node.dependencies),
             error=error,
         )
     )

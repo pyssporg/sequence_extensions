@@ -11,7 +11,7 @@ status: current
 
 ## Purpose
 
-The engineer extending or debugging graph execution uses this node to see what the substrate guarantees; without it, scheduling, lifetime, and chaining facts scatter across the reference and flow code.
+The engineer extending or debugging graph execution uses this node to see what the substrate guarantees; without it, scheduling, lifetime, and chaining facts scatter across the reference and the source.
 
 ---
 
@@ -25,8 +25,10 @@ The engineer extending or debugging graph execution uses this node to see what t
 | Idempotence | A lock-guarded `queued` flag runs a function once (`graph_future.py:233`) |
 | Chaining | A returned future is bound and forwarded without a worker (`graph_future.py:288`) |
 | Cycles | A DFS back-edge raises `ValueError` (`graph_future.py:49`) |
-| Direction | Flow imports graph; graph imports no flow (`process_pool.py:36`) |
+| Direction | No sibling import or dependency; see [architecture](/docs/architecture.md) |
 
 A pure bind never raises a settled node's own exception, while `result(gf, timeout=0)` replays it; that difference is why `node.submit()` uses `bind` (`graph_future.py:457`).
 
-Two methods are extension contracts, not public API. `_submit_node` receives a bound node whose dependencies are resolved; an override must settle `node.future` exactly once and must not raise, which is how the flow plan and process pools change dispatch without touching graph internals (`graph_future.py:471`). `set_exception_if_pending` settles a node unless cancellation won the race, so an extension can report a failure without overwriting a cancelled future (`graph_future.py:327`). The stable surface is enumerated by (Graph public interface) `INFO-053`.
+Two methods are extension contracts, not public API. `_submit_node` receives a bound node whose dependencies are resolved; an override must settle `node.future` exactly once and must not raise, which is how a
+caller's own subclass changes dispatch without touching graph internals
+(`graph_future.py:471`). `set_exception_if_pending` settles a node unless cancellation won the race, so an extension can report a failure without overwriting a cancelled future (`graph_future.py:327`). The stable surface is enumerated by (Graph public interface) `INFO-053`.

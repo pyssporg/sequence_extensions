@@ -9,7 +9,8 @@ Why `ext` exists, who it serves, and what it refuses to become.
 ## When to Read
 
 - Before proposing a helper that changes the package's scope.
-- When judging whether a request belongs in `ext`, `graph`, or `flow`.
+- When judging whether a request belongs in `ext`; the layer order that places
+  any other package is owned by [architecture](/docs/architecture.md).
 
 ## Boundary
 

@@ -28,9 +28,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+#: The record format this oracle restates.  A schema bump is a reviewed change.
+SCHEMA_VERSION = 3
+
 #: Status vocabulary.  A new status must be added here deliberately.
 RUN_STATUSES = frozenset({"ok", "error", "timeout"})
 NODE_STATUSES = frozenset({"ok", "error", "timeout", "skipped"})
+
+#: Where an effective policy field may have come from.
+POLICY_SOURCES = frozenset({"node", "flow", "plan", "builtin"})
 
 #: Timing / identity fields and the sentinel reference mode must pin them to.
 #: A live reading in a golden file would make the golden churn between runs.
@@ -64,12 +70,13 @@ _COMMON = ("seq", "schema", "record", "run_id")
 #: Keys every record of a kind carries, whatever its status.
 _REQUIRED = {
     "run_start": _COMMON + ("node", "attempt", "started", "version", "args", "kwargs"),
-    "node": _COMMON + ("node", "path", "attempt", "parent_attempt", "status"),
+    "node": _COMMON
+    + ("node", "path", "instance", "attempt", "parent_attempt", "status", "dependencies"),
     "run_end": _COMMON + ("status", "ended", "duration_ms"),
 }
 
 #: Keys a node record carries only when the node actually executed.
-_EXECUTED = ("args", "kwargs", "start", "end", "duration_ms", "worker")
+_EXECUTED = ("policy", "args", "kwargs", "start", "end", "duration_ms", "worker")
 
 
 def load_log(path) -> tuple[list, list[str]]:
@@ -135,6 +142,10 @@ def validate_log(records, *, where: str = "log") -> list[str]:
         problems.append(f"{where}: mixed schema versions: {sorted(map(str, schemas))}")
     elif not all(isinstance(schema, int) and not isinstance(schema, bool) for schema in schemas):
         problems.append(f"{where}: schema is not an integer: {sorted(map(str, schemas))}")
+    elif schemas != {SCHEMA_VERSION}:
+        problems.append(
+            f"{where}: schema is {sorted(schemas)}, expected the documented {SCHEMA_VERSION}"
+        )
 
     for number, record in enumerate(records, start=1):
         kind = record.get("record")
@@ -168,6 +179,58 @@ def validate_log(records, *, where: str = "log") -> list[str]:
     return problems
 
 
+def _validate_identity(value, at, problems) -> None:
+    """A node identity: `{node, path, instance}`."""
+    if not isinstance(value, dict):
+        problems.append(f"{at}: identity is not an object")
+        return
+    path = value.get("path")
+    if not isinstance(path, list) or not path or path[-1] != value.get("node"):
+        problems.append(f"{at}: identity path {path!r} does not end at {value.get('node')!r}")
+    instance = value.get("instance")
+    if not isinstance(instance, int) or isinstance(instance, bool) or instance < 1:
+        problems.append(f"{at}: identity instance {instance!r} is not a positive integer")
+
+
+def _validate_dependencies(record, at, problems) -> None:
+    """Every node record carries its upstream producer identities."""
+    dependencies = record.get("dependencies")
+    if not isinstance(dependencies, list):
+        problems.append(f"{at}: dependencies is not a list")
+        return
+    for dependency in dependencies:
+        _validate_identity(dependency, f"{at}: dependency", problems)
+    keys = [(dependency.get("path"), dependency.get("instance")) for dependency in dependencies]
+    if keys != sorted(keys):
+        problems.append(f"{at}: dependencies are not ordered by (path, instance)")
+
+
+def _validate_policy(record, at, problems) -> None:
+    """An executed attempt carries its effective policy and per-field source."""
+    policy = record.get("policy")
+    if not isinstance(policy, dict):
+        problems.append(f"{at}: policy is not an object")
+        return
+    retries = policy.get("retries")
+    if not isinstance(retries, int) or isinstance(retries, bool) or retries < 0:
+        problems.append(f"{at}: policy.retries {retries!r} is not a non-negative integer")
+    delay = policy.get("retry_delay_seconds")
+    if not isinstance(delay, (int, float)) or isinstance(delay, bool) or delay < 0:
+        problems.append(f"{at}: policy.retry_delay_seconds {delay!r} is not a non-negative number")
+    timeout = policy.get("timeout")
+    if timeout is not None and (
+        not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0
+    ):
+        problems.append(f"{at}: policy.timeout {timeout!r} is not null or a positive number")
+    source = policy.get("source")
+    if not isinstance(source, dict):
+        problems.append(f"{at}: policy.source is not an object")
+        return
+    for field in ("retries", "retry_delay_seconds", "timeout"):
+        if source.get(field) not in POLICY_SOURCES:
+            problems.append(f"{at}: policy.source.{field} {source.get(field)!r} is unknown")
+
+
 def _validate_node(record, at, problems) -> None:
     """One node record: status vocabulary and the shape that status implies."""
     status = record.get("status")
@@ -176,6 +239,10 @@ def _validate_node(record, at, problems) -> None:
     path = record.get("path")
     if not isinstance(path, list) or not path or path[-1] != record.get("node"):
         problems.append(f"{at}: path {path!r} does not end at node {record.get('node')!r}")
+    instance = record.get("instance")
+    if not isinstance(instance, int) or isinstance(instance, bool) or instance < 1:
+        problems.append(f"{at}: instance {instance!r} is not a positive integer")
+    _validate_dependencies(record, at, problems)
 
     attempt = record.get("attempt")
     if status == "skipped":
@@ -193,6 +260,7 @@ def _validate_node(record, at, problems) -> None:
     for field in _EXECUTED:
         if field not in record:
             problems.append(f"{at}: missing {field!r}")
+    _validate_policy(record, at, problems)
     if status == "ok":
         if "result" not in record:
             problems.append(f"{at}: an ok attempt carries no result")

@@ -17,8 +17,8 @@ The Python developer cleaning a result set uses this package to keep sequence wo
 
 `ext` exists because callers already hold lists, mappings, and generators and need to transform, filter, combine, or convert them. The package removes repetitive loops without introducing a new pipeline model; the caller keeps writing ordinary Python.
 
-The package serves two related users: the analyst shaping a run report and the library author who needs a small sequence helper inside another tool. Both need the same properties: results stay in a form they can keep working with, imports work from the package or the umbrella root, and the runtime dependency set stays empty.
+The package serves two related users: the analyst shaping a run report and the library author who needs a small sequence helper inside another tool. Both need the same properties: results stay in a form they can keep working with, the public names import from one stable path, and the runtime dependency set stays empty.
 
-It refuses to become a dataframe, a graph engine, or a scheduler. Those are separate packages beside it, and an `ext` helper must not reach into their internals or take on their concerns.
+It refuses to become a dataframe, an execution engine, or a scheduler; it takes on none of those concerns, and a helper here reaches into no other project's internals.
 
 Success means a caller can express a chain of transformations, a column-to-record conversion, and a bounded recursive walk in one readable expression each, with the behaviour covered by the package tests in `packages/ext/tests/`.

@@ -31,7 +31,8 @@ become. It is the first document to read, not a reference of last resort.
 mini flow engine on dependency-graph futures: bounded parallel campaigns,
 deterministic policy, and a JSON-lines run log, local or at HPC.
 
-The repository is a six-distribution workspace under `packages/`:
+The repository is a six-distribution workspace under `packages/`, listed here in
+dependency order:
 
 - `packages/ext` -> `sequence_extensions.ext` (dist `sequence-extensions-ext`)
   holds the list, dict, and generator helpers.
@@ -49,6 +50,12 @@ The repository is a six-distribution workspace under `packages/`:
 - `packages/umbrella` -> the `sequence_extensions` root facade (dist
   `sequence-extensions-flow`): it depends on the four engine distributions and
   carries the `dev` and `gui` extras.
+- Dependencies follow that order, from a higher layer down to a lower one: a
+  package may import and declare only packages that come before it. The lower
+  layer is the parent and must never be aware of a higher-layer child — no
+  parent imports it, mentions it in a dependency, reaches into it at runtime,
+  or names it in its own docs. The table, edges, and boundary rules live in
+  `docs/architecture.md`.
 - The run log is the executed truth of a run; re-running is a fresh run.
 
 Tests live beside the packages
