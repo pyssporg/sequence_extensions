@@ -62,7 +62,7 @@ from sequence_extensions.flow import (
     execute_plan,
 )
 
-__version__ = "3.2.0"
+__version__ = "3.3.0"
 ```
 
 | Export | Description |
@@ -98,4 +98,4 @@ __version__ = "3.2.0"
 | `NodeTimeoutError` | `TimeoutError` carrying `node`, `timeout`, `attempt` |
 | `ProcessGraphPool` | `GraphPool` subclass with worker processes (CPU-bound tasks) |
 | `ProcessDispatchError` | A payload could not be dispatched to a worker process |
-| `__version__` | `"3.2.0"` |
+| `__version__` | `"3.3.0"` |

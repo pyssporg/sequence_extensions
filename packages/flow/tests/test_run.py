@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from sequence_extensions import __version__
 from sequence_extensions.flow import (
     SCHEMA_VERSION,
     NodePolicy,
@@ -20,6 +19,7 @@ from sequence_extensions.flow import (
     gather,
     node,
 )
+from sequence_extensions.flow._version import __version__
 
 
 def _node_records(recs):

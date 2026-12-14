@@ -11,7 +11,14 @@ from concurrent.futures import Future
 
 import pytest
 
-from sequence_extensions.graph import GraphFuture, GraphPool, is_dependency, iter_postorder
+from sequence_extensions.graph import (
+    GraphFuture,
+    GraphPool,
+    is_dependency,
+    iter_postorder,
+    normalise_exception,
+    settle_exception,
+)
 
 # Shared by per-test in-flight counters; the counter state itself is local to
 # each test so no mutable state leaks between tests.
@@ -202,3 +209,80 @@ def test_cross_pool_bind_is_rejected():
             with pytest.raises(ValueError, match="another GraphPool"):
                 pool_b.bind(node)
         assert node.result(timeout=5) == 42
+
+
+def test_normalise_exception_passes_through_an_exception():
+    """An ordinary Exception keeps its identity."""
+    error = Boom("boom")
+    assert normalise_exception(error) is error
+
+
+def test_normalise_exception_wraps_base_exceptions():
+    """SystemExit/KeyboardInterrupt become RuntimeError naming their type."""
+    for exc, name in (
+        (KeyboardInterrupt("stop"), "KeyboardInterrupt"),
+        (SystemExit(3), "SystemExit"),
+    ):
+        wrapped = normalise_exception(exc)
+        assert type(wrapped) is RuntimeError
+        assert str(wrapped) == f"{name}: {exc}"
+
+
+def test_settle_exception_settles_a_pending_future():
+    """A pending future is settled with the (normalised) exception."""
+    future = Future()
+    error = Boom("boom")
+    settle_exception(future, error)
+    assert future.done() is True
+    assert future.exception() is error
+
+
+def test_settle_exception_is_a_noop_on_a_done_future():
+    """A completed future keeps its result; the late exception is dropped."""
+    future = Future()
+    future.set_result(1)
+    settle_exception(future, Boom("later"))
+    assert future.result() == 1
+
+
+def test_settle_exception_swallows_a_cancellation_race():
+    """A cancelled future is left cancelled and nothing is raised."""
+    future = Future()
+    future.cancel()
+    settle_exception(future, Boom("late"))
+    assert future.cancelled() is True
+
+
+class _RecordingDispatchPool(GraphPool):
+    """Overrides only the dispatch hook; the base does everything else."""
+
+    def __init__(self):
+        super().__init__(max_workers=2)
+        self.dispatched = []
+
+    def _dispatch(self, node, executor):
+        self.dispatched.append((node, executor))
+        executor.submit(node._run)
+
+
+def test_dispatch_hook_receives_ready_node_and_executor():
+    """A _dispatch-only subclass sees the node and a live executor."""
+    with _RecordingDispatchPool() as pool:
+        node = GraphFuture(lambda: 21)
+        assert pool.result(node) == 21
+    assert [dispatched for dispatched, _ in pool.dispatched] == [node]
+    assert pool.dispatched[0][1] is not None
+
+
+class _RaisingDispatchPool(GraphPool):
+    def _dispatch(self, node, executor):
+        raise Boom("dispatch failed")
+
+
+def test_raising_dispatch_settles_the_node_instead_of_propagating():
+    """The base _submit_node settles a dispatch failure on the node."""
+    with _RaisingDispatchPool(max_workers=2) as pool:
+        node = GraphFuture(lambda: 1)
+        pool.bind(node)  # must not raise
+        assert node.done() is True
+        assert isinstance(node.exception(), Boom)

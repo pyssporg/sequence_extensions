@@ -9,13 +9,15 @@ bind uses.  The package imports no sibling distribution and declares no
 runtime dependency.
 """
 
-__version__ = "3.2.0"
+__version__ = "3.3.0"
 
 from sequence_extensions.graph.graph_future import (
     GraphFuture,
     GraphPool,
     is_dependency,
     iter_postorder,
+    normalise_exception,
+    settle_exception,
 )
 
 __all__ = [
@@ -23,4 +25,6 @@ __all__ = [
     "GraphPool",
     "is_dependency",
     "iter_postorder",
+    "normalise_exception",
+    "settle_exception",
 ]

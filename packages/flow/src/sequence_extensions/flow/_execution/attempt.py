@@ -13,7 +13,12 @@ import threading
 import time
 from dataclasses import dataclass
 
-from sequence_extensions.graph.graph_future import GraphFuture, is_dependency
+from sequence_extensions.graph.graph_future import (
+    GraphFuture,
+    is_dependency,
+    normalise_exception,
+    settle_exception,
+)
 
 from .._config.context import (
     AttemptToken,
@@ -135,16 +140,11 @@ class _AttemptRunner:
 
     def _settle_unexpected(self, exc) -> None:
         """Settle with an engine-side exception instead of leaving a drain hang."""
-        if not isinstance(exc, Exception):
-            exc = RuntimeError(f"{type(exc).__qualname__}: {exc}")
         with self.lock:
             if self.state.done or self.outcome.done():
                 return
             self.state.done = True
-        try:
-            self.outcome.set_exception(exc)
-        except concurrent.futures.InvalidStateError:
-            pass
+        settle_exception(self.outcome, exc)
 
     def _finish_safely(self, attempt, status, value, token, started_at, started_clock):
         """``_finish`` from a callback/timer: never let an engine error hang."""
@@ -188,7 +188,7 @@ class _AttemptRunner:
             and isinstance(value, BaseException)
             and not isinstance(value, Exception)
         ):
-            value = RuntimeError(f"{type(value).__qualname__}: {value}")
+            value = normalise_exception(value)
         error = None if status == "ok" else value
         if status == "timeout":
             error = NodeTimeoutError(self.node.name, self.timeout, attempt)

@@ -134,21 +134,15 @@ class ProcessGraphPool(GraphPool):
         if self._executor is None:
             self._executor = concurrent.futures.ProcessPoolExecutor(max_workers=self.max_workers)
 
-    def _submit_node(self, node: GraphFuture) -> None:
+    def _dispatch(self, node: GraphFuture, executor) -> None:
         """Dispatch a node to a worker process (subclass seam).
 
         Dependencies resolve here, in the parent, before dispatch: a
         failed dependency settles the node with that exception — the
         same path thread mode takes inside ``GraphFuture._run``.
         """
-        with self._bind_lock:
-            if self._shutdown:
-                node.future.cancel()
-                return
-            self._ensure_executor()
-            executor = self._executor
         try:
-            args, kwargs = node._resolve_arguments()
+            args, kwargs = node.resolve_arguments()
         except Exception as exc:
             node.set_exception_if_pending(exc)  # dependency failure
             return

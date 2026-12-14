@@ -14,7 +14,7 @@ import copy
 import inspect
 from pathlib import Path
 
-from sequence_extensions.graph.graph_future import GraphFuture, is_dependency
+from sequence_extensions.graph.graph_future import GraphFuture, is_dependency, iter_postorder
 
 from .._config.context import current_run
 from .._config.options import (
@@ -56,21 +56,11 @@ _POLICY_FIELDS = ("retries", "retry_delay_seconds", "timeout")
 
 def _order_nodes(result) -> list[GraphFuture]:
     """Post-order walk of the graph reachable from ``result`` (leaves first)."""
-    nodes: list[GraphFuture] = []
-    visited: set[int] = set()
 
-    def visit(gf) -> None:
-        gid = id(gf)
-        if gid in visited:
-            return
-        visited.add(gid)
-        for dep in gf.dependencies:
-            if isinstance(dep, GraphFuture):
-                visit(dep)
-        nodes.append(gf)
+    def deps_of(node):
+        return (dep for dep in node.dependencies if isinstance(dep, GraphFuture))
 
-    visit(result)
-    return nodes
+    return list(iter_postorder([result], deps_of))
 
 
 def _root_parameter_values(node, args, kwargs) -> list[dict]:

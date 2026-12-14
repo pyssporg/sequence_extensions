@@ -39,11 +39,6 @@ __all__ = [
     "node",
 ]
 
-#: ``pool.bind(gf)`` submits every ready leaf; concurrent binds from
-#: parallel workers must not interleave (``GraphPool._visiting`` is
-#: pool-level DFS state).
-_BIND_LOCK = threading.Lock()
-
 #: Identity reservation: instance numbers must be unique even when several
 #: workers submit the same ``(name, path)`` concurrently.
 _IDENTITY_LOCK = threading.Lock()
@@ -254,7 +249,7 @@ class NodeFunction:
         parent_token = token
         run_attempt_token = current_run_attempt_token()
         dependencies = _dependency_identities((*args, *kwargs.values()))
-        if ctx.pool.process_workers:
+        if getattr(ctx.pool, "process_workers", False):
             # Process mode: the node's function must be picklable, so the
             # runner is this module-level function carrying the node and a
             # plain-dict run header; the worker buffers run-log records and
@@ -315,8 +310,7 @@ class NodeFunction:
         # Bind the reachable graph — submitting every ready leaf — without
         # touching any result (a pure bind; cycles raise ValueError here,
         # synchronously at submit time).
-        with _BIND_LOCK:
-            ctx.pool.bind(gf)
+        ctx.pool.bind(gf)
         return gf
 
     # ------------------------------------------------------------ #

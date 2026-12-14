@@ -88,6 +88,35 @@ def iter_postorder(nodes, deps_of, *, visiting=None):
         yield from visit(node)
 
 
+def normalise_exception(exc) -> Exception:
+    """Return ``exc`` when it is an :class:`Exception`, else wrap it.
+
+    A worker thread cannot propagate a ``BaseException`` (``SystemExit``,
+    ``KeyboardInterrupt``) to the caller: the executor swallows it and a
+    dependent node would wait forever.  Wrapping keeps every settlement an
+    ordinary exception, with the original type named in the message.
+    """
+    if isinstance(exc, Exception):
+        return exc
+    return RuntimeError(f"{type(exc).__qualname__}: {exc}")
+
+
+def settle_exception(future, exc) -> None:
+    """Settle ``future`` with ``exc`` unless it is already done.
+
+    A completed or cancelled future cannot be settled again, and
+    cancellation winning the race is not an error, so
+    ``concurrent.futures.InvalidStateError`` is swallowed.  A
+    ``BaseException`` is normalised to an ordinary exception first.
+    """
+    if future.done():
+        return
+    try:
+        future.set_exception(normalise_exception(exc))
+    except concurrent.futures.InvalidStateError:
+        pass
+
+
 class GraphFuture:
     """
     A small dependency-graph future.
@@ -282,7 +311,7 @@ class GraphFuture:
             # before the worker picked it up; do not run side effects then.
             return
         try:
-            args, kwargs = self._resolve_arguments()
+            args, kwargs = self.resolve_arguments()
             result = self.function(*args, **kwargs)
 
             if isinstance(result, GraphFuture):
@@ -306,10 +335,9 @@ class GraphFuture:
         except BaseException as e:
             # A worker cannot propagate a BaseException to the caller: the
             # executor swallows it and this node's future would stay pending.
-            # Wrap SystemExit/KeyboardInterrupt and settle, so a hung future
-            # is impossible; the attempt's own layer decides what to report.
-            if not isinstance(e, Exception):
-                e = RuntimeError(f"{type(e).__qualname__}: {e}")
+            # Settlement normalises SystemExit/KeyboardInterrupt, so a hung
+            # future is impossible; the attempt's own layer decides what to
+            # report.
             self.set_exception_if_pending(e)
 
     def _forward_result(self, inner_future) -> None:
@@ -320,20 +348,13 @@ class GraphFuture:
             except concurrent.futures.InvalidStateError:
                 pass
         except BaseException as e:
-            if not isinstance(e, Exception):
-                e = RuntimeError(f"{type(e).__qualname__}: {e}")
             self.set_exception_if_pending(e)
 
     def set_exception_if_pending(self, exc) -> None:
         """Settle this node with ``exc`` unless cancellation won the race."""
-        if self.future.done():
-            return
-        try:
-            self.future.set_exception(exc)
-        except concurrent.futures.InvalidStateError:
-            pass
+        settle_exception(self.future, exc)
 
-    def _resolve_arguments(self):
+    def resolve_arguments(self):
         """
         Split ``self.arguments`` back into (args, kwargs), replacing any
         Futures with their results.
@@ -370,9 +391,6 @@ class GraphPool:
     submitted when their dependencies complete.  The executor's worker pool
     bounds concurrency.
     """
-
-    #: Pool subclasses that ship work to separate processes override this.
-    process_workers = False
 
     def __init__(self, max_workers: int | None = 16):
         """Create a pool; the executor is created lazily on first use."""
@@ -469,17 +487,22 @@ class GraphPool:
     # Scheduling support
     # ------------------------------------------------------------ #
     def _submit_node(self, node: GraphFuture) -> None:
-        """Queue ``node`` for execution on this pool (dispatch seam).
+        """Hand a ready ``node`` to this pool's executor (dispatch base method).
 
-        ``_submit_node`` is the extension seam (the "substrate reopen").
-        It receives a single bound :class:`GraphFuture` whose dependencies
-        are already resolved and whose ``future`` is pending.  It must
-        guarantee that ``node.future`` is settled exactly once — by running
-        the node (thread mode), by dispatching its function to a worker, or
-        by settling it with an exception/cancellation — and it must not
-        raise.  A pool subclass overrides this method to change how nodes
-        are dispatched (e.g. an HPC recipe pool that sbatch-ships the
-        function and polls a job), without touching graph internals.
+        The base method acquires ``_bind_lock``, settles the node as
+        cancelled when the pool is shutting down, ensures the executor exists,
+        then delegates the actual hand-off to :meth:`_dispatch`.  The node's
+        ``future`` is settled exactly once, and a failure raised by dispatch is
+        settled on the node instead of propagating.
+
+        Two subclass hooks make this the supported extension seam, so a pool
+        subclass needs no private graph state beyond them:
+
+        - :meth:`_ensure_executor` creates the executor and stores it in
+          ``self._executor`` (a thread pool by default, a process pool in a
+          subclass).
+        - :meth:`_dispatch` hands the ready node to that executor.  It must
+          settle ``node.future`` exactly once and must not raise.
         """
         with self._bind_lock:
             if self._shutdown:
@@ -489,9 +512,19 @@ class GraphPool:
             self._ensure_executor()
             executor = self._executor
         try:
-            executor.submit(node._run)
+            self._dispatch(node, executor)
         except Exception as exc:
             node.set_exception_if_pending(exc)
+
+    def _dispatch(self, node: GraphFuture, executor) -> None:
+        """Submit ``node._run`` to ``executor`` (default dispatch hook).
+
+        A subclass overrides this to dispatch work elsewhere (a process, an
+        HPC job).  It must settle ``node.future`` exactly once and must not
+        raise; an exception it does raise is settled on the node by
+        :meth:`_submit_node`.
+        """
+        executor.submit(node._run)
 
     def _bind_graph(self, gf: GraphFuture, *, source=None) -> None:
         """

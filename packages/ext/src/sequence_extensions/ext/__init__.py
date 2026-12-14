@@ -11,7 +11,7 @@ Modules:
   generators and iterables.
 """
 
-__version__ = "3.2.0"
+__version__ = "3.3.0"
 
 from sequence_extensions.ext.dict_ext import KeyValueTuple, dict_ext
 from sequence_extensions.ext.gen_ext import gen_ext

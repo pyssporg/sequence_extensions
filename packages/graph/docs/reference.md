@@ -103,6 +103,17 @@ def set_name(self, name) -> "GraphFuture"
 - **Raises:** nothing.
 - **Description:** Set a human-readable name for this node.
 
+### `resolve_arguments`
+
+```python
+def resolve_arguments(self)
+```
+
+- **Parameters:** none.
+- **Returns:** `(args, kwargs)` — this node's arguments with every dependency future replaced by its result.
+- **Raises:** the dependency's own exception if it failed; `concurrent.futures.CancelledError` if it was cancelled.
+- **Description:** Materialise this node's arguments for execution; public so a dispatching pool subclass can resolve them in the parent.
+
 ### `__str__`
 
 ```python
@@ -186,6 +197,18 @@ def __exit__(self, exc_type, exc_val, exc_tb) -> None
 - **Raises:** nothing directly.
 - **Description:** Exit the pool context.
 
+### Subclass dispatch hooks
+
+Not public API; the supported extension seam. `_submit_node` is the base method that locks, handles shutdown, ensures the executor, and calls `_dispatch`; a dispatch failure is settled on the node.
+
+```python
+def _ensure_executor(self) -> None
+def _dispatch(self, node, executor) -> None
+```
+
+- **`_ensure_executor`:** create the executor and store it in `self._executor`. The default creates a bounded `ThreadPoolExecutor`.
+- **`_dispatch`:** hand a ready `node` to `executor`; default `executor.submit(node._run)`. It must settle `node.future` exactly once and must not raise.
+
 ---
 
 ## Module functions
@@ -211,3 +234,25 @@ def iter_postorder(nodes, deps_of, *, visiting=None)
 - **Returns:** a generator yielding each reachable node exactly once, after all of its dependencies; the order of a node's dependencies is preserved, so the yield order is deterministic and a diamond join is emitted once.
 - **Raises:** `ValueError("dependency cycle detected")` when a node is reached again while still being visited.
 - **Description:** Yield the dependency-graph nodes reachable from `nodes`, leaves first.
+
+### `normalise_exception`
+
+```python
+def normalise_exception(exc) -> Exception
+```
+
+- **Parameters:** `exc` — any raised value.
+- **Returns:** `exc` itself when it is an `Exception`; otherwise `RuntimeError(f"{type(exc).__qualname__}: {exc}")`.
+- **Raises:** nothing.
+- **Description:** Give every settlement an ordinary exception; a worker cannot propagate `SystemExit`/`KeyboardInterrupt` to the caller.
+
+### `settle_exception`
+
+```python
+def settle_exception(future, exc) -> None
+```
+
+- **Parameters:** `future` — a `concurrent.futures.Future`; `exc` — the exception to settle it with.
+- **Returns:** nothing.
+- **Raises:** nothing. A done future is left untouched, and `concurrent.futures.InvalidStateError` from a cancellation race is swallowed.
+- **Description:** Settle `future` with `normalise_exception(exc)` unless it is already done.

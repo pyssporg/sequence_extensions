@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sequence-extensions-flow"
-version = "3.2.0"
+version = "3.3.0"
 authors = [
   { name = "pyssporg contributors" },
 ]
@@ -21,15 +21,15 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
-  "sequence-extensions-ext==3.2.0",
-  "sequence-extensions-graph==3.2.0",
-  "sequence-extensions-engine==3.2.0",
-  "sequence-extensions-runner==3.2.0",
+  "sequence-extensions-ext==3.3.0",
+  "sequence-extensions-graph==3.3.0",
+  "sequence-extensions-engine==3.3.0",
+  "sequence-extensions-runner==3.3.0",
 ]
 
 [project.optional-dependencies]
 gui = [
-  "sequence-extensions-gui==3.2.0",
+  "sequence-extensions-gui==3.3.0",
 ]
 dev = [
   "pytest>=8,<9",

@@ -29,12 +29,10 @@ class _PlanPool(GraphPool):
 
     The root body runs on the driver during ``plan_document()``; every ``submit`` /
     ``gather`` inside it builds a ``FlowFuture`` and binds its edges, but
-    ``_submit_node`` is a no-op, so no worker thread is ever scheduled and
+    ``_dispatch`` is a no-op, so no worker thread is ever scheduled and
     no node body executes.  The discovered DAG is what a real run would
     execute — same edges, same fan-out width, nothing run.
     """
-
-    process_workers = False
 
     def __init__(self):
         super().__init__(max_workers=None)
@@ -43,14 +41,11 @@ class _PlanPool(GraphPool):
         # Never create a thread pool: plan mode schedules nothing.
         return
 
-    def _submit_node(self, node):
-        # Record the node as bound but do not schedule it.  Edges are already
-        # captured at ``GraphFuture`` construction, so the DAG is complete
-        # without running anything.
-        with self._bind_lock:
-            if node.future.done():
-                return
-        self._nodes.append(node)
+    def _dispatch(self, node, executor):
+        # Never schedule a node.  Edges are captured at ``GraphFuture``
+        # construction and ``_bind_graph`` records the node, so the DAG is
+        # complete without running anything.
+        return
 
 
 def _plan_entry_guards(node, options):
