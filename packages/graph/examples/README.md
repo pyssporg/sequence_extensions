@@ -35,7 +35,7 @@ Worth noticing:
   without holding a worker.
 - Any `concurrent.futures.Future` is a dependency too, so a graph can join a
   future produced outside the graph layer.
-- A node's exception propagates from `pool.result()`; `timeout=` bounds the
+- A node's exception propagates from `pool.result()`; `wait_timeout=` bounds the
   wait, not the node body.
 - `with GraphPool(...)` is the cleanup form: pending nodes are cancelled on
   exit and the executor is shut down.

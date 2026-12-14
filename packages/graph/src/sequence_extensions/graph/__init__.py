@@ -9,7 +9,7 @@ bind uses.  The package imports no sibling distribution and declares no
 runtime dependency.
 """
 
-__version__ = "3.3.0"
+__version__ = "3.4.0"
 
 from sequence_extensions.graph.graph_future import (
     GraphFuture,

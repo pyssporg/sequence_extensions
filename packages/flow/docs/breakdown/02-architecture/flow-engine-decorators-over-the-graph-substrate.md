@@ -15,7 +15,7 @@ The flow layer (`sequence_extensions.flow`) is the audit-first engine, built on 
 
 - `@node` wraps a function with policy (`retries`, `retry_delay_seconds`, `timeout`, `name`) and `.submit()`.  A plain call runs inline (sequential); `.submit()` schedules on the run's pool.
 - `execute_flow(node, ..., options=RunOptions(...))` opens a top-level run: identity, a `GraphPool` (owned or caller-supplied), and a JSON-lines run log.  It returns a `Run` (`result`, `run_id`, `node`, `status`, `log`, `duration_ms`, `attempt`, `started`, `ended`, `error`, `failed_nodes`); a failure raises with `.run` attached.
-- `failed_nodes` lists submitted node paths whose settled future carries an exception, including work the root never gathered; `status` remains the root verdict.
+- `failed_nodes` lists submitted node paths whose settled future carries an exception, plus never-attempted nodes the graph cancelled behind a failed dependency, including work the root never gathered; `status` remains the root verdict.
 - Leaf vs composite is not declared: a node body that calls or submits other nodes is composite.  A composite may return a value or a future; a returned future settles the attempt by callback, so the worker is freed.  The whole tree is one run, one pool, and one log.
 - Undecorated helpers stay plain functions; fan-in, gates, and drivers are user code.
 - `runlog` writes one record per event: `run_start`, one per node attempt, `run_end`.  Schema 2 carries `path` (the node-name chain) and `parent_attempt`.  `fixed_clock` reference mode (`CP-029`, `DR-016`) is root-only and rejects run-level retries; it buffers and flushes at close — pinned timing, constant worker, canonical record and nested-key order, strict JSON — for byte-identical reference files.  A fixed path is exclusive; POSIX adds a process-level lock.
@@ -59,7 +59,8 @@ shape: `INFO-015`.
 - A run returns only after every submitted node settles (drain), so the log is complete on return.
 - Drain waits on a settled outcome even when a previous finalization error occurred: attempt settlement is unconditional.
 - A failed run cancels its own pool's pending nodes (recorded `skipped`), waits for running ones, records `run_end` error, and re-raises.
-- `failed_nodes` and `run_end.failed_nodes` expose child failures the root did not gather; `status` stays the root verdict.
+- `failed_nodes` and `run_end.failed_nodes` expose child failures the root did not gather, including a never-attempted skip blocked by a failed dependency; `status` stays the root verdict.
+- A never-attempted node the graph cancelled behind a failed dependency keeps a `dependency failed` skip record naming the nearest failing dependency's error; a node the run itself cancelled records `cancelled (run failed)`.
 - A caller-owned pool is never settled: success and failure both drain; the owner owns the lifecycle.
 - Concurrent binds on one shared pool serialize; the graph walk keeps pool-level state.
 - A node belongs to one pool: binding it to a second pool raises `ValueError`.

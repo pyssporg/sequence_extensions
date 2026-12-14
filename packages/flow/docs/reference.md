@@ -278,7 +278,7 @@ run = execute_flow(node, *args, options=RunOptions(...), **kwargs)
 | `parameters` | `None` | `{node or NodeIdentity: {param: value}}`; fills omitted node parameters. Exact identity wins over name; a value bound in code still wins. |
 
 - Returns a `Run`: `result`, `run_id`, `node`, `status` (`ok` / `error` / `timeout`), `log`, `duration_ms`, `attempt`, `started`, `ended`, `error`, `failed_nodes`.
-- `failed_nodes` is a tuple of node paths whose settled future carries an exception, including fire-and-forget children; `status` stays the root verdict. Failure handling and `.run` attachment are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md).
+- `failed_nodes` is a tuple of node paths whose settled future carries an exception, plus never-attempted nodes the graph cancelled behind a failed dependency, including fire-and-forget children; `status` stays the root verdict. Failure handling and `.run` attachment are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md).
 - `options` is a reserved keyword; pass a node parameter with that name positionally. `execute_plan` binds root parameters from the plan, so a root parameter named `options` travels positionally there too.
 - `execute_flow` is a top-level entry point and its first argument must be a `@node` (`NodeFunction`). Calling it inside an active run or a process worker raises, and a thread a node body starts does not inherit the run `ContextVar`; `node.submit()` outside an active run also raises. The engine rules are owned by the [flow engine](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md).
 

@@ -29,12 +29,12 @@ def __init__(self, *args, **kwargs)
 ### `result`
 
 ```python
-def result(self, timeout=None)
+def result(self, wait_timeout=None)
 ```
 
-- **Parameters:** `timeout` (optional) — seconds to wait before giving up.
+- **Parameters:** `wait_timeout` (optional) — seconds to wait before giving up.
 - **Returns:** the node's result (or the forwarded result of a chained inner graph).
-- **Raises:** `RuntimeError` when the node is not bound to a pool and is not done; `TimeoutError` on `timeout` expiry; `concurrent.futures.CancelledError` when the node was cancelled; the node function's exception propagates (`SystemExit`/`KeyboardInterrupt` arrive wrapped in `RuntimeError`).
+- **Raises:** `RuntimeError` when the node is not bound to a pool and is not done; `TimeoutError` on `wait_timeout` expiry; `concurrent.futures.CancelledError` when the node was cancelled (directly or because a dependency failed); the node function's exception propagates (`SystemExit`/`KeyboardInterrupt` arrive wrapped in `RuntimeError`).
 - **Description:** Block until the node's result is available and return it.
 
 ### `has_result`
@@ -73,12 +73,12 @@ def cancelled(self) -> bool
 ### `exception`
 
 ```python
-def exception(self, timeout=None)
+def exception(self, wait_timeout=None)
 ```
 
-- **Parameters:** `timeout` (optional) — seconds to wait.
+- **Parameters:** `wait_timeout` (optional) — seconds to wait.
 - **Returns:** the exception raised by the node's function, or `None` if it completed successfully.
-- **Raises:** `TimeoutError` on timeout.
+- **Raises:** `TimeoutError` on wait expiry; `concurrent.futures.CancelledError` when the node was cancelled.
 - **Description:** Return the node's exception, if any.
 
 ### `add_done_callback`
@@ -156,12 +156,12 @@ def __init__(self, max_workers: int | None = 16)
 ### `result`
 
 ```python
-def result(self, gf: GraphFuture, timeout=None)
+def result(self, gf: GraphFuture, wait_timeout=None)
 ```
 
-- **Parameters:** `gf` (`GraphFuture`) — the graph node to evaluate; `timeout` (optional) — seconds to wait.
+- **Parameters:** `gf` (`GraphFuture`) — the graph node to evaluate; `wait_timeout` (optional) — seconds to wait.
 - **Returns:** the result of `gf` (the whole reachable graph is evaluated).
-- **Raises:** `ValueError("dependency cycle detected")` on cyclic graphs; `ValueError` if a reachable node is already bound to another pool; `TimeoutError` on timeout; exceptions raised by node functions propagate.
+- **Raises:** `ValueError("dependency cycle detected")` on cyclic graphs; `ValueError` if a reachable node is already bound to another pool; `TimeoutError` on wait expiry; `concurrent.futures.CancelledError` when `gf` or a dependency was cancelled; exceptions raised by node functions propagate.
 - **Description:** Evaluate the graph reachable from `gf` and return its result.
 
 ### `bind`

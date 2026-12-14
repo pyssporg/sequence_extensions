@@ -95,8 +95,8 @@ def test_independent_roots_overlap_when_bound_before_read():
         b = GraphFuture(root, 2)
         pool.bind(a)
         pool.bind(b)
-        assert a.result(timeout=5) == 1
-        assert b.result(timeout=5) == 2
+        assert a.result(wait_timeout=5) == 1
+        assert b.result(wait_timeout=5) == 2
     assert state["peak"] == 2
 
 
@@ -117,7 +117,7 @@ def test_concurrency_never_exceeds_max_workers():
         nodes = [GraphFuture(root, i) for i in range(6)]
         for node in nodes:
             pool.bind(node)
-        assert [node.result(timeout=5) for node in nodes] == list(range(6))
+        assert [node.result(wait_timeout=5) for node in nodes] == list(range(6))
     assert state["peak"] == 2
 
 
@@ -208,7 +208,7 @@ def test_cross_pool_bind_is_rejected():
         with GraphPool(max_workers=2) as pool_b:
             with pytest.raises(ValueError, match="another GraphPool"):
                 pool_b.bind(node)
-        assert node.result(timeout=5) == 42
+        assert node.result(wait_timeout=5) == 42
 
 
 def test_normalise_exception_passes_through_an_exception():

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "sequence-extensions-engine"
 version = "3.3.0"
 requires-python = ">=3.11"
-dependencies = ["sequence-extensions-graph==3.3.0"]
+dependencies = ["sequence-extensions-graph==3.4.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

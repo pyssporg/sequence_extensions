@@ -56,9 +56,9 @@ def main() -> dict:
         except ZeroDivisionError:
             outcomes["error"] = "ZeroDivisionError"
 
-        # timeout= bounds the wait; the node itself keeps running.
+        # wait_timeout= bounds the wait; the node itself keeps running.
         try:
-            pool.result(GraphFuture(lambda: time.sleep(0.2)).set_name("slow"), timeout=0.01)
+            pool.result(GraphFuture(lambda: time.sleep(0.2)).set_name("slow"), wait_timeout=0.01)
         except TimeoutError:
             outcomes["timeout"] = "TimeoutError"
 

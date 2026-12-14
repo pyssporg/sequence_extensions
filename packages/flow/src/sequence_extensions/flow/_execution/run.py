@@ -82,7 +82,8 @@ class Run:
     """The account of one run: outcome, identity, and where the truth lives.
 
     ``failed_nodes`` lists the paths of submitted nodes whose settled future
-    carries an exception, including work the root never gathered.  It makes a
+    carries an exception, plus never-attempted nodes the graph cancelled behind
+    a failed dependency, including work the root never gathered.  It makes a
     fire-and-forget failure visible even when ``status`` reflects a successful
     root.
     """

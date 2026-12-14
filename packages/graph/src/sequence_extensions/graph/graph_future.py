@@ -131,7 +131,9 @@ class GraphFuture:
     function executes.  Scheduling is driven by callbacks from a bounded
     ``ThreadPoolExecutor`` (no polling/scheduler loop).  A function may
     return a GraphFuture or a plain Future; that future is chained onto
-    this node so its result becomes this node's result.
+    this node so its result becomes this node's result.  A node whose
+    dependency has settled with an exception, or was itself cancelled, is
+    cancelled instead of submitted, so it never borrows that exception.
     """
 
     def __init__(self, *args, **kwargs):
@@ -204,23 +206,23 @@ class GraphFuture:
     # ------------------------------------------------------------ #
     # Result access
     # ------------------------------------------------------------ #
-    def result(self, timeout=None):
+    def result(self, wait_timeout=None):
         """
         Return this node's result, blocking until it is available.
 
         A node that has not been bound to a ``GraphPool`` raises immediately
         instead of blocking forever: evaluate it with ``pool.result(gf)`` or
-        ``pool.bind(gf)`` first.  ``timeout`` (seconds) bounds the wait; on
+        ``pool.bind(gf)`` first.  ``wait_timeout`` (seconds) bounds the wait; on
         expiry a ``TimeoutError`` is raised.  Raises ``CancelledError`` if the
-        node was cancelled, and propagates the node's function exception if it
-        failed.
+        node was cancelled (directly or because a dependency failed), and
+        propagates the node's function exception if it failed.
         """
         if self._bound_pool is None and not self.future.done():
             raise RuntimeError(
                 "GraphFuture is not bound to a GraphPool; evaluate it with "
                 "pool.result(gf) or pool.bind(gf)"
             )
-        return self.future.result(timeout=timeout)
+        return self.future.result(timeout=wait_timeout)
 
     def has_result(self) -> bool:
         """True only when the node completed successfully (done, not cancelled, no exception)."""
@@ -239,9 +241,9 @@ class GraphFuture:
         """Convenience passthrough to ``self.future.cancelled()``."""
         return self.future.cancelled()
 
-    def exception(self, timeout=None):
+    def exception(self, wait_timeout=None):
         """Convenience passthrough to ``self.future.exception(timeout)``."""
-        return self.future.exception(timeout=timeout)
+        return self.future.exception(timeout=wait_timeout)
 
     def add_done_callback(self, fn) -> None:
         """Convenience passthrough to ``self.future.add_done_callback(fn)``."""
@@ -286,14 +288,32 @@ class GraphFuture:
                 return
         self._submit(pool)
 
+    def _dependency_failed_or_cancelled(self) -> bool:
+        """True when a dependency settled with an exception or was cancelled."""
+        for dependency in self.dependencies:
+            future = _dependency_future(dependency)
+            if future.cancelled():
+                return True
+            if future.done() and future.exception() is not None:
+                return True
+        return False
+
     def _submit(self, pool) -> None:
-        """Idempotently mark queued and hand the node to the pool (lock-guarded)."""
+        """Submit this node unless a dependency failed or was cancelled.
+
+        A node that depends on a failure is not submitted: its own future is
+        settled as cancelled, so its body never runs and no exception is
+        borrowed.  Lock-guarded and idempotent via ``queued``.
+        """
         with self._lock:
             if self.queued:
                 return
             self.queued = True
-            self._pool = pool
             self._bound_pool = pool
+            if self._dependency_failed_or_cancelled():
+                self.future.cancel()
+                return
+            self._pool = pool
         pool._submit_node(self)
 
     # ------------------------------------------------------------ #
@@ -388,8 +408,9 @@ class GraphPool:
     ``RuntimeError``; ``__exit__`` cancels this pool's pending nodes and
     shuts the executor down.  Reactor-style callbacks (not polling) drive
     scheduling: a leaf is submitted as soon as it is reached; dependents are
-    submitted when their dependencies complete.  The executor's worker pool
-    bounds concurrency.
+    submitted when their dependencies complete.  A dependent of a dependency
+    that settled with an exception, or was itself cancelled, is cancelled
+    rather than submitted.  The executor's worker pool bounds concurrency.
     """
 
     def __init__(self, max_workers: int | None = 16):
@@ -462,15 +483,15 @@ class GraphPool:
     # ------------------------------------------------------------ #
     # Public facade
     # ------------------------------------------------------------ #
-    def result(self, gf: GraphFuture, timeout=None):
+    def result(self, gf: GraphFuture, wait_timeout=None):
         """
         Evaluate the graph reachable from ``gf`` and return its result.
 
-        Blocks until the result is available; ``timeout`` (seconds) bounds the
-        wait and raises ``TimeoutError`` on expiry.
+        Blocks until the result is available; ``wait_timeout`` (seconds) bounds
+        the wait and raises ``TimeoutError`` on expiry.
         """
         self._bind_graph(gf)
-        return gf.result(timeout=timeout)
+        return gf.result(wait_timeout=wait_timeout)
 
     def bind(self, gf: GraphFuture) -> None:
         """
@@ -478,7 +499,7 @@ class GraphPool:
 
         Submits every ready leaf to this pool and wires the rest for
         event-driven scheduling; raises ``ValueError`` on a dependency
-        cycle.  A pure bind: unlike ``result(gf, timeout=0)``, it never
+        cycle.  A pure bind: unlike ``result(gf, wait_timeout=0)``, it never
         raises a settled node's own exception.
         """
         self._bind_graph(gf)

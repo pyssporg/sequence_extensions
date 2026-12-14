@@ -18,8 +18,9 @@ the root verdict is ok.
 ---
 
 `Run.failed_nodes` and the closing `run_end.failed_nodes` list the paths of
-submitted nodes whose settled future carries an exception, including work the
-root never gathered; the run's `status` stays the root verdict, and the reader
+submitted nodes whose settled future carries an exception, plus never-attempted
+nodes the graph cancelled behind a failed dependency, including work the root
+never gathered; the run's `status` stays the root verdict, and the reader
 decides what to re-run from that set.
 
 **The request** is "what failed in this run, including work the root never
@@ -34,7 +35,8 @@ child raised exposes the child's path in both `Run.failed_nodes` and
 succeeds on retry is absent from the set.
 
 1. `Run.failed_nodes` is a sorted tuple of the paths of submitted nodes whose
-   settled future carries an exception.
+   settled future carries an exception, plus never-attempted nodes the graph
+   cancelled behind a failed dependency.
 2. The closing `run_end` record carries the same paths as lists in
    `failed_nodes`, and the field is present whenever the set is non-empty.
 3. A fire-and-forget child failure appears even when `status` is `ok`; the status
@@ -62,8 +64,9 @@ carries `failed_nodes` for `transform` and `validate`, with the scenario in
 (See the policy an attempt actually used) `CP-078`; the occurrence a failing
 path belongs to is (Identify one occurrence among repeats) `CP-077`.
 
-**Where it strains.** The set holds only settled futures: a cancelled or
-unfinished node is neither a success nor a listed failure. `status` can be ok
+**Where it strains.** The set holds settled failures and dependency-blocked
+skips: a node the run cancelled itself, or one left unfinished, is neither a
+success nor a listed failure. `status` can be ok
 with a non-empty set, so a reader that reads only the verdict misses failures;
 the converse is not offered — an empty set does not prove every step produced
 the value the caller wanted.

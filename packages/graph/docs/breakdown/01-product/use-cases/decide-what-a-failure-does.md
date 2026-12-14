@@ -15,19 +15,20 @@ The caller whose graph contains a step that may raise uses this capability to re
 
 ---
 
-A step can raise, and the graph must not hide that. The caller needs the error itself, not a stand-in value, and work that does not depend on the failed step must not be thrown away. The substrate settles only the failing step as failed and leaves the exception's meaning to the caller: it does not catch the failure into a result, retry it, or decide a verdict.
+A step can raise, and the graph must not hide that. The caller needs the error itself, not a stand-in value, and work that does not depend on the failed step must not be thrown away. The substrate settles only the failing step as failed and leaves the exception's meaning to the caller: it does not catch the failure into a result, retry it, or decide a verdict. A step that depends on the failure is cancelled instead of run, so it never borrows the dependency's exception.
 
 **The request** is "show me which step failed and give me its error, without turning the failure into a value or stopping unrelated work."
 
 **The goal** is a failure that settles one step, reaches the caller as the exception the function raised, leaves independent steps untouched, and is never converted to a successful value.
 
-**The observable outcome** is that a raising step reports its exception on read, its successful-value check is false, the caller receives the same exception object, a non-`Exception` base exception still settles the step instead of hanging, a failure inside a returned pending result surfaces on the outer step, and steps that do not depend on the failure are not cancelled.
+**The observable outcome** is that a raising step reports its exception on read, its successful-value check is false, the caller receives the same exception object, a non-`Exception` base exception still settles the step instead of hanging, a failure inside a returned pending result surfaces on the outer step, steps that do not depend on the failure are not cancelled, and a step that depends on the failure is cancelled instead of borrowing its exception.
 
 1. A step whose function raises reports that exception from the result read, and its successful-value check is false.
 2. The caller receives the same exception object the function raised.
 3. A base exception that a worker would otherwise swallow still settles the step, so it cannot hang.
 4. A failure inside a returned pending result surfaces as the outer step's failure.
 5. A failure does not cancel steps that do not depend on it.
+6. A step that depends on the failure is cancelled, never submitted, and its read raises `concurrent.futures.CancelledError`; cancellation reaches its own dependents.
 
 **The evidence** is `packages/graph/tests/test_graph_future.py:166`
 (`test_exception`) and `:457` (`test_has_result_false_after_exception`) for a
@@ -38,14 +39,20 @@ reported failure with no successful value;
 settles instead of hanging; and
 `packages/graph/tests/test_graph_future.py:362`
 (`test_chained_inner_future_raising`) for a chained failure reaching the outer
-step. The mechanism is
-`packages/graph/src/sequence_extensions/graph/graph_future.py:306`, which
+step. A cancelled dependent whose body never runs is `:584`
+(`test_dependent_of_a_failed_node_is_cancelled`), transitivity is `:619`
+(`test_cancellation_is_transitive_across_a_chain`), and untouched independent
+work is `:649` (`test_failure_does_not_cancel_independent_siblings`). The
+mechanism is
+`packages/graph/src/sequence_extensions/graph/graph_future.py:361`, which
 settles the node with the raised exception and wraps a non-`Exception` so no
-future stays pending, `:315`, which copies a chained future's failure to the
-outer node, and `:178`, which propagates the error from the result read.
-Outcome 5 is not directly tested: the scheduler settles only the failing node
-and nothing cancels its siblings, but no test asserts that an independent step
-completes after another step has failed.
+future stays pending, `:371`, which copies a chained future's failure to the
+outer node, `:291`, which cancels a node whose dependency failed or was
+cancelled, and `:225`, which propagates the error from the result read.
+Outcome 5 is pinned at `:649`
+(`test_failure_does_not_cancel_independent_siblings`), and outcome 6 at `:584`,
+`:619`, and `:693`
+(`test_construct_only_subclass_inherits_dependency_cancellation`).
 
 **Where it fits.** Producing the failing step is (Evaluate a dependency graph)
 `CP-066`; a failure produced by returned work is (Chain a returned future)
@@ -58,5 +65,7 @@ shared dependency) `CP-075`.
 an exception object as its value is a success, because payload and failure are
 told apart by how they arrive, not by their type. A failure does not cancel
 independent work, but it also does not wait for that work; the caller still has
-to read or bind it. Cleanup at the end of an evaluation can cancel queued work
-and discard a completion, and the substrate records no verdict.
+to read or bind it. A dependent is cancelled rather than failed, so its read
+raises `CancelledError`, not the dependency's exception. Cleanup at the end of
+an evaluation can cancel queued work and discard a completion, and the
+substrate records no verdict.

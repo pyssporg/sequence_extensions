@@ -277,7 +277,7 @@ def test_graph_future_settles_system_exit():
     with GraphPool(max_workers=2) as pool:
         gf = GraphFuture(_raise_system_exit)
         with pytest.raises(RuntimeError, match="SystemExit"):
-            _within(5, lambda: pool.result(gf, timeout=2))
+            _within(5, lambda: pool.result(gf, wait_timeout=2))
         assert gf.done()
 
 
@@ -503,7 +503,7 @@ def test_cross_pool_bind_is_rejected_without_cancelling_the_owner():
         with pytest.raises(ValueError, match="another GraphPool"):
             other.bind(a)
         gate.set()
-        assert owner.result(a, timeout=5) == 42
+        assert owner.result(a, wait_timeout=5) == 42
     finally:
         gate.set()
         owner.__exit__(None, None, None)

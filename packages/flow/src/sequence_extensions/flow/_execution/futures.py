@@ -57,7 +57,7 @@ class FlowFuture(GraphFuture):
         self.attempted = False
         self.process_records: list[dict] | None = None
 
-    def result(self, timeout=None):
+    def result(self, wait_timeout=None):
         if (in_node_body() or in_worker()) and not self.future.done():
             raise RuntimeError(_BLOCKED_IN_BODY)
-        return super().result(timeout=timeout)
+        return super().result(wait_timeout=wait_timeout)

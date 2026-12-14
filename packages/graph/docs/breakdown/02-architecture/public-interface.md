@@ -37,6 +37,7 @@ Stable error contracts:
 | Unbound node read | `RuntimeError` |
 | Result wait expires | `TimeoutError` |
 | Cancelled node read | `concurrent.futures.CancelledError` |
+| Dependency failed or cancelled | dependent is cancelled; its read raises `concurrent.futures.CancelledError` |
 | Cyclic graph | `ValueError("dependency cycle detected")` |
 | Node bound to another pool | `ValueError` |
 | Invalid `max_workers` | `ValueError` |

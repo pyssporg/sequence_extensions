@@ -222,7 +222,7 @@ def test_concurrent_binds_on_one_pool_are_safe():
         nodes = [GraphFuture(fn_1, i, y=1) for i in range(20)]
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
             list(ex.map(p.bind, nodes))
-        assert [node.result(timeout=2) for node in nodes] == list(range(20))
+        assert [node.result(wait_timeout=2) for node in nodes] == list(range(20))
 
 
 @pytest.mark.flaky_timing
@@ -255,13 +255,13 @@ def test_pool_rejects_invalid_max_workers():
 
 
 def test_pool_result_timeout_param():
-    """GraphPool.result(gf, timeout=None) — timeout param exists and works."""
+    """GraphPool.result(gf, wait_timeout=None) — wait_timeout param exists and works."""
     with GraphPool(max_workers=2) as p:
         gf = GraphFuture(lambda: (time.sleep(0.2), 42)[1])
         with pytest.raises(_TIMEOUT_ERRORS):
-            p.result(gf, timeout=0.01)
+            p.result(gf, wait_timeout=0.01)
         # the node is still pending; give it time to finish, then read it
-        assert gf.result(timeout=2) == 42
+        assert gf.result(wait_timeout=2) == 42
 
 
 def test_unbound_node_survives_unrelated_pool_exit():
@@ -287,7 +287,7 @@ def test_pool_exit_spares_other_pools_nodes():
         with GraphPool(max_workers=1):  # pool A: enters and exits
             pass  # A's exit must not cancel b_node
         assert not b_node.future.done()
-        assert b_node.result(timeout=2) == 42
+        assert b_node.result(wait_timeout=2) == 42
     finally:
         pb.__exit__(None, None, None)
 
@@ -297,7 +297,7 @@ def test_bind_submits_ready_leaves():
     with GraphPool(max_workers=2) as p:
         gf = GraphFuture(lambda: 7)
         p.bind(gf)
-        assert gf.result(timeout=2) == 7
+        assert gf.result(wait_timeout=2) == 7
 
 
 def test_bind_is_idempotent():
@@ -312,7 +312,7 @@ def test_bind_is_idempotent():
         gf = GraphFuture(fn)
         p.bind(gf)
         p.bind(gf)
-        assert gf.result(timeout=2) == 1
+        assert gf.result(wait_timeout=2) == 1
     assert calls == [1]
 
 
@@ -329,12 +329,12 @@ def test_bind_raises_on_cycle():
 
 def test_bind_never_raises_settled_nodes_exception():
     """A pure bind: a node that fails before the bind call must not raise
-    through bind() — unlike result(gf, timeout=0), which replays the
+    through bind() — unlike result(gf, wait_timeout=0), which replays the
     node's own exception."""
     with GraphPool(max_workers=2) as p:
         boom = GraphFuture(_instantly_raises)
         p.bind(boom)
-        assert boom.exception(timeout=2) is not None
+        assert boom.exception(wait_timeout=2) is not None
 
 
 def _instantly_raises():
@@ -348,9 +348,9 @@ def test_pool_shutdown_with_pending_nodes():
     pending = GraphFuture(lambda: 2)
     with GraphPool(max_workers=1) as p:
         with pytest.raises(_TIMEOUT_ERRORS):
-            p.result(blocker, timeout=0.05)  # starts running (sleeps)
+            p.result(blocker, wait_timeout=0.05)  # starts running (sleeps)
         with pytest.raises(_TIMEOUT_ERRORS):
-            p.result(pending, timeout=0.05)  # queued behind the blocker
+            p.result(pending, wait_timeout=0.05)  # queued behind the blocker
         assert not pending.future.done()
     # __exit__ cancelled the queued node
     assert pending.future.done() is True
@@ -389,7 +389,7 @@ def test_chained_inner_cycle_outer_settles():
     outer = GraphFuture(returns_outer, 1)
     with GraphPool(max_workers=2) as p:
         with pytest.raises(ValueError, match="cycle"):
-            p.result(outer, timeout=2)
+            p.result(outer, wait_timeout=2)
         assert outer.done() is True
 
 
@@ -574,8 +574,130 @@ def test_result_timeout():
         try:
             assert started.wait(5), "worker never started"
             with pytest.raises(_TIMEOUT_ERRORS):
-                gf.result(timeout=0.01)
+                gf.result(wait_timeout=0.01)
         finally:
             release.set()
             t.join(5)
-        assert gf.result(timeout=5) == 42
+        assert gf.result(wait_timeout=5) == 42
+
+
+def test_dependent_of_a_failed_node_is_cancelled():
+    """A dependent of a failed node is cancelled; its body never runs."""
+    ran = []
+
+    def fails():
+        raise RuntimeError("boom")
+
+    def dependent_body(x):
+        ran.append(x)
+        return x
+
+    with GraphPool(max_workers=2) as p:
+        failed = GraphFuture(fails)
+        dependent = GraphFuture(dependent_body, failed)
+        seen = []
+        settled = threading.Event()
+
+        def record(future):
+            seen.append(future)
+            settled.set()
+
+        dependent.add_done_callback(record)
+        p.bind(dependent)
+        with pytest.raises(RuntimeError, match="boom"):
+            failed.result(wait_timeout=2)
+        with pytest.raises(CancelledError):
+            dependent.exception(wait_timeout=2)
+        assert dependent.done() is True
+        assert dependent.cancelled() is True
+        assert dependent.has_result() is False
+        assert settled.wait(2) is True
+        assert seen == [dependent.future]
+    assert ran == []
+
+
+def test_cancellation_is_transitive_across_a_chain():
+    """Cancellation propagates through every downstream dependent."""
+    ran = []
+
+    def fails():
+        raise RuntimeError("boom")
+
+    def middle(x):
+        ran.append("middle")
+        return x
+
+    def leaf(x):
+        ran.append("leaf")
+        return x
+
+    with GraphPool(max_workers=2) as p:
+        failed = GraphFuture(fails)
+        middle_node = GraphFuture(middle, failed)
+        leaf_node = GraphFuture(leaf, middle_node)
+        p.bind(leaf_node)
+        with pytest.raises(RuntimeError, match="boom"):
+            failed.result(wait_timeout=2)
+        for node in (middle_node, leaf_node):
+            with pytest.raises(CancelledError):
+                node.result(wait_timeout=2)
+            assert node.done() is True
+            assert node.cancelled() is True
+    assert ran == []
+
+
+def test_failure_does_not_cancel_independent_siblings():
+    """A failed node cancels its dependents but not unrelated work."""
+    with GraphPool(max_workers=2) as p:
+        failed = GraphFuture(_instantly_raises)
+        dependent = GraphFuture(lambda x: x, failed)
+        sibling = GraphFuture(lambda: 42)
+        p.bind(dependent)
+        p.bind(sibling)
+        with pytest.raises(RuntimeError, match="boom"):
+            failed.result(wait_timeout=2)
+        assert sibling.result(wait_timeout=2) == 42
+        assert sibling.cancelled() is False
+        with pytest.raises(CancelledError):
+            dependent.result(wait_timeout=2)
+
+
+def test_cancelled_dependent_read_raises_cancelled_error():
+    """Both the node read and the pool read raise CancelledError, never hang."""
+    with GraphPool(max_workers=2) as p:
+        failed = GraphFuture(_instantly_raises)
+        dependent = GraphFuture(lambda x: x, failed)
+        p.bind(dependent)
+        with pytest.raises(RuntimeError, match="boom"):
+            failed.result(wait_timeout=2)
+        with pytest.raises(CancelledError):
+            dependent.result(wait_timeout=2)
+        with pytest.raises(CancelledError):
+            p.result(dependent, wait_timeout=2)
+
+
+class _ConstructOnlyPool(GraphPool):
+    """A ``_PlanPool``-style subclass: records the graph, never schedules a node."""
+
+    def __init__(self):
+        super().__init__(max_workers=None)
+        self.dispatched = []
+
+    def _ensure_executor(self):
+        return
+
+    def _dispatch(self, node, executor):
+        self.dispatched.append(node)
+
+
+def test_construct_only_subclass_inherits_dependency_cancellation():
+    """A dispatch subclass reaches the rule through the same ``_submit`` seam."""
+    failed = GraphFuture(lambda: 1)
+    failed.future.set_exception(RuntimeError("boom"))
+    dependent = GraphFuture(lambda x: x, failed)
+    pool = _ConstructOnlyPool()
+    pool.bind(dependent)
+    assert dependent.cancelled() is True
+    assert dependent not in pool.dispatched
+    with pytest.raises(CancelledError):
+        dependent.result(wait_timeout=0.01)

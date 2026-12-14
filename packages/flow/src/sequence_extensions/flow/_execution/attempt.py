@@ -31,6 +31,7 @@ from .._config.context import (
 )
 from .._recording.records import node_record, policy_fields, utcnow
 from ._timeout import _run_with_timeout
+from .cancellation import dependency_failure
 from .futures import FlowOutcome, NodeTimeoutError
 from .gather import _contains_future
 
@@ -329,10 +330,17 @@ class _AttemptRunner:
                     self.state.timer = timer
                 timer.start()
 
-            def _on_done(future, attempt=attempt, token=token):
+            def _on_done(future, attempt=attempt, token=token, source=value):
                 try:
                     result = future.result()
                 except BaseException as exc:
+                    if isinstance(exc, concurrent.futures.CancelledError):
+                        # The substrate cancelled a returned future blocked by
+                        # a failed dependency.  Name that failure in this
+                        # attempt's record and verdict instead of surfacing a
+                        # bare CancelledError; a run-level cancellation has no
+                        # failing dependency and keeps the CancelledError.
+                        exc = dependency_failure(source) or exc
                     retry = self._finish_safely(
                         attempt, "error", exc, token, started_at, started_clock
                     )

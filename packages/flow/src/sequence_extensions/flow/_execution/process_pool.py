@@ -137,14 +137,16 @@ class ProcessGraphPool(GraphPool):
     def _dispatch(self, node: GraphFuture, executor) -> None:
         """Dispatch a node to a worker process (subclass seam).
 
-        Dependencies resolve here, in the parent, before dispatch: a
-        failed dependency settles the node with that exception — the
-        same path thread mode takes inside ``GraphFuture._run``.
+        Dependencies resolve here, in the parent, before dispatch.  The
+        substrate has already cancelled a node whose dependency failed or
+        was cancelled, so a resolution error is a dispatch failure: it
+        settles this node with its own exception, never a borrowed
+        dependency exception.
         """
         try:
             args, kwargs = node.resolve_arguments()
         except Exception as exc:
-            node.set_exception_if_pending(exc)  # dependency failure
+            node.set_exception_if_pending(exc)  # dispatch failure
             return
         try:
             pfuture = executor.submit(node.function, *args, **kwargs)

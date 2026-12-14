@@ -15,6 +15,7 @@ from sequence_extensions.graph.graph_future import GraphPool
 
 from .._config.context import RunContext
 from .._recording.records import skipped_record
+from .cancellation import dependency_failure
 from .node import _dependency_identities
 from .process_pool import ProcessDispatchError
 
@@ -56,15 +57,23 @@ def drain(ctx: RunContext) -> None:
 
 
 def failed_node_paths(ctx: RunContext) -> tuple[tuple[str, ...], ...]:
-    """Paths of submitted nodes whose settled future carries an exception.
+    """Paths the run counts as failed: settled errors and blocked skips.
 
-    This includes a fire-and-forget child the root never gathered: the log
-    already records its error, and ``Run.failed_nodes`` makes it visible
-    without changing the root verdict.
+    A submitted node whose settled future carries an exception failed.  A
+    never-attempted node cancelled by a failed dependency (transitively)
+    belongs to the same set, exactly as it did before the substrate stopped
+    borrowing the dependency's exception.  A node the run cancelled itself
+    is not a failure.  This includes a fire-and-forget child the root never
+    gathered, so ``Run.failed_nodes`` stays visible without changing the
+    root verdict.
     """
     out = set()
     for node in ctx.nodes:
-        if node.cancelled() or not node.done():
+        if node.cancelled():
+            if not node.attempted and dependency_failure(node) is not None:
+                out.add(tuple(node.path))
+            continue
+        if not node.done():
             continue
         try:
             exc = node.exception()
@@ -95,10 +104,12 @@ def write_settle_records(ctx: RunContext, *, run_failed: bool) -> None:
 
     Replayed worker records first (process pools), then one skip record
     per node that never executed: cancelled by the run's failure, or
-    failed because its dependency or process dispatch failed.  Never
-    called from a done-callback — ``set_result`` wakes drain waiters
-    before callbacks finish, so a callback-side write could race
-    ``run_end`` closing the log.
+    failed because its dependency or process dispatch failed.  A cancelled
+    node is dependency-blocked when the graph cancelled it behind a failed
+    dependency; otherwise the run cancelled it.  Never called from a
+    done-callback — ``set_result`` wakes drain waiters before callbacks
+    finish, so a callback-side write could race ``run_end`` closing the
+    log.
     """
     if ctx.runlog is None:
         return
@@ -109,7 +120,22 @@ def write_settle_records(ctx: RunContext, *, run_failed: bool) -> None:
         if node.attempted:
             continue
         if node.cancelled():
-            if run_failed:
+            # The substrate cancels a node blocked by a failed dependency;
+            # derive that dependency's error so the skip record keeps naming
+            # the cause.  No failing dependency means the run cancelled it.
+            cause = dependency_failure(node)
+            if cause is not None:
+                _write_skip(
+                    ctx,
+                    node,
+                    reason=(
+                        "dispatch failed"
+                        if isinstance(cause, ProcessDispatchError)
+                        else "dependency failed"
+                    ),
+                    error=cause,
+                )
+            elif run_failed:
                 _write_skip(ctx, node, reason="cancelled (run failed)")
             continue
         if not node.done():

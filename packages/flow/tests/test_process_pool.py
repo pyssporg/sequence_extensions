@@ -397,7 +397,7 @@ def test_process_pool_submit_raises_sets_dispatch_error():
     gf = GraphFuture(_plain, 1)
     pool.bind(gf)
     with pytest.raises(ProcessDispatchError, match="BrokenPipeError"):
-        gf.result(timeout=5)
+        gf.result(wait_timeout=5)
 
 
 def test_process_pool_settle_cancelled_future_cancels_node():
@@ -519,7 +519,7 @@ def test_process_pool_submit_after_exit_settles_cancelled():
     gf = GraphFuture(_sleep_plain, 1)
     pool.bind(gf)
     with pytest.raises(concurrent.futures.CancelledError):
-        gf.result(timeout=2)
+        gf.result(wait_timeout=2)
     assert pool._executor is None
 
 
