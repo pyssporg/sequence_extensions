@@ -18,8 +18,8 @@ the layer order and the one-way rule live in the
 
 The package is imported as `sequence_extensions.graph`. The `sequence_extensions`
 import root re-exports `GraphFuture`, `GraphPool`, and the `graph_future` module;
-`is_dependency` and `iter_postorder` stay on the package path
-(`sequence_extensions.graph`).
+`is_dependency`, `iter_postorder`, and `dependency_graph` stay on the package
+path (`sequence_extensions.graph`).
 
 | Public name | Module | Role |
 | --- | --- | --- |
@@ -27,7 +27,8 @@ import root re-exports `GraphFuture`, `GraphPool`, and the `graph_future` module
 | `GraphPool` | `graph_future.py` | Drives binding and evaluation on a bounded thread pool |
 | `is_dependency` | `graph_future.py` | Reports whether a value is a graph dependency |
 | `iter_postorder` | `graph_future.py` | Deterministic leaves-first walk with cycle detection |
-| `graph_future` | `graph_future.py` | Module that carries all four public names |
+| `dependency_graph` | `graph_future.py` | Maps each reachable node to its direct graph dependencies |
+| `graph_future` | `graph_future.py` | Module that carries all seven public names |
 
 The public surface is owned by
 [Graph public interface](02-architecture/public-interface.md); per-method

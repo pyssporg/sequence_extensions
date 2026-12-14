@@ -5,15 +5,19 @@ Dependency-graph layer: the thread-pool execution substrate.
 ``ThreadPoolExecutor`` once their dependencies complete; ``GraphPool``
 drives the scheduling and evaluation of such a graph.  ``iter_postorder``
 exposes the deterministic dependency walk (leaves first) that the pool's
-bind uses.  The package imports no sibling distribution and declares no
-runtime dependency.
+bind uses, and ``dependency_graph`` returns that walk's adjacency.  The
+package imports no sibling distribution and declares no runtime dependency.
 """
 
 __version__ = "3.4.0"
 
 from sequence_extensions.graph.graph_future import (
+    AlreadyBoundError,
+    CycleError,
     GraphFuture,
     GraphPool,
+    UnboundNodeError,
+    dependency_graph,
     is_dependency,
     iter_postorder,
     normalise_exception,
@@ -21,8 +25,12 @@ from sequence_extensions.graph.graph_future import (
 )
 
 __all__ = [
+    "AlreadyBoundError",
+    "CycleError",
     "GraphFuture",
     "GraphPool",
+    "UnboundNodeError",
+    "dependency_graph",
     "is_dependency",
     "iter_postorder",
     "normalise_exception",

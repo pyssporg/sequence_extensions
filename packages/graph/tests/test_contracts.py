@@ -12,8 +12,12 @@ from concurrent.futures import Future
 import pytest
 
 from sequence_extensions.graph import (
+    AlreadyBoundError,
+    CycleError,
     GraphFuture,
     GraphPool,
+    UnboundNodeError,
+    dependency_graph,
     is_dependency,
     iter_postorder,
     normalise_exception,
@@ -161,6 +165,58 @@ def test_iter_postorder_rejects_a_cycle():
         list(iter_postorder([a], lambda n: n.dependencies))
 
 
+def test_dependency_graph_maps_declared_edges_leaves_first():
+    """A diamond extracts into deterministic adjacency, the join emitted once."""
+
+    def a():
+        return 1
+
+    def b(x):
+        return x
+
+    def c(x):
+        return x
+
+    def d(x, y):
+        return x + y
+
+    a_node = GraphFuture(a)
+    b_node = GraphFuture(b, a_node)
+    c_node = GraphFuture(c, a_node)
+    d_node = GraphFuture(d, b_node, c_node)
+
+    graph = dependency_graph(d_node)
+    assert list(graph) == [a_node, b_node, c_node, d_node]
+    assert graph[a_node] == ()
+    assert graph[b_node] == (a_node,)
+    assert graph[c_node] == (a_node,)
+    assert graph[d_node] == (b_node, c_node)
+    assert dependency_graph([d_node]) == graph
+    assert dependency_graph([b_node, d_node]) == graph
+
+
+def test_dependency_graph_omits_plain_futures():
+    """A plain Future is awaited but is not a node in the extracted graph."""
+    external = Future()
+    node = GraphFuture(lambda x: x, external)
+
+    graph = dependency_graph(node)
+
+    assert list(graph) == [node]
+    assert graph[node] == ()
+
+
+def test_dependency_graph_rejects_a_cycle():
+    """A cyclic declared graph raises instead of looping forever."""
+    first = GraphFuture(lambda: 1)
+    second = GraphFuture(lambda x: x, first)
+    first.arguments = {0: second}
+    first.dependencies = [second]
+
+    with pytest.raises(ValueError, match="cycle"):
+        dependency_graph(second)
+
+
 def test_is_dependency_predicate():
     """GraphFuture and plain Future are dependencies; scalars are not."""
     assert is_dependency(GraphFuture(lambda: 1)) is True
@@ -286,3 +342,36 @@ def test_raising_dispatch_settles_the_node_instead_of_propagating():
         pool.bind(node)  # must not raise
         assert node.done() is True
         assert isinstance(node.exception(), Boom)
+
+
+# ---------------------------------------------------------------- #
+# Named error types: each subclasses the builtin it replaced
+# ---------------------------------------------------------------- #
+def test_cycle_error_is_a_value_error():
+    """A cycle raises CycleError, still catchable as ValueError."""
+    a = GraphFuture(lambda: 1)
+    b = GraphFuture(lambda x: x, a)
+    a.arguments = {0: b}
+    a.dependencies = [b]
+    with pytest.raises(CycleError, match="dependency cycle detected") as caught:
+        list(iter_postorder([a], lambda n: n.dependencies))
+    assert isinstance(caught.value, ValueError)
+
+
+def test_already_bound_error_is_a_value_error():
+    """A cross-pool bind raises AlreadyBoundError, still a ValueError."""
+    with GraphPool(max_workers=1) as owner:
+        node = GraphFuture(lambda: 1)
+        owner.bind(node)
+        with GraphPool(max_workers=1) as other:
+            with pytest.raises(AlreadyBoundError, match="another GraphPool") as caught:
+                other.bind(node)
+    assert isinstance(caught.value, ValueError)
+
+
+def test_unbound_node_error_is_a_runtime_error():
+    """Reading an unbound node raises UnboundNodeError, still a RuntimeError."""
+    node = GraphFuture(lambda: 1)
+    with pytest.raises(UnboundNodeError, match="not bound") as caught:
+        node.result()
+    assert isinstance(caught.value, RuntimeError)

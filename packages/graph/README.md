@@ -6,7 +6,8 @@ The execution substrate: `GraphFuture` nodes form a DAG, and `GraphPool` runs
 them on a bounded thread pool once their dependencies complete. Code lives in
 [`src/sequence_extensions/graph/`](src/sequence_extensions/graph/);
 `GraphFuture` and `GraphPool` are re-exported from the package root, and the
-module path also exposes `is_dependency` and `iter_postorder`.
+module path also exposes `is_dependency`, `iter_postorder`, and
+`dependency_graph`.
 
 ## Public names
 
@@ -14,6 +15,7 @@ module path also exposes `is_dependency` and `iter_postorder`.
 - `GraphPool` — drives scheduling and evaluation of a graph.
 - `is_dependency` — report whether a value is a graph dependency.
 - `iter_postorder` — the deterministic leaves-first dependency walk.
+- `dependency_graph` — map each reachable node to its direct graph dependencies.
 
 ## Where to look
 

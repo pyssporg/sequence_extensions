@@ -34,7 +34,7 @@ def result(self, wait_timeout=None)
 
 - **Parameters:** `wait_timeout` (optional) — seconds to wait before giving up.
 - **Returns:** the node's result (or the forwarded result of a chained inner graph).
-- **Raises:** `RuntimeError` when the node is not bound to a pool and is not done; `TimeoutError` on `wait_timeout` expiry; `concurrent.futures.CancelledError` when the node was cancelled (directly or because a dependency failed); the node function's exception propagates (`SystemExit`/`KeyboardInterrupt` arrive wrapped in `RuntimeError`).
+- **Raises:** `UnboundNodeError` (a `RuntimeError`) when the node is not bound to a pool and is not done; `TimeoutError` on `wait_timeout` expiry; `concurrent.futures.CancelledError` when the node was cancelled (directly or because a dependency failed); the node function's exception propagates (`SystemExit`/`KeyboardInterrupt` arrive wrapped in `RuntimeError`).
 - **Description:** Block until the node's result is available and return it.
 
 ### `has_result`
@@ -103,16 +103,16 @@ def set_name(self, name) -> "GraphFuture"
 - **Raises:** nothing.
 - **Description:** Set a human-readable name for this node.
 
-### `resolve_arguments`
+### `_resolve_arguments`
 
 ```python
-def resolve_arguments(self)
+def _resolve_arguments(self)
 ```
 
 - **Parameters:** none.
 - **Returns:** `(args, kwargs)` — this node's arguments with every dependency future replaced by its result.
 - **Raises:** the dependency's own exception if it failed; `concurrent.futures.CancelledError` if it was cancelled.
-- **Description:** Materialise this node's arguments for execution; public so a dispatching pool subclass can resolve them in the parent.
+- **Description:** Materialise this node's arguments for execution; internal extension seam for a dispatching pool subclass.
 
 ### `__str__`
 
@@ -161,7 +161,7 @@ def result(self, gf: GraphFuture, wait_timeout=None)
 
 - **Parameters:** `gf` (`GraphFuture`) — the graph node to evaluate; `wait_timeout` (optional) — seconds to wait.
 - **Returns:** the result of `gf` (the whole reachable graph is evaluated).
-- **Raises:** `ValueError("dependency cycle detected")` on cyclic graphs; `ValueError` if a reachable node is already bound to another pool; `TimeoutError` on wait expiry; `concurrent.futures.CancelledError` when `gf` or a dependency was cancelled; exceptions raised by node functions propagate.
+- **Raises:** `CycleError("dependency cycle detected")` on cyclic graphs; `AlreadyBoundError` if a reachable node is already bound to another pool; `TimeoutError` on wait expiry; `concurrent.futures.CancelledError` when `gf` or a dependency was cancelled; exceptions raised by node functions propagate.
 - **Description:** Evaluate the graph reachable from `gf` and return its result.
 
 ### `bind`
@@ -172,7 +172,7 @@ def bind(self, gf: GraphFuture) -> None
 
 - **Parameters:** `gf` (`GraphFuture`) — the graph node to bind.
 - **Returns:** nothing.
-- **Raises:** `ValueError("dependency cycle detected")` on cyclic graphs; `ValueError` if a reachable node is already bound to another pool.
+- **Raises:** `CycleError("dependency cycle detected")` on cyclic graphs; `AlreadyBoundError` if a reachable node is already bound to another pool.
 - **Description:** Bind the graph reachable from `gf` without reading any result.
 
 ### `__enter__`
@@ -211,6 +211,20 @@ def _dispatch(self, node, executor) -> None
 
 ---
 
+## Named error types
+
+Each is a public subclass of the builtin it replaced, so a handler written against `ValueError` or `RuntimeError` keeps working while a precise handler can name the cause.
+
+| Type | Builtin base | Raised when |
+| --- | --- | --- |
+| `CycleError` | `ValueError` | The declared graph is cyclic: a node is reached again while it is still being visited (`iter_postorder`, `dependency_graph`, `GraphPool.bind`/`.result`). |
+| `AlreadyBoundError` | `ValueError` | A node reachable from a bind is already owned by a different `GraphPool`. |
+| `UnboundNodeError` | `RuntimeError` | `GraphFuture.result()` is read before any pool bound the node. |
+
+`TypeError` (no function supplied), `TimeoutError` (wait expiry), `concurrent.futures.CancelledError` (cancelled node), and a plain `ValueError` (invalid `max_workers`) remain builtins.
+
+---
+
 ## Module functions
 
 ### `is_dependency`
@@ -232,8 +246,19 @@ def iter_postorder(nodes, deps_of, *, visiting=None)
 
 - **Parameters:** `nodes` — an iterable of root nodes, walked in order; `deps_of` — a callable returning the iterable of a node's dependencies; `visiting` (keyword-only, optional) — a set of node ids (`id(node)`) that count as already in progress across calls.
 - **Returns:** a generator yielding each reachable node exactly once, after all of its dependencies; the order of a node's dependencies is preserved, so the yield order is deterministic and a diamond join is emitted once.
-- **Raises:** `ValueError("dependency cycle detected")` when a node is reached again while still being visited.
+- **Raises:** `CycleError("dependency cycle detected")` when a node is reached again while still being visited.
 - **Description:** Yield the dependency-graph nodes reachable from `nodes`, leaves first.
+
+### `dependency_graph`
+
+```python
+def dependency_graph(futures)
+```
+
+- **Parameters:** `futures` — one root `GraphFuture`, or an iterable of root nodes.
+- **Returns:** `dict[GraphFuture, tuple[GraphFuture, ...]]` — each reachable node exactly once, in `iter_postorder` order (leaves first, declared argument order preserved, deterministic), mapped to its direct dependencies that are themselves `GraphFuture`s.
+- **Raises:** `CycleError("dependency cycle detected")` for a cyclic declared graph.
+- **Description:** Map each reachable node to its direct graph dependencies; plain `concurrent.futures.Future` dependencies are omitted, and a future returned from a node body is chained at run time and not listed.
 
 ### `normalise_exception`
 

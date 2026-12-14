@@ -15,6 +15,33 @@ import concurrent.futures
 import threading
 import weakref
 
+
+class CycleError(ValueError):
+    """The declared dependency graph is cyclic, so it can never finish.
+
+    Raised when a node is reached again while it is still being visited.
+    Subclasses ``ValueError``, so a handler written against the builtin
+    still catches it.
+    """
+
+
+class AlreadyBoundError(ValueError):
+    """A node reachable from a bind already belongs to a different pool.
+
+    A node is scheduled by exactly one pool; this is what lets pools of
+    concurrent flows share a process without interfering.  Subclasses
+    ``ValueError``.
+    """
+
+
+class UnboundNodeError(RuntimeError):
+    """A node's result was requested before any pool bound it.
+
+    Subclasses ``RuntimeError``; bind the node with ``pool.bind(gf)`` or
+    evaluate it with ``pool.result(gf)`` first.
+    """
+
+
 # Every GraphPool still alive, so the atexit handler can shut down lazily
 # created executors of pools used without ``with``.
 _LIVE_POOLS = weakref.WeakSet()
@@ -72,7 +99,7 @@ def iter_postorder(nodes, deps_of, *, visiting=None):
     def visit(node):
         nid = id(node)
         if nid in visiting:
-            raise ValueError("dependency cycle detected")
+            raise CycleError("dependency cycle detected")
         if nid in seen:
             return
         visiting.add(nid)
@@ -86,6 +113,32 @@ def iter_postorder(nodes, deps_of, *, visiting=None):
 
     for node in nodes:
         yield from visit(node)
+
+
+def _graph_dependencies(node):
+    """A node's direct dependencies that are themselves graph nodes."""
+    return tuple(dep for dep in node.dependencies if isinstance(dep, GraphFuture))
+
+
+def dependency_graph(futures):
+    """
+    Map each reachable node to its direct graph dependencies.
+
+    ``futures`` is a root node or an iterable of root nodes.  The walk is
+    :func:`iter_postorder`: every reachable node appears exactly once, after
+    its dependencies, with the declared argument order preserved, so the
+    mapping is deterministic.  Values are tuples, a snapshot of the mutable
+    ``node.dependencies`` list.  Plain ``concurrent.futures.Future``
+    dependencies are not graph nodes and are omitted.  This is the declared
+    graph only: a future that a node returns from its body is chained at run
+    time and is not listed here.
+
+    Raises ``CycleError("dependency cycle detected")`` for a cyclic declared
+    graph.
+    """
+    roots = [futures] if isinstance(futures, GraphFuture) else futures
+    order = iter_postorder(roots, _graph_dependencies)
+    return {node: _graph_dependencies(node) for node in order}
 
 
 def normalise_exception(exc) -> Exception:
@@ -218,7 +271,7 @@ class GraphFuture:
         propagates the node's function exception if it failed.
         """
         if self._bound_pool is None and not self.future.done():
-            raise RuntimeError(
+            raise UnboundNodeError(
                 "GraphFuture is not bound to a GraphPool; evaluate it with "
                 "pool.result(gf) or pool.bind(gf)"
             )
@@ -321,17 +374,12 @@ class GraphFuture:
     # ------------------------------------------------------------ #
     def _run(self) -> None:
         """Execute this node's function on a worker thread and settle ``future``."""
-        if self._pool is None:
-            self.set_exception_if_pending(
-                RuntimeError("GraphFuture executed without a bound GraphPool")
-            )
-            return
         if self.future.done():
             # The pool may have cancelled this node after it was queued but
             # before the worker picked it up; do not run side effects then.
             return
         try:
-            args, kwargs = self.resolve_arguments()
+            args, kwargs = self._resolve_arguments()
             result = self.function(*args, **kwargs)
 
             if isinstance(result, GraphFuture):
@@ -358,7 +406,7 @@ class GraphFuture:
             # Settlement normalises SystemExit/KeyboardInterrupt, so a hung
             # future is impossible; the attempt's own layer decides what to
             # report.
-            self.set_exception_if_pending(e)
+            settle_exception(self.future, e)
 
     def _forward_result(self, inner_future) -> None:
         """Copy a chained future's result into this node's future."""
@@ -368,13 +416,9 @@ class GraphFuture:
             except concurrent.futures.InvalidStateError:
                 pass
         except BaseException as e:
-            self.set_exception_if_pending(e)
+            settle_exception(self.future, e)
 
-    def set_exception_if_pending(self, exc) -> None:
-        """Settle this node with ``exc`` unless cancellation won the race."""
-        settle_exception(self.future, exc)
-
-    def resolve_arguments(self):
+    def _resolve_arguments(self):
         """
         Split ``self.arguments`` back into (args, kwargs), replacing any
         Futures with their results.
@@ -535,7 +579,7 @@ class GraphPool:
         try:
             self._dispatch(node, executor)
         except Exception as exc:
-            node.set_exception_if_pending(exc)
+            settle_exception(node.future, exc)
 
     def _dispatch(self, node: GraphFuture, executor) -> None:
         """Submit ``node._run`` to ``executor`` (default dispatch hook).
@@ -568,7 +612,7 @@ class GraphPool:
             source_id = id(source) if source is not None else None
             if source_id is not None:
                 if source_id in self._visiting:
-                    raise ValueError("dependency cycle detected")
+                    raise CycleError("dependency cycle detected")
                 self._visiting.add(source_id)
             try:
 
@@ -578,7 +622,7 @@ class GraphPool:
                 visited_nodes = []
                 for node in iter_postorder([gf], deps_of, visiting=self._visiting):
                     if node._bound_pool is not None and node._bound_pool is not self:
-                        raise ValueError("GraphFuture is already bound to another GraphPool")
+                        raise AlreadyBoundError("GraphFuture is already bound to another GraphPool")
                     node._wire(self)
                     nid = id(node)
                     if nid not in self._node_ids:

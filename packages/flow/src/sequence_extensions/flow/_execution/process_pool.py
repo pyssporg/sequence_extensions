@@ -33,7 +33,7 @@ import concurrent.futures
 import multiprocessing
 import threading
 
-from sequence_extensions.graph.graph_future import GraphFuture, GraphPool
+from sequence_extensions.graph.graph_future import GraphFuture, GraphPool, settle_exception
 
 from .._config.context import RunContext, execution_scope
 from .._config.options import RunOptions
@@ -144,14 +144,14 @@ class ProcessGraphPool(GraphPool):
         dependency exception.
         """
         try:
-            args, kwargs = node.resolve_arguments()
+            args, kwargs = node._resolve_arguments()
         except Exception as exc:
-            node.set_exception_if_pending(exc)  # dispatch failure
+            settle_exception(node.future, exc)  # dispatch failure
             return
         try:
             pfuture = executor.submit(node.function, *args, **kwargs)
         except Exception as exc:
-            node.set_exception_if_pending(ProcessDispatchError(f"{type(exc).__name__}: {exc}"))
+            settle_exception(node.future, ProcessDispatchError(f"{type(exc).__name__}: {exc}"))
             return
 
         def _settle(pfuture, node=node):
