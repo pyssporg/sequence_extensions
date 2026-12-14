@@ -36,8 +36,12 @@ reachability is `packages/graph/tests/test_graph_future.py:111`
 (`test_unbound_node_fn_never_called`), and
 `packages/graph/tests/test_examples.py:15` (`test_graph_futures_example`),
 which runs the diamond at `packages/graph/examples/graph_futures.py:39`.
-The overlap and worker-bound point is a scheduling guarantee; no current test
-measures overlap or the bound.
+Overlap and the bound are measured in
+`packages/graph/tests/test_contracts.py:37`
+(`test_diamond_branches_overlap_within_the_bound`), `:73`
+(`test_independent_roots_overlap_when_bound_before_read`), and `:96`
+(`test_concurrency_never_exceeds_max_workers`), each recording the peak
+in-flight count against the configured bound.
 
 **Where it fits.** A step may hand back another pending result (Chain a
 returned future) `CP-067`; waiting or inspecting a value is (Bound and inspect
@@ -45,5 +49,7 @@ a result) `CP-068`; running evaluations side by side is (Keep pools isolated
 and graphs acyclic) `CP-069`.
 
 **Where it strains.** Parallelism is in process and bounded, not distributed.
-The substrate does not declare retry or task timeout policy, and it keeps no
-run record; those are flow concerns.
+Independent roots overlap only when they are all in flight before the first
+result is read; reading one root at a time runs them one at a time. The
+substrate does not declare retry or task timeout policy, and it keeps no run
+record; those are flow concerns.
