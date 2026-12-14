@@ -5,7 +5,7 @@ import concurrent.futures
 import threading
 import weakref
 
-from ._errors import AlreadyBoundError, CycleError
+from ._errors import CycleError
 from ._node import GraphFuture
 from ._settlement import settle_exception
 from ._traversal import iter_postorder
@@ -118,6 +118,17 @@ class GraphPool:
     # ------------------------------------------------------------ #
     # Public facade
     # ------------------------------------------------------------ #
+    def close(self) -> None:
+        """Shut down this pool: cancel its pending nodes, stop the executor.
+
+        Idempotent and terminal: a closed pool cannot be entered or used
+        again.  Equivalent to the context-manager exit, for callers that do
+        not use ``with``.
+        """
+        self.__exit__(None, None, None)
+        with self._bind_lock:
+            self._entered = True
+
     def result(self, gf: GraphFuture, wait_timeout=None):
         """
         Evaluate the graph reachable from ``gf`` and return its result.
@@ -212,8 +223,8 @@ class GraphPool:
 
                 visited_nodes = []
                 for node in iter_postorder([gf], deps_of, visiting=self._visiting):
-                    if node._bound_pool is not None and node._bound_pool is not self:
-                        raise AlreadyBoundError("GraphFuture is already bound to another GraphPool")
+                    # ``_wire`` claims the node for this pool under its lock and
+                    # raises AlreadyBoundError when another pool owns it.
                     node._wire(self)
                     nid = id(node)
                     if nid not in self._node_ids:

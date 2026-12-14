@@ -15,7 +15,7 @@ The component decomposition and file-by-file map are owned by
 [components](/packages/umbrella/docs/breakdown/02-architecture/components.md) and the
 [implementation asset map](/packages/umbrella/docs/breakdown/03-implementation/assets.md).
 
-`ext` and `graph` names are re-exported from the package root; `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, execute_flow`).
+`ext` names and three graph names (`GraphFuture`, `GraphPool`, `graph_future`) are re-exported from the package root; the rest of the graph surface is imported from `sequence_extensions.graph`. `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, execute_flow`).
 
 ## Package exports
 
@@ -70,7 +70,7 @@ __version__ = "3.3.0"
 | `list_ext` | Extended `list` class with functional helpers |
 | `dict_ext` | Extended `dict` class with functional helpers |
 | `gen_ext` | Static helper functions for generators/iterables |
-| `graph_future` | Module containing `GraphFuture` and `GraphPool` |
+| `graph_future` | Re-export facade for the graph public names |
 | `GraphFuture` | Dependency-graph future node |
 | `GraphPool` | Thread pool that evaluates a `GraphFuture` graph |
 | `KeyValueTuple` | `NamedTuple` with `.key` and `.value` attributes |

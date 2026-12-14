@@ -51,7 +51,7 @@ repeat either.
 ## Implementation
 
 The source is `/packages/graph/src/sequence_extensions/graph/`. The distribution
-is `sequence-extensions-graph`, version 3.3.0, with `dependencies = []` and
+is `sequence-extensions-graph`, version 3.4.0, with `dependencies = []` and
 Python `>=3.11` ([`pyproject.toml:6`](/packages/graph/pyproject.toml)).
 
 ## Verification

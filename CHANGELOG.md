@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`GraphPool.close()`.** Idempotent, terminal shutdown for callers that do
+  not use the pool as a context manager.
+
+### Changed
+
+- **Graph implementation split.** The graph package now keeps its
+  implementation in private modules behind the `graph_future` facade; public
+  names and import paths are unchanged.
+- **Declared edges freeze on bind.** `GraphFuture.function`, `arguments`, and
+  `dependencies` are read-only once a pool claims the node.
+- **Dispatch hooks documented.** The four subclass hooks are now recorded as a
+  supported contract rather than "not public API".
+
+### Fixed
+
+- **Cross-pool bind is atomic.** Two pools racing on one node now produce
+  exactly one owner and one `AlreadyBoundError`; before, both could bind it,
+  letting one pool's exit cancel the other's work.
+- **Graph contract tests.** Pin the settlement race, the `visiting=` walk
+  argument, a chained plain `Future`, a reachable foreign dependency, and the
+  concurrent cross-pool claim.
+
 ## [3.2.0] - 2026-11-24
 
 ### Added

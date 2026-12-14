@@ -2,7 +2,7 @@
 id: INFO-053
 type: info
 title: Graph public interface
-summary: The stable graph surface is GraphFuture, GraphPool, CycleError, AlreadyBoundError, UnboundNodeError, is_dependency, iter_postorder, dependency_graph, normalise_exception, settle_exception, and the graph_future module; the umbrella re-exports three names and the extension seams stay internal
+summary: The stable graph surface is GraphFuture, GraphPool, CycleError, AlreadyBoundError, UnboundNodeError, is_dependency, iter_postorder, dependency_graph, normalise_exception, settle_exception, and the graph_future module; the umbrella re-exports three names and the dispatch seam is a supported subclass contract
 date: 2026-12-14
 status: current
 ---
@@ -15,7 +15,7 @@ The downstream integrator choosing a graph import uses this node to know which n
 
 ---
 
-The graph distribution exposes ten names and one module. The implementation behind that module is split into private submodules, so the module path and the ten names are the whole public surface. `package` below means `sequence_extensions.graph`; `umbrella` means the `sequence_extensions` root. Nothing else in the package is public, including the leading-underscore scheduling methods and the extension seams (`_submit_node`, `_ensure_executor`, `_dispatch`, `_resolve_arguments`). Per-method signatures, parameters, returns, and raises are owned by `packages/graph/docs/reference.md`; the mechanics behind them are owned by (Graph substrate) `INFO-052`.
+The graph distribution exposes ten names and one module. The implementation behind that module is split into private submodules, so the module path and the ten names are the whole public surface. `package` below means `sequence_extensions.graph`; `umbrella` means the `sequence_extensions` root. Nothing else in the package is public, including the leading-underscore scheduling methods; the four dispatch hooks are a supported subclass contract described below. Per-method signatures, parameters, returns, and raises are owned by `packages/graph/docs/reference.md`; the mechanics behind them are owned by (Graph substrate) `INFO-052`.
 
 | Public name | Import paths | Role |
 | --- | --- | --- |
@@ -50,4 +50,4 @@ Stable error contracts:
 
 A `SystemExit` or `KeyboardInterrupt` from a node body arrives wrapped in `RuntimeError`. The reference lists these raises per method, including the exact messages where a message is part of the contract.
 
-`_submit_node`, `_ensure_executor`, `_dispatch`, and `_resolve_arguments` are extension contracts, not public API. `_submit_node` is the base method that locks, handles shutdown-cancel, calls `_ensure_executor`, then `_dispatch`. A subclass overrides `_ensure_executor` (create the executor in `self._executor`) and `_dispatch` (hand a ready node to it, settling `node.future` exactly once and not raising) to change dispatch without touching graph internals; the pool settles a dispatch failure with `settle_exception`. Callers must not depend on these hooks. Everything else named with a leading underscore is internal.
+`_submit_node`, `_ensure_executor`, `_dispatch`, and `_resolve_arguments` are a supported subclass contract, not public names. `_submit_node` is the base method that locks, handles shutdown-cancel, calls `_ensure_executor`, then `_dispatch`. A subclass overrides `_ensure_executor` (create the executor in `self._executor`) and `_dispatch` (hand a ready node to it, settling `node.future` exactly once and not raising) to change dispatch without touching graph internals; the pool settles a dispatch failure with `settle_exception`. These four names are stable across minor releases and covered by the contract tests. Everything else named with a leading underscore is internal and may change.

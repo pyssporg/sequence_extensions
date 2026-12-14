@@ -3,7 +3,7 @@
 import concurrent.futures
 import threading
 
-from ._errors import UnboundNodeError
+from ._errors import AlreadyBoundError, UnboundNodeError
 from ._settlement import settle_exception
 
 
@@ -42,6 +42,15 @@ class GraphFuture:
     cancelled instead of submitted, so it never borrows that exception.
     """
 
+    # The declared function and edges are mutable until a pool claims the node,
+    # then frozen: changing them after wiring would silently corrupt scheduling.
+    _FROZEN_AFTER_BIND = frozenset({"function", "arguments", "dependencies"})
+
+    def __setattr__(self, name, value):
+        if name in self._FROZEN_AFTER_BIND and getattr(self, "_bound_pool", None) is not None:
+            raise AttributeError(f"{name} is read-only after the node is bound to a pool")
+        super().__setattr__(name, value)
+
     def __init__(self, *args, **kwargs):
         """Create a node; Future values among the arguments become dependencies.
 
@@ -55,6 +64,9 @@ class GraphFuture:
         ``args`` in ``kwargs`` are ordinary arguments for the node instead
         of constructor keywords — a node may legitimately accept parameters
         with those names.
+
+        The declared function and edges (``function``, ``arguments``,
+        ``dependencies``) are read-only once a pool binds the node.
         """
         if args:
             function = args[0]
@@ -72,7 +84,7 @@ class GraphFuture:
         self.arguments = {**{i: arg for i, arg in enumerate(positional)}, **kwargs}
         self.dependencies = [x for x in self.arguments.values() if is_dependency(x)]
 
-        self.queued = False
+        self._queued = False
         self.future = concurrent.futures.Future()
         self._pool = None
         # The pool that wired this node (set even while it waits on
@@ -94,14 +106,14 @@ class GraphFuture:
         """Human-readable one-liner description of this node."""
         return (
             f"[GraphFuture] {hex(id(self))} {self.name} "
-            f"done={self.future.done()} queued={self.queued}"
+            f"done={self.future.done()} queued={self._queued}"
         )
 
     def __repr__(self):
         """Detailed one-liner description including this node's arguments."""
         return (
             f"[GraphFuture] {hex(id(self))} {self.name} {self.arguments} "
-            f"done={self.future.done()} queued={self.queued}"
+            f"done={self.future.done()} queued={self._queued}"
         )
 
     def set_name(self, name) -> "GraphFuture":
@@ -160,7 +172,11 @@ class GraphFuture:
     # ------------------------------------------------------------ #
     def _wire(self, pool) -> None:
         """
-        Queue this node once every dependency is fulfilled.
+        Claim this node for ``pool`` and queue it once its dependencies are done.
+
+        A node belongs to exactly one pool.  Ownership is checked and claimed
+        under the node lock, so two pools binding the same node concurrently
+        cannot both win; the loser raises ``AlreadyBoundError``.
 
         Attaches exactly one done-callback to each still-pending dependency;
         scheduling is level-triggered via ``_on_dep_done`` so callbacks are
@@ -168,10 +184,12 @@ class GraphFuture:
         dependencies (including the zero-dependency case), submit immediately.
         """
         with self._lock:
-            if self.queued:
-                return
+            if self._bound_pool is not None and self._bound_pool is not pool:
+                raise AlreadyBoundError("GraphFuture is already bound to another GraphPool")
             if self._bound_pool is None:
                 self._bound_pool = pool
+            if self._queued:
+                return
             pending = [d for d in self.dependencies if not _dependency_future(d).done()]
             if pending:
                 for dep in pending:
@@ -188,7 +206,7 @@ class GraphFuture:
     def _on_dep_done(self, pool) -> None:
         """Level-triggered: re-check all dependencies; submit once every one is done."""
         with self._lock:
-            if self.queued:
+            if self._queued:
                 return
             if not all(_dependency_future(d).done() for d in self.dependencies):
                 return
@@ -212,10 +230,9 @@ class GraphFuture:
         borrowed.  Lock-guarded and idempotent via ``queued``.
         """
         with self._lock:
-            if self.queued:
+            if self._queued:
                 return
-            self.queued = True
-            self._bound_pool = pool
+            self._queued = True
             if self._dependency_failed_or_cancelled():
                 self.future.cancel()
                 return

@@ -17,6 +17,10 @@ module path also exposes `is_dependency`, `iter_postorder`, and
 - `iter_postorder` — the deterministic leaves-first dependency walk.
 - `dependency_graph` — map each reachable node to its direct graph dependencies.
 
+The full surface is ten names; the error types and the evaluator helpers
+(`normalise_exception`, `settle_exception`) are listed in the
+[public interface](docs/breakdown/02-architecture/public-interface.md).
+
 ## Where to look
 
 - Public interface and architecture: the

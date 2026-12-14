@@ -7,7 +7,7 @@ rejection).
 """
 
 import threading
-from concurrent.futures import Future
+from concurrent.futures import Future, InvalidStateError
 
 import pytest
 
@@ -165,6 +165,13 @@ def test_iter_postorder_rejects_a_cycle():
         list(iter_postorder([a], lambda n: n.dependencies))
 
 
+def test_iter_postorder_honours_a_shared_visiting_set():
+    """A node already in progress in the caller's set is a back-edge."""
+    node = GraphFuture(lambda: 1)
+    with pytest.raises(CycleError, match="dependency cycle detected"):
+        list(iter_postorder([node], lambda n: n.dependencies, visiting={id(node)}))
+
+
 def test_dependency_graph_maps_declared_edges_leaves_first():
     """A diamond extracts into deterministic adjacency, the join emitted once."""
 
@@ -267,6 +274,53 @@ def test_cross_pool_bind_is_rejected():
         assert node.result(wait_timeout=5) == 42
 
 
+def test_concurrent_cross_pool_bind_has_exactly_one_winner():
+    """Two pools racing on one node: one binds, the other raises."""
+    node = GraphFuture(lambda: 1)
+    original = GraphFuture._wire
+    barrier = threading.Barrier(2)
+
+    def synchronized(self, pool):
+        barrier.wait(timeout=5)
+        return original(self, pool)
+
+    pools = [GraphPool(max_workers=1), GraphPool(max_workers=1)]
+    outcomes = []
+
+    def attempt(pool):
+        try:
+            pool.bind(node)
+            outcomes.append("bound")
+        except AlreadyBoundError:
+            outcomes.append("already-bound")
+
+    GraphFuture._wire = synchronized
+    try:
+        threads = [threading.Thread(target=attempt, args=(p,)) for p in pools]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+    finally:
+        GraphFuture._wire = original
+        for pool in pools:
+            pool.close()
+
+    assert sorted(outcomes) == ["already-bound", "bound"]
+    assert sum(node in pool._nodes for pool in pools) == 1
+
+
+def test_foreign_pool_cannot_bind_a_reachable_dependency():
+    """Ownership covers dependencies reachable from the requested root."""
+    with GraphPool(max_workers=1) as pool_a:
+        shared = GraphFuture(lambda: 1)
+        pool_a.bind(shared)
+        dependent = GraphFuture(lambda x: x, shared)
+        with GraphPool(max_workers=1) as pool_b:
+            with pytest.raises(AlreadyBoundError):
+                pool_b.bind(dependent)
+
+
 def test_normalise_exception_passes_through_an_exception():
     """An ordinary Exception keeps its identity."""
     error = Boom("boom")
@@ -307,6 +361,21 @@ def test_settle_exception_swallows_a_cancellation_race():
     future.cancel()
     settle_exception(future, Boom("late"))
     assert future.cancelled() is True
+
+
+class _RacingFuture:
+    """A future that reports pending, then loses the settlement race."""
+
+    def done(self):
+        return False
+
+    def set_exception(self, exc):
+        raise InvalidStateError("cancelled after the done check")
+
+
+def test_settle_exception_swallows_a_race_after_the_done_check():
+    """The InvalidStateError branch is reached when done() and settle race."""
+    settle_exception(_RacingFuture(), Boom("late"))
 
 
 class _RecordingDispatchPool(GraphPool):

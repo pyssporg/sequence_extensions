@@ -378,6 +378,15 @@ def test_chained_inner_future_raising():
         assert outer.has_result() is False
 
 
+def test_body_may_return_a_plain_future():
+    """A returned plain future is joined without a worker waiting on it."""
+    inner = Future()
+    inner.set_result(7)
+    with GraphPool(max_workers=1) as p:
+        node = GraphFuture(lambda: inner)
+        assert p.result(node, wait_timeout=5) == 7
+
+
 def test_chained_inner_cycle_outer_settles():
     """A chained inner future that is cyclic (the fn returns the outer node
     itself): the outer settles with ValueError, no hang."""
@@ -701,3 +710,28 @@ def test_construct_only_subclass_inherits_dependency_cancellation():
     assert dependent not in pool.dispatched
     with pytest.raises(CancelledError):
         dependent.result(wait_timeout=0.01)
+
+
+def test_close_is_terminal_and_idempotent():
+    """close() shuts the pool down and cannot be undone."""
+    pool = GraphPool(max_workers=1)
+    pool.close()
+    pool.close()
+    node = GraphFuture(lambda: 1)
+    pool.bind(node)
+    assert node.future.cancelled() is True
+    with pytest.raises(RuntimeError):
+        pool.__enter__()
+
+
+def test_declared_edges_are_read_only_after_bind():
+    """The function and edges cannot be changed once a pool owns the node."""
+    node = GraphFuture(lambda: 1)
+    with GraphPool(max_workers=1) as pool:
+        pool.bind(node)
+        with pytest.raises(AttributeError, match="read-only"):
+            node.dependencies = []
+        with pytest.raises(AttributeError, match="read-only"):
+            node.arguments = {}
+        with pytest.raises(AttributeError, match="read-only"):
+            node.function = lambda: 2

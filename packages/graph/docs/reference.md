@@ -15,6 +15,10 @@ verification lives in `packages/graph/tests/`.
 
 `class GraphFuture` — one node in the dependency graph.
 
+`GraphFuture` is future-like, not a `concurrent.futures.Future`: `isinstance` is false and `concurrent.futures.wait`/`as_completed` reject it. It implements `result`, `exception`, `done`, `cancelled`, and `add_done_callback`; the wait parameter is named `wait_timeout`, and `add_done_callback` passes the node's underlying `concurrent.futures.Future` to the callback, not the node.
+
+`function`, `arguments`, and `dependencies` are read-only once a pool binds the node. `name` is settable through `set_name`; `future` is the underlying settlement handle used by a dispatch hook.
+
 ### `__init__`
 
 ```python
@@ -112,7 +116,7 @@ def _resolve_arguments(self)
 - **Parameters:** none.
 - **Returns:** `(args, kwargs)` — this node's arguments with every dependency future replaced by its result.
 - **Raises:** the dependency's own exception if it failed; `concurrent.futures.CancelledError` if it was cancelled.
-- **Description:** Materialise this node's arguments for execution; internal extension seam for a dispatching pool subclass.
+- **Description:** Materialise this node's arguments for execution; part of the supported subclass contract for a dispatching pool (see [Subclass dispatch hooks](#subclass-dispatch-hooks)).
 
 ### `__str__`
 
@@ -197,9 +201,22 @@ def __exit__(self, exc_type, exc_val, exc_tb) -> None
 - **Raises:** nothing directly.
 - **Description:** Exit the pool context.
 
+### `close`
+
+```python
+def close(self) -> None
+```
+
+- **Parameters:** none.
+- **Returns:** nothing.
+- **Raises:** nothing directly.
+- **Description:** Shut down the pool: cancel its pending nodes and stop the executor. Idempotent and terminal; a closed pool cannot be entered or used again. Equivalent to the context-manager exit, for callers that do not use `with`.
+
 ### Subclass dispatch hooks
 
-Not public API; the supported extension seam. `_submit_node` is the base method that locks, handles shutdown, ensures the executor, and calls `_dispatch`; a dispatch failure is settled on the node.
+Supported subclass contract, not public names. These hooks are stable across minor releases and covered by the contract tests; a subclass may override them. Everything else named with a leading underscore is internal.
+
+`_submit_node` is the base method that locks, handles shutdown, ensures the executor, and calls `_dispatch`; a dispatch failure is settled on the node. `_resolve_arguments` (above) is part of the same contract.
 
 ```python
 def _ensure_executor(self) -> None
