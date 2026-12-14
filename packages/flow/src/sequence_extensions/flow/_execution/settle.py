@@ -22,7 +22,7 @@ from .process_pool import ProcessDispatchError
 
 def settle(pool: GraphPool) -> None:
     """Cancel pending nodes and shut the executor down, waiting for running."""
-    pool.__exit__(None, None, None)
+    pool.close()
 
 
 def drain(ctx: RunContext) -> None:

@@ -309,8 +309,8 @@ class NodeFunction:
 
         # Bind the reachable graph — submitting every ready leaf — without
         # touching any result (a pure bind; cycles raise ValueError here,
-        # synchronously at submit time).
-        ctx.pool.bind(gf)
+        # synchronously at submit time).  The plan pass binds claim-only.
+        ctx.pool.bind(gf, dispatch=not ctx.planning)
         return gf
 
     # ------------------------------------------------------------ #

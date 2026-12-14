@@ -170,7 +170,7 @@ class GraphFuture:
     # ------------------------------------------------------------ #
     # Scheduling (called by the GraphPool)
     # ------------------------------------------------------------ #
-    def _wire(self, pool) -> None:
+    def _wire(self, pool, *, dispatch=True) -> None:
         """
         Claim this node for ``pool`` and queue it once its dependencies are done.
 
@@ -182,6 +182,8 @@ class GraphFuture:
         scheduling is level-triggered via ``_on_dep_done`` so callbacks are
         never re-attached (no re-entrant recursion).  If there are no pending
         dependencies (including the zero-dependency case), submit immediately.
+        ``dispatch`` is threaded through the whole chain, so a claim-only bind
+        never schedules the node later from a dependency callback.
         """
         with self._lock:
             if self._bound_pool is not None and self._bound_pool is not pool:
@@ -198,19 +200,21 @@ class GraphFuture:
                         continue
                     self._attached_dep_ids.add(dep_id)
                     _dependency_future(dep).add_done_callback(
-                        lambda _f, node=self, p=pool: node._on_dep_done(p)
+                        lambda _f, node=self, p=pool, d=dispatch: node._on_dep_done(
+                            p, dispatch=d
+                        )
                     )
                 return
-        self._submit(pool)
+        self._submit(pool, dispatch=dispatch)
 
-    def _on_dep_done(self, pool) -> None:
+    def _on_dep_done(self, pool, *, dispatch=True) -> None:
         """Level-triggered: re-check all dependencies; submit once every one is done."""
         with self._lock:
             if self._queued:
                 return
             if not all(_dependency_future(d).done() for d in self.dependencies):
                 return
-        self._submit(pool)
+        self._submit(pool, dispatch=dispatch)
 
     def _dependency_failed_or_cancelled(self) -> bool:
         """True when a dependency settled with an exception or was cancelled."""
@@ -222,13 +226,18 @@ class GraphFuture:
                 return True
         return False
 
-    def _submit(self, pool) -> None:
+    def _submit(self, pool, *, dispatch=True) -> None:
         """Submit this node unless a dependency failed or was cancelled.
 
         A node that depends on a failure is not submitted: its own future is
         settled as cancelled, so its body never runs and no exception is
-        borrowed.  Lock-guarded and idempotent via ``queued``.
+        borrowed.  Lock-guarded and idempotent via ``queued``.  With
+        ``dispatch=False`` the node is left unscheduled and still schedulable
+        by a later dispatch-enabled bind; the claim itself already happened in
+        ``_wire``.
         """
+        if not dispatch:
+            return
         with self._lock:
             if self._queued:
                 return

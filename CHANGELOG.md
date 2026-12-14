@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`GraphPool.close()`.** Idempotent, terminal shutdown for callers that do
   not use the pool as a context manager.
+- **Claim-only `GraphPool.bind`.** `bind(gf, dispatch=False)` claims and wires
+  the reachable nodes and records them on the pool, still validating the cycle,
+  but creates no executor and schedules nothing; `bind(gf)` keeps submitting by
+  default. The flow plan pass now uses it instead of a dispatch-disabled pool
+  subclass.
 
 ### Changed
 
@@ -32,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on purpose: together they encode the rule that a `BaseException` never crosses
   a future boundary, and the flow attempt loop needs that rule without
   re-implementing it.
+- **Plan pass uses a claim-only bind.** `_PlanPool` is gone; `plan_document`
+  binds a plain `GraphPool(max_workers=None)` claim-only, so the DAG is recorded
+  with no executor and nothing runs.
+- **Settle path cleanups.** The run's settle phase closes the pool with `close()`
+  instead of `pool.__exit__`; node settlement stays on the `_settle` hook.
 
 ### Fixed
 

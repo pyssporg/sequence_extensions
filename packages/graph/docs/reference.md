@@ -175,13 +175,13 @@ def result(self, gf: GraphFuture, wait_timeout=None)
 ### `bind`
 
 ```python
-def bind(self, gf: GraphFuture) -> None
+def bind(self, gf: GraphFuture, *, dispatch: bool = True) -> None
 ```
 
-- **Parameters:** `gf` (`GraphFuture`) — the graph node to bind.
+- **Parameters:** `gf` (`GraphFuture`) — the graph node to bind; `dispatch` (keyword-only `bool`, default `True`) — submit ready nodes for execution.
 - **Returns:** nothing.
 - **Raises:** `CycleError("dependency cycle detected")` on cyclic graphs; `AlreadyBoundError` if a reachable node is already bound to another pool.
-- **Description:** Bind the graph reachable from `gf` without reading any result.
+- **Description:** Bind the graph reachable from `gf` without reading any result. With `dispatch=True` (the default) every ready node is also submitted. With `dispatch=False` the bind is claim-only: it claims and wires the reachable nodes and records them on the pool, still raises on a cycle, but creates no executor and schedules nothing; the recorded nodes stay unscheduled and a later dispatch-enabled `bind(gf)` still runs them. Prefer it when only the graph shape and ownership are wanted, as in a construct-only plan pass.
 
 ### `__enter__`
 

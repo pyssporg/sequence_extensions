@@ -1,8 +1,9 @@
 """The plan pass: pre-execution DAG discovery.
 
-``plan_document`` runs a composite body with a construct-only ``_PlanPool``
-(records edges, never schedules) and builds the ``flow-plan/2`` document —
-the same graph a real run would execute, nothing run, no run log written.
+``plan_document`` runs a composite body under a claim-only bind
+(``GraphPool.bind(..., dispatch=False)``): edges and nodes are recorded,
+nothing is scheduled, and the result is the ``flow-plan/2`` document — the
+same graph a real run would execute, nothing run, no run log written.
 """
 
 from __future__ import annotations
@@ -24,30 +25,6 @@ from .._execution.node import NodeFunction
 # ---------------------------------------------------------------- #
 # Plan pass (pre-execution DAG discovery)
 # ---------------------------------------------------------------- #
-class _PlanPool(GraphPool):
-    """A GraphPool that records the graph but never executes any node.
-
-    The root body runs on the driver during ``plan_document()``; every ``submit`` /
-    ``gather`` inside it builds a ``FlowFuture`` and binds its edges, but
-    ``_dispatch`` is a no-op, so no worker thread is ever scheduled and
-    no node body executes.  The discovered DAG is what a real run would
-    execute — same edges, same fan-out width, nothing run.
-    """
-
-    def __init__(self):
-        super().__init__(max_workers=None)
-
-    def _ensure_executor(self):
-        # Never create a thread pool: plan mode schedules nothing.
-        return
-
-    def _dispatch(self, node, executor):
-        # Never schedule a node.  Edges are captured at ``GraphFuture``
-        # construction and ``_bind_graph`` records the node, so the DAG is
-        # complete without running anything.
-        return
-
-
 def _plan_entry_guards(node, options):
     """The shared plan-pass guards; returns the resolved options."""
     if not isinstance(node, NodeFunction):
@@ -64,18 +41,21 @@ def _plan_entry_guards(node, options):
 
 
 def _in_plan_scope(node, args, kwargs, resolved, build):
-    """Run the root body under a construct-only pool; ``build(result)`` inside the scope.
+    """Run the root body under a claim-only pool; ``build(result)`` inside the scope.
 
+    The pool is a plain ``GraphPool``; ``planning=True`` makes every submit
+    bind claim-only, so edges and nodes are recorded and nothing is scheduled.
     The build runs inside the execution scope so policy resolution
     (``_effective_policy``) sees the plan's ``RunOptions`` node defaults.
     """
-    pool = _PlanPool()
+    pool = GraphPool(max_workers=None)
     ctx = RunContext(
         run_id=f"{resolved.name}-plan",
         node_name=resolved.name,
         runlog=None,
         pool=pool,
         options=resolved,
+        planning=True,
     )
     # Mirror a real root attempt: its body runs with the root name already on
     # the path, so submitted-node paths and identities match a real run.

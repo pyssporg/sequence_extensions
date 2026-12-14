@@ -20,7 +20,7 @@ The flow distribution owns one import package at `packages/flow/src/sequence_ext
 - `packages/flow/src/sequence_extensions/flow/__init__.py` is the public surface: it imports the supported names from the private subpackages and fixes `__all__`.
 - `packages/flow/src/sequence_extensions/flow/_config/options.py` defines `RunOptions`, `NodePolicy`, `UNSET`, input binding, and parameter filling.
 - `packages/flow/src/sequence_extensions/flow/_config/context.py` defines `RunContext` and the `ContextVar` that carries node path, attempt, worker state, and attempt tokens.
-- `packages/flow/src/sequence_extensions/flow/_planning/dag.py` holds the construct-only DAG pass: `_PlanPool`, scope guards, node lookup, and the argument-name map.
+- `packages/flow/src/sequence_extensions/flow/_planning/dag.py` holds the construct-only DAG pass: a claim-only `GraphPool` bind, scope guards, node lookup, and the argument-name map.
 - `packages/flow/src/sequence_extensions/flow/_planning/document.py` implements the `flow-plan/2` document interface: `plan_document`, `plan_manifest`, `apply_override`, and `execute_plan`.
 - `packages/flow/src/sequence_extensions/flow/_planning/schema.py` builds the draft 2020-12 plan schema from plain Python data through `plan_schema`.
 - `packages/flow/src/sequence_extensions/schemas/flow-plan-2.schema.json` is the checked-in normative schema, shipped as package data in the wheel and sdist.

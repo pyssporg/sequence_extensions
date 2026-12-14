@@ -138,16 +138,22 @@ class GraphPool:
         self._bind_graph(gf)
         return gf.result(wait_timeout=wait_timeout)
 
-    def bind(self, gf: GraphFuture) -> None:
+    def bind(self, gf: GraphFuture, *, dispatch: bool = True) -> None:
         """
         Bind the graph reachable from ``gf`` without touching any result.
 
-        Submits every ready leaf to this pool and wires the rest for
-        event-driven scheduling; raises ``ValueError`` on a dependency
-        cycle.  A pure bind: unlike ``result(gf, wait_timeout=0)``, it never
-        raises a settled node's own exception.
+        With ``dispatch=True`` (the default) this is claim-and-submit: it
+        claims every reachable node for this pool, submits every ready leaf,
+        and wires the rest for event-driven scheduling; raises ``ValueError``
+        on a dependency cycle.  With ``dispatch=False`` it is claim-only: the
+        same walk, ownership claim, wiring, and cycle detection, but no
+        executor is created and nothing is scheduled.  The nodes are recorded,
+        and a later ``bind(gf)`` with the default still dispatches them.  A
+        pure bind: unlike
+        ``result(gf, wait_timeout=0)``, it never raises a settled node's own
+        exception.
         """
-        self._bind_graph(gf)
+        self._bind_graph(gf, dispatch=dispatch)
 
     # ------------------------------------------------------------ #
     # Scheduling support
@@ -192,7 +198,7 @@ class GraphPool:
         """
         executor.submit(node._run)
 
-    def _bind_graph(self, gf: GraphFuture, *, source=None) -> None:
+    def _bind_graph(self, gf: GraphFuture, *, source=None, dispatch: bool = True) -> None:
         """
         Walk the dependency graph (post-order) and wire every node.
 
@@ -206,10 +212,13 @@ class GraphPool:
         binds would corrupt the shared ``_visiting`` set (false cycles) and
         append nodes without a common ordering.  A shut-down pool still
         wires nodes so their futures settle as cancelled; it just cannot
-        create a new executor.
+        create a new executor.  With ``dispatch=False`` the walk, ownership
+        claim, and ``_nodes`` recording stay identical, but no executor is
+        created and no node is submitted or cancelled as a straggler.
         """
         with self._bind_lock:
-            self._ensure_executor()
+            if dispatch:
+                self._ensure_executor()
             source_id = id(source) if source is not None else None
             if source_id is not None:
                 if source_id in self._visiting:
@@ -224,13 +233,13 @@ class GraphPool:
                 for node in iter_postorder([gf], deps_of, visiting=self._visiting):
                     # ``_wire`` claims the node for this pool under its lock and
                     # raises AlreadyBoundError when another pool owns it.
-                    node._wire(self)
+                    node._wire(self, dispatch=dispatch)
                     nid = id(node)
                     if nid not in self._node_ids:
                         self._node_ids.add(nid)
                         self._nodes.append(node)
                     visited_nodes.append(node)
-                if self._shutdown:
+                if dispatch and self._shutdown:
                     for node in visited_nodes:
                         if not node.future.done():
                             node.future.cancel()

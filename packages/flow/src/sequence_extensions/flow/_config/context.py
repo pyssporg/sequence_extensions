@@ -71,9 +71,10 @@ class RunContext:
         "outcomes",
         "options",
         "cancelled",
+        "planning",
     )
 
-    def __init__(self, run_id, node_name, runlog=None, pool=None, options=None):
+    def __init__(self, run_id, node_name, runlog=None, pool=None, options=None, planning=False):
         self.run_id = run_id
         self.node_name = node_name
         self.runlog = runlog  # RunLog | record sink | None
@@ -83,6 +84,8 @@ class RunContext:
         self.outcomes = []  # deferred node outcomes, so drain waits for their logs
         self.options = options
         self.cancelled = threading.Event()
+        # Plan pass: bind claim-only, so nothing is scheduled or executed.
+        self.planning = planning
 
     def __repr__(self):
         return (

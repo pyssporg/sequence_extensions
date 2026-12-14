@@ -295,9 +295,9 @@ def test_concurrent_cross_pool_bind_has_exactly_one_winner():
     original = GraphFuture._wire
     barrier = threading.Barrier(2)
 
-    def synchronized(self, pool):
+    def synchronized(self, pool, *, dispatch=True):
         barrier.wait(timeout=5)
-        return original(self, pool)
+        return original(self, pool, dispatch=dispatch)
 
     pools = [GraphPool(max_workers=1), GraphPool(max_workers=1)]
     outcomes = []
@@ -515,3 +515,102 @@ def test_unbound_node_error_is_a_runtime_error():
     with pytest.raises(UnboundNodeError, match="not bound") as caught:
         node.result()
     assert isinstance(caught.value, RuntimeError)
+
+
+# ---------------------------------------------------------------- #
+# Claim-only bind: claim and wire, never schedule
+# ---------------------------------------------------------------- #
+def test_bind_without_dispatch_claims_and_wires_but_never_schedules():
+    """bind(dispatch=False) records the graph and takes ownership; no body runs."""
+    ran = []
+
+    def leaf():
+        ran.append("leaf")
+        return 1
+
+    def top(x):
+        ran.append("top")
+        return x
+
+    leaf_node = GraphFuture(leaf)
+    top_node = GraphFuture(top, leaf_node)
+    pool = GraphPool(max_workers=2)
+    try:
+        pool.bind(top_node, dispatch=False)
+
+        assert pool._executor is None
+        assert pool._nodes == [leaf_node, top_node]
+        assert leaf_node._bound_pool is pool
+        assert top_node._bound_pool is pool
+        assert leaf_node.done() is False
+        assert top_node.done() is False
+        assert ran == []
+
+        with GraphPool(max_workers=1) as other:
+            with pytest.raises(AlreadyBoundError):
+                other.bind(leaf_node)
+    finally:
+        pool.close()
+    assert ran == []
+
+
+def test_bind_without_dispatch_still_rejects_a_cycle():
+    """A claim-only bind detects a dependency cycle without creating an executor."""
+    first = GraphFuture(lambda: 1)
+    second = GraphFuture(lambda x: x, first)
+    first.arguments = {0: second}
+    first.dependencies = [second]
+    pool = GraphPool(max_workers=1)
+    try:
+        with pytest.raises(ValueError, match="cycle"):
+            pool.bind(second, dispatch=False)
+        assert pool._executor is None
+    finally:
+        pool.close()
+
+
+def test_claim_only_bind_stays_schedulable():
+    """A claim-only bind leaves the graph schedulable by a later dispatch."""
+    ran = []
+
+    def leaf():
+        ran.append("leaf")
+        return 2
+
+    def top(x):
+        ran.append("top")
+        return x + 1
+
+    leaf_node = GraphFuture(leaf)
+    top_node = GraphFuture(top, leaf_node)
+    pool = GraphPool(max_workers=2)
+    try:
+        pool.bind(top_node, dispatch=False)
+        assert pool._executor is None
+        assert top_node.done() is False
+
+        pool.bind(top_node)
+        assert top_node.result(wait_timeout=5) == 3
+        assert leaf_node.result(wait_timeout=5) == 2
+    finally:
+        pool.close()
+    assert ran == ["leaf", "top"]
+
+
+def test_bind_default_still_dispatches_and_runs_the_body():
+    """The default bind(gf) creates the executor and runs the reachable graph."""
+    ran = []
+
+    def body():
+        ran.append("ran")
+        return 7
+
+    pool = GraphPool(max_workers=1)
+    try:
+        node = GraphFuture(body)
+        pool.bind(node)
+        assert pool._executor is not None
+        assert node.result(wait_timeout=5) == 7
+    finally:
+        pool.close()
+    assert ran == ["ran"]

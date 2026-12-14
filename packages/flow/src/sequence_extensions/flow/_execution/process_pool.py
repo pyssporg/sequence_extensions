@@ -168,7 +168,7 @@ class ProcessGraphPool(GraphPool):
                 try:
                     outcome = pfuture.result()
                 except Exception as exc:
-                    node.future.set_exception(ProcessDispatchError(f"{type(exc).__name__}: {exc}"))
+                    node._settle(ProcessDispatchError(f"{type(exc).__name__}: {exc}"))
                     return
                 if isinstance(outcome, _ProcessOutcome):
                     # Visible to done-callbacks before the settle completes.

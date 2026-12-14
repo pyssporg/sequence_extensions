@@ -229,7 +229,7 @@ with FlowExecutor() as flow:
     # before and after are plain plan documents; compare them with external tools.
 ```
 
-**Coverage — pools.** Shared and process pools stay executor options (`CP-021`..`CP-023`); the pool classes stay in the graph package.
+**Coverage — pools.** Shared and process pools stay executor options (`CP-021`..`CP-023`); the shared thread pool stays a graph type, while the process-dispatch pool lives in `flow` (`DR-008`). This corrects the earlier placement claim and resolves the conflict with `DR-008` (accepted 2026-10-14): process dispatch carries flow-only concerns, so its pool belongs in `flow`.
 
 ```python
 with FlowExecutor(pool=shared_pool) as flow:

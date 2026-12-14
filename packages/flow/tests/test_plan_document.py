@@ -763,3 +763,26 @@ def test_run_options_parameters_accepts_identity_keys_through_execute_flow():
     )
 
     assert run.result == [10, 200]
+
+
+def test_plan_pass_creates_no_executor(monkeypatch, tmp_path):
+    """The plan pass binds claim-only: its pool records the graph but has no executor."""
+    from sequence_extensions.flow._planning import dag
+
+    pools = []
+
+    class RecordingPool(dag.GraphPool):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            pools.append(self)
+
+    monkeypatch.setattr(dag, "GraphPool", RecordingPool)
+    _write_cases(tmp_path, "a.csv", "b.csv")
+    campaign, ran = _make_campaign()
+
+    doc = plan_document(campaign, tmp_path, 0.5, tmp_path / "out")
+
+    assert doc["schema"] == "flow-plan/2"
+    assert ran == {"simulate": 0, "evaluate": 0, "verdict": 0}
+    assert len(pools) == 1
+    assert pools[0]._executor is None
