@@ -44,11 +44,11 @@ step. A cancelled dependent whose body never runs is `:584`
 (`test_cancellation_is_transitive_across_a_chain`), and untouched independent
 work is `:649` (`test_failure_does_not_cancel_independent_siblings`). The
 mechanism is
-`packages/graph/src/sequence_extensions/graph/graph_future.py:361`, which
+`packages/graph/src/sequence_extensions/graph/_node.py:262`, which
 settles the node with the raised exception and wraps a non-`Exception` so no
-future stays pending, `:371`, which copies a chained future's failure to the
-outer node, `:291`, which cancels a node whose dependency failed or was
-cancelled, and `:225`, which propagates the error from the result read.
+future stays pending, `_node.py:272`, which copies a chained future's failure to the
+outer node, `_node.py:220`, which cancels a node whose dependency failed or was
+cancelled, and `_node.py:131`, which propagates the error from the result read.
 Outcome 5 is pinned at `:649`
 (`test_failure_does_not_cancel_independent_siblings`), and outcome 6 at `:584`,
 `:619`, and `:693`

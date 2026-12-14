@@ -21,14 +21,14 @@ import root re-exports `GraphFuture`, `GraphPool`, and the `graph_future` module
 `is_dependency`, `iter_postorder`, and `dependency_graph` stay on the package
 path (`sequence_extensions.graph`).
 
-| Public name | Module | Role |
+| Public name | Implementation | Role |
 | --- | --- | --- |
-| `GraphFuture` | `graph_future.py` | One DAG node; runs after its dependencies resolve |
-| `GraphPool` | `graph_future.py` | Drives binding and evaluation on a bounded thread pool |
-| `is_dependency` | `graph_future.py` | Reports whether a value is a graph dependency |
-| `iter_postorder` | `graph_future.py` | Deterministic leaves-first walk with cycle detection |
-| `dependency_graph` | `graph_future.py` | Maps each reachable node to its direct graph dependencies |
-| `graph_future` | `graph_future.py` | Module that carries all seven public names |
+| `GraphFuture` | `_node.py` | One DAG node; runs after its dependencies resolve |
+| `GraphPool` | `_pool.py` | Drives binding and evaluation on a bounded thread pool |
+| `is_dependency` | `_node.py` | Reports whether a value is a graph dependency |
+| `iter_postorder` | `_traversal.py` | Deterministic leaves-first walk with cycle detection |
+| `dependency_graph` | `_traversal.py` | Maps each reachable node to its direct graph dependencies |
+| `graph_future` | `graph_future.py` | Re-export facade carrying all ten public names |
 
 The public surface is owned by
 [Graph public interface](02-architecture/public-interface.md); per-method
@@ -37,7 +37,7 @@ signatures, parameters, returns, and raises are owned by
 
 ## Architecture
 
-`graph_future.py` is the whole implementation: one module, no internal package.
+`graph_future.py` is the public module path; the implementation lives in private modules beside it: `_node.py`, `_pool.py`, `_traversal.py`, `_settlement.py`, and `_errors.py`.
 The substrate supplies dependency ordering, event-driven scheduling on a bounded
 thread pool, result forwarding, and cycle detection; two extension seams let a
 caller change dispatch or failure settlement without touching graph internals.

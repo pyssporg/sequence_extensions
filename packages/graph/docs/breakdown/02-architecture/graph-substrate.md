@@ -15,19 +15,19 @@ The engineer extending or debugging graph execution uses this node to see what t
 
 ---
 
-`graph_future.py` is the whole substrate. Scheduling is event-driven: `_wire` attaches one done-callback per pending dependency, and `_on_dep_done` re-checks a node once every dependency is done; there is no polling or scheduler loop (`graph_future.py:255`). A node whose dependency settled with an exception, or was itself cancelled, is never submitted: its own future is cancelled, its body never runs, and no exception is borrowed; that cancellation reaches its own dependents by the same rule (`graph_future.py:291`, `graph_future.py:313`). A bounded `ThreadPoolExecutor` caps concurrency, `max_workers` defaults to 16, and the executor is created on first use (`graph_future.py:416`, `graph_future.py:440`). Pools used without `with` are shut down at interpreter exit by an `atexit` hook over a weak set of live pools (`graph_future.py:20`).
+The substrate is `_node.py` (one DAG node), `_pool.py` (the bounded evaluator), and `_traversal.py` (the dependency walk); `graph_future.py` re-exports their public names. Scheduling is event-driven: `_wire` attaches one done-callback per pending dependency, and `_on_dep_done` re-checks a node once every dependency is done; there is no polling or scheduler loop (`_node.py:161`, `_node.py:188`). A node whose dependency settled with an exception, or was itself cancelled, is never submitted: its own future is cancelled, its body never runs, and no exception is borrowed; that cancellation reaches its own dependents by the same rule (`_node.py:197`, `_node.py:220`). A bounded `ThreadPoolExecutor` caps concurrency, `max_workers` defaults to 16, and the executor is created on first use (`_pool.py:51`, `_pool.py:75`). Pools used without `with` are shut down at interpreter exit by an `atexit` hook over a weak set of live pools (`_pool.py:18`).
 
 | Concern | Guarantee |
 | --- | --- |
-| Bind vs result | `bind` reads no outcome; `result` binds then waits (`graph_future.py:530`) |
-| Cancellation | `__exit__` cancels this pool's nodes only (`graph_future.py:503`) |
-| Dependency failure | The dependent is cancelled, never submitted; cancellation is transitive (`graph_future.py:344`) |
-| Ownership | One pool per node; binding elsewhere raises `AlreadyBoundError` (a `ValueError`) (`graph_future.py:625`) |
-| Idempotence | A lock-guarded `queued` flag runs a function once (`graph_future.py:364`) |
-| Chaining | A returned future is bound and forwarded without a worker (`graph_future.py:390`) |
-| Cycles | A DFS back-edge raises `CycleError` (a `ValueError`) (`graph_future.py:102`) |
+| Bind vs result | `bind` reads no outcome; `result` binds then waits (`_pool.py:121`) |
+| Cancellation | `__exit__` cancels this pool's nodes only (`_pool.py:94`) |
+| Dependency failure | The dependent is cancelled, never submitted; cancellation is transitive (`_node.py:197`) |
+| Ownership | One pool per node; binding elsewhere raises `AlreadyBoundError` (a `ValueError`) (`_pool.py:216`) |
+| Idempotence | A lock-guarded `queued` flag runs a function once (`_node.py:217`) |
+| Chaining | A returned future is bound and forwarded without a worker (`_node.py:243`) |
+| Cycles | A DFS back-edge raises `CycleError` (a `ValueError`) (`_traversal.py:33`) |
 | Direction | No sibling import or dependency; see [architecture](/docs/architecture.md) |
 
-A pure bind never raises a settled node's own exception, while `result(gf, wait_timeout=0)` replays it; that difference is why `node.submit()` uses `bind` (`graph_future.py:540`).
+A pure bind never raises a settled node's own exception, while `result(gf, wait_timeout=0)` replays it; that difference is why `node.submit()` uses `bind` (`_pool.py:131`).
 
-The extension seam is a template method. `_submit_node` is the base method: it acquires `_bind_lock`, settles a node as cancelled when the pool is shutting down, calls `_ensure_executor`, then `_dispatch`, and settles any raised dispatch failure on the node (`graph_future.py:554`). A subclass overrides two hooks: `_ensure_executor` creates the executor in `self._executor`, and `_dispatch` hands a ready node to it, settling `node.future` exactly once and not raising (`graph_future.py:584`). A dispatch failure is settled with `settle_exception`, which leaves a done future untouched and swallows the cancellation race (`graph_future.py:582`). The stable surface is enumerated by (Graph public interface) `INFO-053`.
+The extension seam is a template method. `_submit_node` is the base method: it acquires `_bind_lock`, settles a node as cancelled when the pool is shutting down, calls `_ensure_executor`, then `_dispatch`, and settles any raised dispatch failure on the node (`_pool.py:145`). A subclass overrides two hooks: `_ensure_executor` creates the executor in `self._executor`, and `_dispatch` hands a ready node to it, settling `node.future` exactly once and not raising (`_pool.py:75`, `_pool.py:175`). A dispatch failure is settled with `settle_exception`, which leaves a done future untouched and swallows the cancellation race (`_pool.py:173`). The stable surface is enumerated by (Graph public interface) `INFO-053`.

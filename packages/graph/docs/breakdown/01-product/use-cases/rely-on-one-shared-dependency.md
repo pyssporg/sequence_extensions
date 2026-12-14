@@ -37,11 +37,11 @@ function at `:163`; `:303` (`test_bind_is_idempotent`) and `:436`
 and `:424` (`test_bind_graph_dedup`) covers a stable node set. Forwarding a
 returned graph node is `:80` (`test_nested_future_multinested`) and `:89`
 (`test_nested_future_multinested_2`). The mechanism is
-`packages/graph/src/sequence_extensions/graph/graph_future.py:238` (one
-callback per pending dependency), `:260` (`queued` guards a second submit),
-`:530` (node ids deduplicated per pool), and `:288`..`:298` (a returned
+`packages/graph/src/sequence_extensions/graph/_node.py:182` (one
+callback per pending dependency), `_node.py:215` (`queued` guards a second submit),
+`_pool.py:219` (node ids deduplicated per pool), and `_node.py:240`..`:248` (a returned
 `GraphFuture` or plain `Future` is chained; no worker waits). The plain-`Future`
-return path at `:295` has no dedicated test; the only tested plain future is an
+return path at `_node.py:245` has no dedicated test; the only tested plain future is an
 input, at `packages/graph/tests/test_contracts.py:157`
 (`test_is_dependency_predicate`) and
 `packages/graph/examples/graph_futures.py:51`, run by

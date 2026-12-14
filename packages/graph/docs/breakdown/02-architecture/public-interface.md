@@ -15,7 +15,7 @@ The downstream integrator choosing a graph import uses this node to know which n
 
 ---
 
-The graph distribution exposes ten names and one module. `package` below means `sequence_extensions.graph`; `umbrella` means the `sequence_extensions` root. Nothing else in the package is public, including the leading-underscore scheduling methods and the extension seams (`_submit_node`, `_ensure_executor`, `_dispatch`, `_resolve_arguments`). Per-method signatures, parameters, returns, and raises are owned by `packages/graph/docs/reference.md`; the mechanics behind them are owned by (Graph substrate) `INFO-052`.
+The graph distribution exposes ten names and one module. The implementation behind that module is split into private submodules, so the module path and the ten names are the whole public surface. `package` below means `sequence_extensions.graph`; `umbrella` means the `sequence_extensions` root. Nothing else in the package is public, including the leading-underscore scheduling methods and the extension seams (`_submit_node`, `_ensure_executor`, `_dispatch`, `_resolve_arguments`). Per-method signatures, parameters, returns, and raises are owned by `packages/graph/docs/reference.md`; the mechanics behind them are owned by (Graph substrate) `INFO-052`.
 
 | Public name | Import paths | Role |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ The graph distribution exposes ten names and one module. `package` below means `
 | `dependency_graph` | package only | Map each reachable node to its direct graph dependencies |
 | `normalise_exception` | package only | Wrap a `BaseException` as an ordinary exception |
 | `settle_exception` | package only | Settle a future unless done, swallowing the cancellation race |
-| `graph_future` | umbrella, package | Module carrying all ten names |
+| `graph_future` | umbrella, package | Re-export facade carrying all ten names |
 
 `sequence_extensions.graph.graph_future` is also a direct module path. The umbrella re-exports `GraphFuture`, `GraphPool`, and `graph_future`; it does not re-export the error types, `is_dependency`, `iter_postorder`, `dependency_graph`, `normalise_exception`, or `settle_exception` (`packages/umbrella/src/sequence_extensions/__init__.py:18`).
 
