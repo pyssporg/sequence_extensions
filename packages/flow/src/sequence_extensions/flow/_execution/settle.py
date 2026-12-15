@@ -12,6 +12,7 @@ from __future__ import annotations
 import concurrent.futures
 
 from sequence_extensions.futures.graph_future import GraphPool
+from sequence_extensions.futures.mechanics import wait_all
 
 from .._config.context import RunContext
 from .._recording.records import skipped_record
@@ -44,16 +45,10 @@ def drain(ctx: RunContext) -> None:
             return
         for node in pending_nodes:
             seen_nodes.add(node)
-            try:
-                node.result()
-            except Exception:
-                pass
         for outcome in pending_outcomes:
             seen_outcomes.add(outcome)
-            try:
-                outcome.result()
-            except Exception:
-                pass
+        wait_all(pending_nodes)
+        wait_all(pending_outcomes)
 
 
 def failed_node_paths(ctx: RunContext) -> tuple[tuple[str, ...], ...]:

@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from sequence_extensions.futures.graph_future import GraphPool
+from sequence_extensions.futures.mechanics import run_with_timeout
 
 from .._config.context import (
     AttemptToken,
@@ -58,7 +59,6 @@ from .._config.options import RunOptions, fill_parameters
 from .._execution.node import NodeFunction
 from .._recording.records import new_run_id, run_end_record, run_start_record, utcnow
 from .._recording.runlog import RunLog
-from ._timeout import _run_with_timeout
 from .futures import NodeTimeoutError
 from .settle import (
     drain,
@@ -344,7 +344,7 @@ def _call_root(node, args, kwargs, timeout, ctx, attempt):
         ):
             return node(*args, **kwargs)
 
-    verdict = _run_with_timeout(_run_root, timeout, thread_name=f"{node.name}-run-attempt")
+    verdict = run_with_timeout(_run_root, timeout, thread_name=f"{node.name}-run-attempt")
     if verdict.timed_out:
         # The attempt cannot be preempted; drop its late records and stop
         # any further retries or submits.
@@ -355,7 +355,7 @@ def _call_root(node, args, kwargs, timeout, ctx, attempt):
         raise error
     if verdict.error is not None:
         raise verdict.error
-    return verdict.result
+    return verdict.value
 
 
 def _attach_run(error: BaseException, run: Run) -> None:

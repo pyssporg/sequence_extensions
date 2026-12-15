@@ -19,6 +19,8 @@ from sequence_extensions.futures.graph_future import (
     normalise_exception,
     settle_exception,
 )
+from sequence_extensions.futures.mechanics import cancel_pending, run_with_timeout
+from sequence_extensions.futures.mechanics import settle_result as settle_future
 
 from .._config.context import (
     AttemptToken,
@@ -30,7 +32,6 @@ from .._config.context import (
     in_worker,
 )
 from .._recording.records import node_record, policy_fields, utcnow
-from ._timeout import _run_with_timeout
 from .cancellation import dependency_failure
 from .futures import FlowOutcome, NodeTimeoutError
 from .gather import _contains_future
@@ -198,10 +199,7 @@ class _AttemptRunner:
                 inner = self.state.inner
             if inner is not None:
                 try:
-                    if isinstance(inner, GraphFuture):
-                        inner.future.cancel()
-                    else:
-                        inner.cancel()
+                    cancel_pending([inner.future if isinstance(inner, GraphFuture) else inner])
                 except Exception:
                     pass
         log_error = None
@@ -218,18 +216,12 @@ class _AttemptRunner:
         def settle_result() -> None:
             with self.lock:
                 self.state.done = True
-            try:
-                self.outcome.set_result(value)
-            except concurrent.futures.InvalidStateError:
-                pass
+            settle_future(self.outcome, value)
 
         def settle_error() -> None:
             with self.lock:
                 self.state.done = True
-            try:
-                self.outcome.set_exception(error)
-            except concurrent.futures.InvalidStateError:
-                pass
+            settle_exception(self.outcome, error)
 
         if status == "ok":
             settle_result()
@@ -437,7 +429,7 @@ class _AttemptRunner:
                 defer_retry=True,
             )
 
-        verdict = _run_with_timeout(
+        verdict = run_with_timeout(
             lambda: self._run_body(attempt, token),
             self.timeout,
             thread_name=f"{self.node.name}-attempt",
@@ -465,7 +457,7 @@ class _AttemptRunner:
             )
         return self._after_body(
             attempt,
-            verdict.result,
+            verdict.value,
             token,
             started_at,
             started_clock,

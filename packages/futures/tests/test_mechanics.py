@@ -1,13 +1,16 @@
 """Tests for the generic future mechanics module (IMP-042 part 3).
 
-One real test per helper: the timeout tri-state, chaining with the
-cancellation race, pending cancellation, nested-shape collection, and the
+One real test per helper: the timeout tri-state, value and exception
+settlement, chaining with the cancellation race, pending cancellation,
+nested-shape collection (containers, resolver hook, trace types), and the
 wait-for-all drain.
 """
 
 import threading
 import time
+from collections import namedtuple
 from concurrent.futures import Future, InvalidStateError
+from types import MappingProxyType
 
 import pytest
 
@@ -153,6 +156,57 @@ def test_chain_swallows_the_cancellation_race():
 
 
 # ---------------------------------------------------------------- #
+# settle_result
+# ---------------------------------------------------------------- #
+def test_settle_result_sets_a_fresh_future_once():
+    future = Future()
+
+    assert mechanics.settle_result(future, 5) is True
+    assert future.result() == 5
+    # The second settlement is refused, not raised.
+    assert mechanics.settle_result(future, 6) is False
+    assert future.result() == 5
+
+
+def test_settle_result_leaves_a_done_future_and_reports_false():
+    future = Future()
+    future.set_result("first")
+
+    assert mechanics.settle_result(future, "second") is False
+    assert future.result() == "first"
+
+
+def test_settle_result_leaves_a_cancelled_future_and_reports_false():
+    future = Future()
+    future.cancel()
+
+    assert mechanics.settle_result(future, 1) is False
+    assert future.cancelled() is True
+
+
+class _RacingResult:
+    """A future that reports pending, then loses the settlement race."""
+
+    def done(self):
+        return False
+
+    def set_result(self, value):
+        raise InvalidStateError("settled after the done check")
+
+
+def test_settle_result_swallows_the_cancellation_race():
+    assert mechanics.settle_result(_RacingResult(), "late") is False
+
+
+def test_settle_result_composes_with_the_exception_side():
+    future = Future()
+    settle_exception(future, ValueError("boom"))
+
+    assert mechanics.settle_result(future, "ignored") is False
+    assert isinstance(future.exception(), ValueError)
+
+
+# ---------------------------------------------------------------- #
 # cancel_pending
 # ---------------------------------------------------------------- #
 def test_cancel_pending_cancels_only_pending_futures_and_counts_them():
@@ -219,6 +273,105 @@ def test_collect_propagates_a_future_exception():
 
     with pytest.raises(ValueError, match="boom"):
         mechanics.collect({"nested": [failed]})
+
+
+def test_collect_default_resolver_keeps_a_plain_leaf_identity():
+    marker = object()
+
+    collected = mechanics.collect({"future": _settled(1), "value": marker})
+
+    assert collected["future"] == 1
+    assert collected["value"] is marker
+
+
+def test_collect_walks_a_non_dict_mapping_into_a_plain_dict():
+    proxy = MappingProxyType({"first": _settled(1), "nested": [_settled(2)]})
+
+    collected = mechanics.collect(proxy)
+
+    assert collected == {"first": 1, "nested": [2]}
+    assert type(collected) is dict
+
+
+def test_collect_rebuilds_a_namedtuple_as_its_own_type():
+    pair = namedtuple("pair", "left right")
+
+    collected = mechanics.collect(pair(_settled(1), pair(_settled(2), _settled(3))))
+
+    assert isinstance(collected, pair)
+    assert collected == (1, (2, 3))
+
+
+def test_collect_keeps_an_orderable_tuple_subclass():
+    class Items(tuple):
+        def __new__(cls, items):
+            return super().__new__(cls, items)
+
+    collected = mechanics.collect(Items([_settled(1), _settled(2)]))
+
+    assert isinstance(collected, Items)
+    assert tuple(collected) == (1, 2)
+
+
+def test_collect_falls_back_to_a_plain_tuple_when_the_subclass_rejects_a_sequence():
+    class TwoPart(tuple):
+        def __new__(cls, left, right):
+            return super().__new__(cls, (left, right))
+
+    collected = mechanics.collect(TwoPart(_settled(1), _settled(2)))
+
+    assert type(collected) is tuple
+    assert collected == (1, 2)
+
+
+def test_collect_rebuilds_sets_and_frozensets_with_their_type():
+    collected = mechanics.collect({_settled(1), _settled(2)})
+    frozen = mechanics.collect(frozenset({_settled(3)}))
+
+    assert collected == {1, 2}
+    assert type(collected) is set
+    assert frozen == frozenset({3})
+    assert type(frozen) is frozenset
+
+
+def test_collect_calls_a_given_resolver_once_per_leaf_and_never_on_a_key():
+    calls = []
+
+    def double(value):
+        calls.append(value)
+        return value * 2
+
+    collected = mechanics.collect({"key": [1, (2, 3)], "other": 4}, resolve=double)
+
+    assert collected == {"key": [2, (4, 6)], "other": 8}
+    assert calls == [1, 2, 3, 4]
+
+
+def test_a_given_resolver_replaces_the_default_future_hook():
+    future = _settled(1)
+
+    assert mechanics.collect(future, resolve=lambda value: "leaf") == "leaf"
+
+
+def test_collect_resolves_every_set_member_though_order_is_unspecified():
+    seen = []
+
+    def record(value):
+        seen.append(value)
+        return -value
+
+    collected = mechanics.collect(frozenset({1, 2, 3}), resolve=record)
+
+    assert collected == frozenset({-1, -2, -3})
+    assert sorted(seen) == [1, 2, 3]
+
+
+def test_collect_propagates_a_resolver_exception():
+    def boom(_value):
+        raise ValueError("resolve failed")
+
+    with pytest.raises(ValueError, match="resolve failed"):
+        mechanics.collect({"nested": [1]}, resolve=boom)
 
 
 # ---------------------------------------------------------------- #

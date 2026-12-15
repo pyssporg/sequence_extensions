@@ -22,8 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `run_with_timeout` and its `TimedRun` verdict, `chain`, `cancel_pending`,
   `collect`, and `wait_all`. It reuses `settle_exception` instead of
   re-implementing it, is module-level only, and is not part of the facade's
-  eleven names. The flow engine still hand-rolls its own copies; adopting these
-  is a separate change.
+  eleven names.
 - **`GraphPool.close()`.** Idempotent, terminal shutdown for callers that do
   not use the pool as a context manager.
 - **Claim-only `GraphPool.bind`.** `bind(gf, dispatch=False)` claims and wires
@@ -34,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Flow calls the futures mechanics.** The flow engine no longer keeps private
+  copies of generic future mechanics: the node attempt deadline and the
+  whole-run root deadline use `run_with_timeout`/`TimedRun`, the attempt loop's
+  inline inner-future cancel uses `cancel_pending`, its race-swallowed
+  settlement uses `settle_result` and `settle_exception`, and `drain` uses
+  `wait_all`. Flow-only behaviour — verdicts, policy, run log, the timer race,
+  process records — stays in flow.
 - **Futures implementation split.** The futures package now keeps its
   implementation in private modules behind the `graph_future` facade; public
   names are unchanged, and the distribution and import root were renamed from

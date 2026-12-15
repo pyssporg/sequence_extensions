@@ -325,9 +325,11 @@ ProcessFuture(fn, *args, timeout=None, retries=0, retry_delay=0.0, **kwargs)
 `sequence_extensions.futures.mechanics` is the third module path: the generic
 mechanics of working with `concurrent.futures.Future`, with no policy, run log,
 or run identity. It imports the standard library plus this package's settlement
-rule, and nothing from `sequence_extensions.flow`. Its six names are
+rule, and nothing from `sequence_extensions.flow`. Its seven names are
 module-level only; they are not in the facade `__all__`, the package root, or
-the umbrella. `settle_exception` is reused, not re-exported.
+the umbrella. `settle_exception` is reused, not re-exported, and
+`settle_result` stays here rather than in the facade because its receiver is a
+plain `concurrent.futures.Future`.
 
 ### `TimedRun`
 
@@ -351,6 +353,17 @@ def run_with_timeout(target, timeout, *, thread_name="futures-timeout") -> Timed
 - **Returns:** `TimedRun` — `value` when the body returned, `error` when it raised, `timed_out` when it outlived the budget; the fields not in play stay `None`/`False`.
 - **Raises:** nothing from the call itself; an error is reported in `TimedRun.error`.
 - **Description:** Run `target` on a daemon thread and join it with `timeout`. A timed-out body is not stopped — a thread cannot be preempted, so it may still land its side effects after the verdict; that limitation is why `ProcessFuture` exists, because a child process is what a deadline can really kill.
+
+### `settle_result`
+
+```python
+def settle_result(future, value) -> bool
+```
+
+- **Parameters:** `future` — any `concurrent.futures.Future`; `value` — the value to settle it with.
+- **Returns:** `bool` — `True` when the result was set by this call, `False` when the future was already done.
+- **Raises:** nothing; a done or cancelled future is left untouched, and the `concurrent.futures.InvalidStateError` from the cancellation race is swallowed.
+- **Description:** Settle `future` with `value` at most once, the value-side twin of `settle_exception` and used beside it by `chain`. No exception normalisation is applied, because a value is not an exception. Module-level only; it is not in the facade.
 
 ### `chain`
 
@@ -377,13 +390,13 @@ def cancel_pending(futures) -> int
 ### `collect`
 
 ```python
-def collect(structure)
+def collect(structure, *, resolve=None)
 ```
 
-- **Parameters:** `structure` — a nested `list`/`tuple`/`dict` of futures and plain values.
-- **Returns:** the same shape and order with every `concurrent.futures.Future` leaf replaced by its `result()`; other leaves pass through unchanged.
-- **Raises:** whatever a collected future's `result()` raises; it propagates.
-- **Description:** Rebuild a container shape from futures that have already been submitted. Dict keys are not walked, and `GraphFuture` is not a `concurrent.futures.Future`, so it is not a collected leaf.
+- **Parameters:** `structure` — a nested `Mapping`/`list`/`tuple`/`set`/`frozenset` of leaves and plain values; `resolve` (keyword-only, optional) — a callable applied to each non-container leaf.
+- **Returns:** the same container shape with every leaf replaced by `resolve(leaf)`. `list` stays a list; a `tuple` stays a tuple, and a namedtuple or a tuple subclass whose constructor accepts the item sequence is rebuilt as its own type, falling back to a plain tuple when that construction fails; `set` and `frozenset` keep their type; any `Mapping`, including a non-dict one such as `MappingProxyType`, becomes a plain `dict`.
+- **Raises:** whatever the resolver raises — by default a future's own exception, including `concurrent.futures.CancelledError`; it propagates.
+- **Description:** Rebuild a container shape from futures that have already been submitted. The default resolver is `Future.result()` for a `concurrent.futures.Future` and the value itself for any other leaf, so `GraphFuture` is not collected; a given `resolve` replaces that hook and is called exactly once per non-container leaf. Values are walked and keys are not, so a dict key is never resolved. Traversal order is deterministic for mappings (insertion order) and sequences (item order); a `set` or `frozenset` has no meaningful iteration order, so which of its members is resolved first is unspecified and must not be relied on.
 
 ### `wait_all`
 

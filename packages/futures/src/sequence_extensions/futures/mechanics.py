@@ -1,18 +1,22 @@
 """Generic future mechanics: no policy, no run log, no run identity.
 
 Every helper here is what a caller needs before a scheduling decision exists:
-run one callable with a deadline, forward one settlement into another future,
-cancel what is still pending, read a nested structure of futures, and wait for
-everything. Run policy — attempts, backoff, verdicts, and the audit log — stays
-in ``flow``; this module owns none of it.
+run one callable with a deadline, settle a future with a value or an exception
+at most once, forward one settlement into another future, cancel what is still
+pending, read a nested structure of futures, and wait for everything. Run
+policy — attempts, backoff, verdicts, and the audit log — stays in ``flow``;
+this module owns none of it.
 
 It imports the standard library plus this package's settlement rule, and
 nothing from ``sequence_extensions.flow``, so either layer can adopt it
-without inverting an edge.
+without inverting an edge. ``settle_result`` stays a name of this module and is
+not added to the package facade, because its receiver is a plain
+``concurrent.futures.Future`` rather than a graph object.
 """
 
 import concurrent.futures
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from . import _settlement
@@ -80,6 +84,26 @@ def run_with_timeout(target, timeout, *, thread_name="futures-timeout") -> Timed
     return TimedRun(value=box.get("value"))
 
 
+def settle_result(future, value) -> bool:
+    """Set ``future``'s result unless it is already done; report whether it landed.
+
+    ``False`` when ``future.done()`` already holds — completed, failed, or
+    cancelled — and ``True`` when the result was set now.  The shared
+    settlement rule applies to a value as well: a future settles at most once,
+    so a ``concurrent.futures.InvalidStateError`` from the cancellation race is
+    swallowed and reported ``False``.  A value is not normalised — only an
+    exception needs that — so this composes with :func:`settle_exception`
+    rather than replacing it.
+    """
+    if future.done():
+        return False
+    try:
+        future.set_result(value)
+    except concurrent.futures.InvalidStateError:
+        return False
+    return True
+
+
 def chain(source, target):
     """Settle ``target`` with ``source``'s outcome when ``source`` settles.
 
@@ -99,10 +123,7 @@ def chain(source, target):
         except BaseException as exc:
             _settlement.settle_exception(target, exc)
             return
-        try:
-            target.set_result(value)
-        except concurrent.futures.InvalidStateError:
-            pass
+        settle_result(target, value)
 
     source.add_done_callback(forward)
     return target
@@ -126,22 +147,57 @@ def cancel_pending(futures) -> int:
     return cancelled
 
 
-def collect(structure):
-    """Replace every future leaf in ``structure`` with its ``result()``.
+def _default_resolve(value):
+    """Resolve a leaf: a future's ``result()``, any other value unchanged."""
+    if isinstance(value, concurrent.futures.Future):
+        return value.result()
+    return value
 
-    Nested ``list``, ``tuple``, and ``dict`` values are walked and rebuilt with
-    the same shape and order; any other leaf, including a dict key, passes
-    through unchanged.  An exception raised by a future propagates.
+
+def collect(structure, *, resolve=None):
+    """Rebuild ``structure`` with every non-container leaf passed to ``resolve``.
+
+    ``resolve`` is called exactly once per leaf, in traversal order, and its
+    exception propagates.  The default resolver returns
+    ``concurrent.futures.Future.result()`` for a future and the value itself
+    for anything else; ``GraphFuture`` is not a
+    ``concurrent.futures.Future``, so it is not resolved by default.
+
+    Containers keep their shape: ``list`` stays a list, ``tuple`` a tuple
+    (a namedtuple, and a tuple subclass whose constructor accepts the item
+    sequence, are rebuilt as their own type, else as a plain tuple), ``set``
+    and ``frozenset`` keep their type, and any ``Mapping`` — including a
+    non-dict one such as ``MappingProxyType`` — becomes a plain ``dict``.
+    Values are walked and keys are not: a dict key is never passed to
+    ``resolve``.
+
+    Traversal order is deterministic for mappings (insertion order) and
+    sequences (item order).  A set or frozenset has no meaningful iteration
+    order, so which leaf ``resolve`` sees first there is unspecified and must
+    not be relied on; only the resulting set's membership is defined.
     """
-    if isinstance(structure, concurrent.futures.Future):
-        return structure.result()
-    if isinstance(structure, dict):
-        return {key: collect(value) for key, value in structure.items()}
-    if isinstance(structure, list):
-        return [collect(item) for item in structure]
-    if isinstance(structure, tuple):
-        return tuple(collect(item) for item in structure)
-    return structure
+    if resolve is None:
+        resolve = _default_resolve
+    return _collect(structure, resolve)
+
+
+def _collect(value, resolve):
+    """Walk one ``value``: containers rebuilt, leaves resolved once."""
+    if isinstance(value, Mapping):
+        return {key: _collect(item, resolve) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_collect(item, resolve) for item in value]
+    if isinstance(value, tuple):
+        items = [_collect(item, resolve) for item in value]
+        if hasattr(value, "_fields"):
+            return type(value)(*items)
+        try:
+            return type(value)(items)
+        except Exception:
+            return tuple(items)
+    if isinstance(value, (set, frozenset)):
+        return type(value)(_collect(item, resolve) for item in value)
+    return resolve(value)
 
 
 def wait_all(futures) -> None:

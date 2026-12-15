@@ -8,6 +8,7 @@ import weakref
 from ._errors import CycleError
 from ._node import GraphFuture
 from ._traversal import iter_postorder
+from .mechanics import cancel_pending
 
 # Every GraphPool still alive, so the atexit handler can shut down lazily
 # created executors of pools used without ``with``.
@@ -104,9 +105,7 @@ class GraphPool:
             self._shutdown = True
             nodes = list(self._nodes)
             executor = self._executor
-        for node in nodes:
-            if not node.future.done():
-                node.future.cancel()
+        cancel_pending(node.future for node in nodes)
         if executor is not None:
             executor.shutdown(wait=True, cancel_futures=True)
             with self._bind_lock:

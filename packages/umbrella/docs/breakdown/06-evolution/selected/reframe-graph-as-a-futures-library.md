@@ -2,7 +2,7 @@
 id: IMP-042
 type: imp
 title: Reframe graph as a futures library
-summary: Rename the second distribution to futures, publish eleven names, move six generic future mechanics down from flow, and measure the engine core on flow alone
+summary: Rename the second distribution to futures, publish eleven names, and move the generic future mechanics down from flow
 date: 2026-12-15
 status: selected
 ---
@@ -40,7 +40,7 @@ Four parts, one change.
 
 Stays in `flow`: the attempt loop, backoff scheduling, the run log, the verdict, `drain`'s audit barrier, `dependency_failure`'s cause walk, and the ruling that a timed-out attempt is abandoned. They look mechanical and are not.
 
-**4. Budget.** `graph` leaves the engine core, so the 5,000-line budget (`DR-021`) measures `flow` alone (4,497 lines today). The guardrail test counts nothing and passes vacuously (`packages/umbrella/tests/test_contracts.py:34-39`); it is repaired to count real `flow` source files. The futures library keeps its own discipline: zero runtime dependencies, standard library only, no sibling imports.
+**4. No size budget.** The 5,000-line rule (`DR-021`) is scrapped: a line count measured the wrong thing, and a library that exists to absorb duplicated mechanics grows as it does so. The guardrail test is deleted rather than repaired. What remains is structural, not numeric: zero runtime dependencies, standard library only, no sibling imports, and adoption bounded by what is genuinely generic.
 
 Consequences and risks:
 
@@ -51,4 +51,4 @@ Consequences and risks:
 
 Non-goals: no seventh distribution; no flow policy moved down; `ext`, `runner`, and `gui` are untouched except for the rename.
 
-Verification: the full workspace suite green, `ruff check packages tests`, an eleven-name contract test, and a guardrail that fails when `flow` exceeds 5,000 lines.
+Verification: the full workspace suite green, `ruff check packages tests`, an eleven-name contract test, and `flow` calling the library instead of keeping its own copies.
