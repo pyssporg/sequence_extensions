@@ -9,13 +9,19 @@ status: current
 
 # How the GUI stays decoupled from the engine
 
+## Purpose
+
+The reader checking the engine border uses this leaf to see why the GUI depends on the engine one way only; without it, the GUI looks entitled to reach into engine internals.
+
+---
+
 One repository ships six distributions, and the dependency runs one way: the GUI imports the engine, never the reverse.
 
-- **Six distributions:** the umbrella `sequence-extensions-flow` (`packages/umbrella`) installs the four engine distributions and pulls the GUI through its `gui` extra; the engine distributions declare no third-party runtime dependencies.
-- **Install:** `pip install "sequence-extensions-flow[gui]"` adds the GUI; the base install stays standard-library only.
-- **Import packages:** `packages/*/src/sequence_extensions` holds the engine sections and runner; `packages/gui/src/seq_ext_gui` is the GUI, its own distribution.
-- **GUI deps:** the GUI distribution carries `fastapi`, `uvicorn[standard]`, and `jsonschema`; the umbrella's `gui` extra adds that distribution.
-- **Versions:** each distribution carries its own version; the umbrella's `sequence_extensions.__version__` matches the `v*` tag, and `seq_ext_gui` carries its own.
-- **Interface:** the public headless run API — `HeadlessRun`, `load_flow_module`, `select_flow`, `require_plan_document`, `run_flow` — plus `find_nodes`, with the published `flow-plan/3` JSON Schema as the only document model (`INFO-049`).
-- **Boundary:** `run_flow` owns loading, selection, the schema gate, graph construction, `FlowExecutor.override`, execution, and run projection; the GUI keeps root-seed validation, edit-diff warnings, wire annotation, and schema-artifact validation and form metadata.
-- **Direction:** the engine imports nothing from `seq_ext_gui`; the direction is enforced, not conventional.
+- The umbrella `sequence-extensions-flow` (`packages/umbrella`) installs the four engine distributions and pulls the GUI through its `gui` extra; the engine distributions declare no third-party runtime dependencies.
+- `pip install "sequence-extensions-flow[gui]"` adds the GUI, and the base install stays standard-library only.
+- `packages/*/src/sequence_extensions` holds the engine sections and runner, and `packages/gui/src/seq_ext_gui` is the GUI, its own distribution.
+- The GUI distribution carries `fastapi`, `uvicorn[standard]`, and `jsonschema`; the umbrella's `gui` extra adds that distribution.
+- Each distribution carries its own version; the umbrella's `sequence_extensions.__version__` matches the `v*` tag, and `seq_ext_gui` carries its own.
+- The interface is the public headless run API — `HeadlessRun`, `load_flow_module`, `select_flow`, `require_plan_document`, `run_flow` — plus `find_nodes`, with the published `flow-plan/3` JSON Schema as the only document model.
+- `run_flow` owns loading, selection, the schema gate, graph construction, `FlowExecutor.override`, execution, and run projection; the GUI keeps root-seed validation, edit-diff warnings, wire annotation, and schema-artifact validation and form metadata.
+- The engine imports nothing from `seq_ext_gui`; the direction is enforced, not conventional.

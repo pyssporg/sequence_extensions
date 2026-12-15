@@ -9,12 +9,18 @@ status: current
 
 # What is out of scope
 
+## Purpose
+
+The reader deciding what the local GUI refuses uses this leaf to keep scope bounded; without it, scheduling, code editing, and multi-user service look like GUI work.
+
+---
+
 The GUI is a local single-user preview and run tool; scheduling, code editing, history, and multi-user service stay out.
 
-- **Local single user:** binds `127.0.0.1:8765` by default; no accounts, roles, or auth (`REQ-002`, `INFO-039`).
-- **Editable surface:** the `flow-plan/3` JSON document is edited in memory and imported or exported; `.py` files are read-only and the GUI writes no project files (`INFO-037`).
-- **No node-code editing:** the author edits the `@node` module outside the GUI (`INFO-026`).
-- **No scheduling or HPC:** each run starts from the browser; batch, cron, and HPC submission stay with `flow-runner` (`INFO-028`).
-- **No run-history database:** each job writes its own directory under `.seq_ext_gui/jobs`; no cross-run query (`INFO-044`).
-- **No plotting:** the graph shows node dependencies only, not result data (`INFO-035`).
-- **No cross-platform promise:** process-group cancel is POSIX; Windows and macOS stay unverified (`INFO-030`).
+- The GUI binds `127.0.0.1:8765` by default and has no accounts, roles, or auth.
+- The `flow-plan/3` JSON document is edited in memory and imported or exported; `.py` files are read-only and the GUI writes no project files.
+- The author edits the `@node` module outside the GUI, because node-code editing is not part of the GUI (Who uses the GUI) `INFO-026`.
+- Each run starts from the browser; batch, cron, and HPC submission stay with `flow-runner` (How the GUI relates to the engine and CLI) `INFO-028`.
+- Each job writes its own directory under `.seq_ext_gui/jobs`, with no run-history database and no cross-run query.
+- The graph shows node dependencies only, not result data, so there is no plotting.
+- Process-group cancel is POSIX only, so Windows and macOS stay unverified.

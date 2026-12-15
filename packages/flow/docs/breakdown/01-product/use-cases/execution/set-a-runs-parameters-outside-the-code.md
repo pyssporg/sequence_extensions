@@ -49,10 +49,7 @@ change.
 **The evidence** is `packages/flow/tests/test_plan_document.py`;
 `packages/flow/tests/test_options.py`; `packages/runner/tests/test_runner.py`.
 
-**Where it fits.** The plan's shape, per-step policy, and root input surface are
-(See a flow before it runs) `CP-031`. Flow selection is external to the
-document, in (Start runs from a shell or pipeline) `CP-028`. The decision and
-its alternatives are (Run-options decision) `DR-017` (supersedes `DR-015`).
+**Where it fits.** The plan's shape and per-step policy are (See a flow before it runs) `CP-031`, and its root input surface is (See the settable inputs of a flow before a run) `CP-086`. Flow selection is external to the document, in the runner package's shell entry point. The run-options decision and its alternatives are recorded in the product-wide decision archive.
 
 **Where it strains.** The document does not choose which flow to run, does not
 carry executor settings, and cannot override a value the flow binds explicitly.

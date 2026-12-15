@@ -42,7 +42,7 @@ virtualenv. The committed e2e golden fixture guard is active.
 - `test_pickle_transport.py` proves the node-function pickle alias registration and import failure paths.
 - `test_plan_schema.py` proves draft 2020-12 validation, rejection cases, unknown-edge rejection, and checked-in artifact drift.
 - `test_examples.py` proves the `campaign`, `policies`, `run_log`, `plan_workflow`, `process_nodes`, and `cancel` examples.
-- `e2e/test_flows.py` proves the committed reference logs and artifacts, determinism, and the separate regeneration phase.
-- `e2e/test_policy.py` proves the golden carries provenance and cannot be rewritten silently.
+- `packages/flow/tests/e2e/test_flows.py` proves the committed reference logs and artifacts, determinism, and the separate regeneration phase.
+- `packages/flow/tests/e2e/test_policy.py` proves the golden carries provenance and cannot be rewritten silently.
 
 INFO-014 owns stress-hardening findings; workspace marker policy lives at root tests, not in this package.

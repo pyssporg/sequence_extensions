@@ -9,10 +9,13 @@ status: current
 
 # Stress-hardening findings and dispositions
 
-Adversarial probes ran against 3.0.0: fork-isolated cases, hard timeouts, hash-seed subprocesses.
-Most regression probes live in `packages/flow/tests/test_hardening.py`; the O2 and O8 probes are recorded in `packages/runner/tests/test_runner.py`.
-Every item is fixed or documented; every fix has a named regression test.
-The release decision is `DR-019`.
+## Purpose
+
+The engineer judging a hardening fix uses this node to see each adversarial finding, its disposition, and its regression evidence; without it, a fixed hang or determinism hole has no recorded proof.
+
+---
+
+Adversarial probes ran against 3.0.0: fork-isolated cases, hard timeouts, hash-seed subprocesses. Every item is fixed or documented; every fix has a named regression test. The limits, regression verification, and boundaries of this record are (Stress-hardening limits and verification) `INFO-060`.
 
 ## Findings
 
@@ -36,25 +39,3 @@ The release decision is `DR-019`.
 | O7 | low | `gather` outside a run and unbound `GraphFuture.result()` block forever | Both raise `RuntimeError` with guidance. `test_gather_outside_a_run_raises`, `test_unbound_graph_future_result_raises` |
 | O8 | low | An import-time exception escapes instead of being reported as a usage error | Usage error (exit 2). `test_runner_import_time_exception_is_a_usage_error` |
 | O9 | low | `filter(node=...)` also matches `run_start` | Documented; pass `record="node"`. `test_filter_node_includes_run_start_unless_record_is_node` |
-
-## Limits
-
-- O6 is inherent: the engine cannot see which thread created another.
-- O9 is field-selection semantics; it is documented, not changed.
-- The fixed-clock cross-process lock uses POSIX `flock`; Windows keeps the in-process lock.
-- A thread a node body starts does not inherit the run `ContextVar`.
-
-## Verification
-
-- The suite map and current snapshot are owned by (How the flow suite is organised) `TEST-005`.
-- `pytest packages/flow/tests/test_hardening.py` - 38 regressions; `pytest packages/runner/tests/test_runner.py` - the O2/O8 regressions.
-- `ruff check packages tests` - clean.
-- `UPDATE_REF=1 pytest packages/flow/tests/e2e` - reference logs regenerated for D1/D5.
-
-## Owns
-- The stress-hardening finding list, dispositions, and regression evidence.
-
-## Excludes
-- Engine semantics: `INFO-011`.
-- Test strategy: `INFO-006`.
-- Release decision: `DR-019`.

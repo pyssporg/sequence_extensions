@@ -6,7 +6,7 @@ version = "1.0"
 
 [layout]
 # Cold-storage decision archive (ZIP): records at the zip root, tombstones
-# under its deprecated/ namespace, reached only via `pb archive`.
+# under its deprecated/ namespace, reached only via `bdf archive`.
 archive = "../archive/archive.zip"
 # The breakdown root is packages/umbrella/docs/breakdown/, four levels below the
 # repo root, so record `artifacts:` paths (src/..., tests/...) resolve from the
@@ -16,7 +16,7 @@ repo_root = "../../../.."
 [registers]
 # Archive mode resolves these relative to the archive's parent
 # (packages/umbrella/docs/archive/). Flat names: a "decisions/README.md" index
-# would create packages/umbrella/docs/archive/decisions/, which hijacks pb root
+# would create packages/umbrella/docs/archive/decisions/, which hijacks bdf root
 # discovery from the repo root (find_root probes for a decisions/ dir before
 # packages/umbrella/docs/breakdown/pb.toml).
 index = "README.md"

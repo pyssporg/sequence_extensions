@@ -9,6 +9,12 @@ status: current
 
 # Node body and future consumption
 
+## Purpose
+
+The engineer writing a node body uses this node to know a pending future cannot be consumed inside that body and which fan-out shape is supported; without it, a body deadlocks or breaks at run time.
+
+---
+
 A node body owns its work: it receives resolved arguments, may submit, and may
 return a value, a node handle, or a container of handles. It cannot read a
 pending node's value in place; that is a deliberate contract, not a missing
@@ -22,7 +28,7 @@ feature.
   of deadlocking (the generic `GraphFuture` guard hook enforces this at the
   futures border), so a body cannot block on work it just submitted.
 - A body cannot iterate a node handle either; fan-out width is fixed when the
-  body runs, not discoverable before it (`IMP-023`).
+  body runs, not discoverable before it.
 - `gather` resolves the handles inside a value, preserving its shape, so
   fan-in stays future-first.
 

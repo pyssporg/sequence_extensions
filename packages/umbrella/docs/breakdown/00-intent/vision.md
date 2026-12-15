@@ -9,64 +9,16 @@ status: current
 
 # 00-intent — Vision & Goals
 
-## Vision
+## Purpose
 
-- Parallel, deterministic, fully audited campaign execution — local or at HPC.
-- "Verify what happened" outranks "re-run what happened": the run log is the product.
-- Campaigns are ordinary Python: functions, loops, decorators. No representation to learn.
+The maintainer or integrator deciding why the workspace exists uses this node to see its vision, goal, and requirements; without it, direction and success criteria have no single owner.
 
-## Goal
+---
 
-A zero-dependency, embeddable mini flow engine:
+The workspace exists to make campaign execution parallel, deterministic, and fully audited, local or at HPC. "Verify what happened" outranks "re-run what happened": the run log is the product, and campaigns stay ordinary Python functions, loops, and decorators with no representation to learn.
 
-- Parallelism, local and bounded:
-  - worker threads by default (`CP-017`, `CP-021`)
-  - worker processes for CPU-bound tasks (`CP-022`)
-  - flows run side by side in one process (`CP-023`)
-- HPC through recipes, not adapters (`INFO-012`):
-  - a task that sbatches and polls
-  - the engine ships no scheduler integration
-- Deterministic operations:
-  - retry, backoff, and timeout declared on the task (`CP-019`)
-  - same code and inputs give the same verdict
-- Audit (`CP-020`):
-  - every attempt, failure, and skip in one JSON-lines file per run
-  - the log is complete the moment a flow returns
+The goal is a zero-dependency, embeddable mini flow engine with local bounded parallelism (worker threads by default, worker processes for CPU-bound tasks, and flows run side by side in one process), HPC through recipes rather than adapters (a task that sbatches and polls, with no scheduler integration), deterministic operations (retry, backoff, and timeout declared on the task so the same code and inputs give the same verdict), and audit of every attempt, failure, and skip in one JSON-lines file per run that is complete the moment a flow returns.
 
-## Requirements
+The requirements are that independent tasks run concurrently with bounded concurrency, the run log is complete the moment a flow returns, the workspace has zero runtime dependencies on Python >= 3.11, and a construct-only plan pass yields the pre-execution DAG and its parameter surface without executing any node.
 
-- Independent tasks run concurrently; concurrency is bounded.
-- The run log is complete the moment a flow returns.
-- Zero runtime dependencies; Python >= 3.11.
-- A construct-only plan pass yields the pre-execution DAG and its parameter
-  surface without executing any node (`IMP-023`).
-
-## Library Boundary Commitment
-
-- A library border carries a standard artifact first when one exists.
-- If no standard covers the need, only a documented public API type may cross;
-  internal modules, private objects, and adapter-only structures never do.
-- A node payload is data the caller already owns. The engine does not reach
-  into another project's internals to build or interpret it.
-
-## Out of scope
-
-- Replay by re-execution: the log proves what ran; re-running is a fresh run.
-- Distributed execution: recipes only — no scheduler adapters, no cluster runtime.
-- Workflow XML, node trees, adaptation, artifact store.
-
-## Success criteria
-
-- A six-case simulated campaign runs parallel, retries its flaky case, and yields one verdict plus a complete audit log (acceptance test).
-- The audit log is diffable, greppable, and readable without the code beside it.
-
-## Owns
-
-- Vision, goal, requirements, out-of-scope, success criteria.
-
-## Excludes
-
-- Capability catalog: `INFO-010`.
-- Engine design: `INFO-011`.
-- Direction pointers and open candidates: `INFO-013`.
-- Recorded decisions: the archive, per `DR-006`.
+The success criteria are that a six-case simulated campaign runs parallel, retries its flaky case, and yields one verdict plus a complete audit log, and that the audit log is diffable, greppable, and readable without the code beside it.

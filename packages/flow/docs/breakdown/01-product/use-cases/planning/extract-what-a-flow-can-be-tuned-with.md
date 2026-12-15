@@ -18,8 +18,9 @@ current home.
 
 ---
 
-The settable-input survey is (See a flow before it runs) `CP-031`: that plan
-lists every input on the flow and each step with its type, whether it is
-required, and its default, and names no value supplied by another step as
-settable. Keeping a second list duplicated one fact; choosing values stays with
-(Override an input for one node occurrence) `CP-033`.
+The settable-input survey is (See the settable inputs of a flow before a run)
+`CP-086`: that plan lists every input on the flow and each step with its type,
+whether it is required, and its default, and names no value supplied by another
+step as settable. Keeping a second list duplicated one fact; the pre-run plan
+that carries it is (See a flow before it runs) `CP-031`, and choosing values
+stays with (Override an input for one node occurrence) `CP-033`.

@@ -1,0 +1,34 @@
+---
+id: INFO-058
+type: info
+title: Flow policy and parameters
+summary: Policy precedence field by field, read-only code-bound parameters, and executor keywords that never enter records
+date: 2026-12-15
+status: current
+---
+
+# Flow policy and parameters
+
+## Purpose
+
+The engineer resolving or overriding node policy uses this node to know policy precedence, read-only parameter rules, and executor keywords; without it, overrides land on the wrong layer or enter records.
+
+---
+
+Policy precedence is explicit code override (`override(policy=...)`), then plan
+policy, then an `@node` keyword, then the built-in default. The log records the
+effective values and each field's source (`code`, `plan`, `node`, `builtin`).
+
+A code-bound parameter is read-only with its reason; an override naming it is
+refused before the run. A dependency-supplied parameter is read-only (`supplied
+by another step`); a parameter forwarded from another node's parameter remains
+settable.
+
+There is no global configuration and no run-options object: executor keywords
+are `pool`, `max_workers`, `process_workers`, `log`, `summary`, `fixed_clock`,
+and `name`. Option values never enter records; `fixed_clock` shapes the log.
+
+This node owns the layer's policy semantics and executor option surface, and
+excludes the futures library, which owns retry, backoff, timeout, process kill,
+and attempt callbacks. The public engine split is (Flow engine — graph value,
+executor service, and the run log) `INFO-011`.

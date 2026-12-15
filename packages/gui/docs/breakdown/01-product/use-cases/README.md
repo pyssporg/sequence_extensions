@@ -1,25 +1,25 @@
 # Use cases — the GUI
 
-The browser is presentation and a process boundary over the core; it does not own a second set of workflow capabilities. This folder lists the core use cases the GUI must realize and the GUI-only behavior that has no core owner. Its capability leaves are (See the plan as a simple graph) `CP-038`, which owns presentation, plus the browser journey (Watch a run while it runs) `CP-062`.
+The browser is presentation and a process boundary over the core; it does not own a second set of workflow capabilities. This folder holds the GUI capability leaves and records how the browser realizes the core use cases and its own behaviour where the core has no owner.
 
 ## Core use cases
 
 | Order | Core use case | GUI realization |
 |---|---|---|
-| 1 | (See a flow before it runs) `CP-031` | Draw the plan as a simple graph and list every settable input with its type and default; code-bound values stay read-only. |
-| 2 | (Override an input for one node occurrence) `CP-033` | Edit one occurrence; code-bound values stay read-only. |
-| 3 | (See an override's effect before the run) `CP-034` | Re-evaluate and show the new plan. |
-| 4 | (Set a flow's parameters outside the code) `CP-026` | Apply the edited plan to the run. |
-| 5 | Execution use cases `CP-016`..`CP-027`, `CP-029`, `CP-030` | Execute the selected flow; show the outcome (`CP-024`). |
-| 6 | (Save and load an inspection plan) `CP-055` | Export and import the plan document. |
+| 1 | See a flow before it runs | Draw the plan as a simple graph and list every settable input with its type and default; code-bound values stay read-only. |
+| 2 | Override an input for one node occurrence | Edit one occurrence; code-bound values stay read-only. |
+| 3 | See an override's effect before the run | Re-evaluate and show the new plan. |
+| 4 | Set a flow's parameters outside the code | Apply the edited plan to the run. |
+| 5 | Execution use cases | Execute the selected flow; show the outcome. |
+| 6 | Save and load an inspection plan | Export and import the plan document. |
 
 ## GUI-only behavior
 
-- Load and select a flow from the project root; the core has no loader.
-- Stream the log while the run runs; `CP-020` makes the log complete when the run returns (Watch a run while it runs) `CP-062`.
-- Hard-stop a running subprocess; run cancellation is `CP-056`, and the server keeps serving.
-- Switch the project root without a restart.
+- The browser loads and selects a flow from the project root; the core has no loader.
+- The log streams while the run runs, while the core makes the log complete when the run returns (Watch a run while it runs) `CP-062`.
+- The browser hard-stops a running subprocess, and the server keeps serving.
+- The project root can switch without a restart.
 
 ## How to read this folder
 
-Enter through `INDEX.md`; `CP-038` owns the simple plan view, `CP-062` owns live progress, and this list owns the mapping to the core.
+Enter through `INDEX.md`; the capability leaves own the simple plan view and live progress, and this page owns the mapping to the core.

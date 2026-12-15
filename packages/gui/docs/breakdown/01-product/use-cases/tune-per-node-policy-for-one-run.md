@@ -29,33 +29,8 @@ The operator selects one plan occurrence and edits its retry, retry-delay, or ti
 4. A policy value equal to the fresh plan is not sent, and a stale identity is skipped with a warning.
 5. Node parameters the flow binds in code are disabled and noted read-only in the same editor.
 
-**The evidence** is `packages/gui/tests/test_static.py:419-425`, which checks
-the policy setter and the one-occurrence edit; and `:427-465`, which runs both
-setters and proves a sibling's policy keeps its value.
-`packages/gui/tests/test_engine.py:124-148` proves an override with a policy
-change targets one identity, and `:75-122` proves that policy edit reaches the
-plan while its siblings keep their defaults; `:150-190` proves an unchanged
-value is not sent and a stale identity is skipped with a warning. The
-read-only node parameter is proven at `test_engine.py:57-73` and disabled in
-the editor at `app.js:855-861`, `:897-960`. No test clicks a policy input in a
-browser, no test asserts the browser payload carries `policy`
-(`app.js:659-671` is source only), and no test asserts a read-only policy
-field, because none exists: the policy fields at `app.js:1062-1112` are always
-editable.
+**The evidence** is `packages/gui/tests/test_static.py:419-425`, which checks the policy setter and the one-occurrence edit; `:427-465`, which runs both setters and proves a sibling's policy keeps its value; and `packages/gui/tests/test_engine.py:124-148`, which proves an override with a policy change targets one identity. `:75-122` proves that policy edit reaches the plan while its siblings keep their defaults; `:150-190` proves an unchanged value is not sent and a stale identity is skipped with a warning. The read-only node parameter is proven at `test_engine.py:57-73` and disabled in the editor at `app.js:855-861`, `:897-960`. No test clicks a policy input in a browser, no test asserts the browser payload carries `policy` (`app.js:659-671` is source only), and no test asserts a read-only policy field, because none exists: the policy fields at `app.js:1062-1112` are always editable.
 
-**Where it fits.** It sits beside (Set a run's inputs in the browser) `CP-084`
-in the node editor for the plan (See the plan as a simple graph) `CP-038`
-draws, and before (Start a run and read its verdict) `CP-085`. It tunes the
-same run that (Watch a run while it runs) `CP-062` shows, and that run can be
-stopped with (Cancel a running job) `CP-087`.
+**Where it fits.** It sits beside (Set a run's inputs in the browser) `CP-084` in the node editor for the plan (See the plan as a simple graph) `CP-038` draws, and before (Start a run and read its verdict) `CP-085`. It tunes the same run that (Watch a run while it runs) `CP-062` shows, and that run can be stopped with (Cancel a running job) `CP-087`.
 
-**Where it strains.** The read-only rule covers node parameters the flow binds,
-not policy: the editor marks every policy field editable (`app.js:1062-1112`),
-and a value the flow sets in its decorator is not distinguished. The edit is
-per run only in the sense that it lives in the in-memory plan and never in the
-module (`app.js:648-682`); exporting the plan writes it to `plan.json`, and an
-import re-applies it (`app.js:731-750`; `engine.py:217-298`). The edit also
-stays for later Executes until the plan is replaced or re-Evaluated, so it is
-not scoped to one execution. The graph keeps
-the policy text from the last plan until re-Evaluate, so a just-edited policy
-can disagree with what the graph shows (`app.js:1048-1106`; `graph.js:257-263`).
+**Where it strains.** The read-only rule covers node parameters the flow binds, not policy: the editor marks every policy field editable (`app.js:1062-1112`), and a value the flow sets in its decorator is not distinguished. The edit is per run only in the sense that it lives in the in-memory plan and never in the module (`app.js:648-682`); exporting the plan writes it to `plan.json`, and an import re-applies it (`app.js:731-750`; `engine.py:217-298`). The edit also stays for later Executes until the plan is replaced or re-Evaluated, so it is not scoped to one execution. The graph keeps the policy text from the last plan until re-Evaluate, so a just-edited policy can disagree with what the graph shows (`app.js:1048-1106`; `graph.js:257-263`).

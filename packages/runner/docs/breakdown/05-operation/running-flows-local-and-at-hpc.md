@@ -9,28 +9,18 @@ status: current
 
 # Running flows — local and at HPC
 
-A flow runs on one machine: its own bounded thread pool, its run log on that machine (`INFO-007`).
+## Purpose
 
-## Local
+The operator planning a local or HPC run uses this leaf to see the pool defaults, recipe pattern, and timeout layering; without it, local limits and scheduler reach are guessed.
 
-- Default pool: 16 workers; `max_workers=` sizes it (`CP-021`).
-- Plain calls run inline in the caller's thread; `.submit()` schedules on the pool.
-- CPU-bound tasks: `FlowExecutor(process_workers=N)` swaps threads for processes — picklable tasks parallelize past the GIL (`CP-022`).
+---
 
-## At HPC
+A flow runs on one machine: its own bounded thread pool, and its run log on that machine.
 
-- The engine ships no scheduler integration; HPC is recipes, not adapters (`INFO-001`).
-- Simulator recipe: `subprocess.run` with its own `timeout` kills a hung tool at the process level — the layer a task `timeout=` cannot reach; the task `timeout=` stays the campaign-level backstop.
-- SLURM recipe: a submit task runs `sbatch --parsable` and returns the job id; a poll task runs `sacct`, with `retries` large and `retry_delay_seconds` matching the poll interval.
-- A non-zero exit maps to `RuntimeError`; the run log records it, retry policy takes over.
-- Determinism: same inputs, same command line, same output bytes; the run log records the result path plus sha256.
+## Local and HPC
 
-## Owns
+Local runs use a default pool of 16 workers, sized with `max_workers=`. Plain calls run inline in the caller's thread, and `.submit()` schedules work on the pool. For CPU-bound tasks, `FlowExecutor(process_workers=N)` swaps threads for processes so picklable tasks parallelize past the GIL.
 
-- Operational shape of running a flow: local pool, HPC recipes.
+The engine ships no scheduler integration; HPC is recipes, not adapters. A simulator recipe wraps `subprocess.run` with its own `timeout`, which kills a hung tool at the process level — the layer a task `timeout=` cannot reach — while the task `timeout=` stays the campaign-level backstop. A SLURM recipe has a submit task run `sbatch --parsable` and return the job id, and a poll task run `sacct` with `retries` large and `retry_delay_seconds` matching the poll interval. A non-zero exit maps to `RuntimeError`; the run log records it and retry policy takes over. Determinism means the same inputs, command line, and output bytes; the run log records the result path plus sha256.
 
-## Excludes
-
-- Engine semantics and limits: `INFO-011`.
-- Install, test, release: `INFO-007`.
-- Recipe source text: [hpc-recipes.md](/packages/runner/docs/hpc-recipes.md) and the [runner reference](/packages/runner/docs/reference.md), runtime-coupled docs outside this tree.
+This leaf owns the operational shape of running a flow: the local pool and HPC recipes. Engine semantics and limits belong to the flow engine breakdown, and install, test, and release belong to workspace operation outside this leaf. Recipe source text lives in the runner's runtime-coupled docs, `hpc-recipes.md` and `reference.md`, outside this tree.

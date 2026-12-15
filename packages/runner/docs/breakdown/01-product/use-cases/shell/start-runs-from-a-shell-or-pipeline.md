@@ -45,11 +45,11 @@ where it asked for one.
 5. On exit, the run's verdict and the log location are reported, and the run
    log is complete.
 
-**The evidence** is `packages/runner/tests/test_runner.py`.
+**The evidence** is `packages/runner/tests/test_runner.py:104`.
 
-**Where it fits.** Plan format, precedence, and inputs are (Set a run's
-parameters outside the code) `CP-026`; embedding as a library is (Embed the
-engine in a host application) `CP-027`.
+**Where it fits.** Plan format, precedence, and inputs are the engine's
+parameter-outside-code contract; embedding as a library is the engine's
+host-application contract.
 
 **Where it strains.** It starts a run on the machine where the command is typed;
 it does not itself reach HPC.

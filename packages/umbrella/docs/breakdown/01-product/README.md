@@ -1,19 +1,9 @@
 # 01-product — Product
 
-What users need — the use-case catalog and capability leaves for the futures library, the flow library, the standalone `flow-runner` application, the headless run unit, and the browser, stated in user-observable terms with acceptance and evidence.
+This folder holds what users need — the use-case catalog and capability leaves by delivery surface: the futures library, the flow library, the standalone `flow-runner` application, the headless run unit, and the browser, stated in user-observable terms with acceptance and evidence. The capability leaves live in their owning package breakdowns; this store owns the cross-package catalog.
 
-## Ask
+The folder holds needs only, not the delivered surface or design (architecture), not how the code is written (implementation), and not scope or vision (intent). The GUI-wide product requirement stays in the GUI package breakdown.
 
-"What do users need?" — the futures leaves (`/packages/futures/docs/breakdown/01-product/use-cases/`, `CP-066`..`CP-069`), the core engine use cases (`/packages/flow/docs/breakdown/01-product/use-cases/`, `CP-016`..`CP-027`, `CP-029`, `CP-030`, `CP-056`, `CP-045`, `CP-049`, `CP-051`, `CP-055`), the planning journeys (`/packages/flow/docs/breakdown/01-product/use-cases/planning/`, `CP-031`..`CP-035`), the shell application (`CP-028`, `/packages/runner/docs/breakdown/01-product/use-cases/shell/`), the headless run unit (`CP-057`, `/packages/runner/docs/breakdown/01-product/use-cases/headless/`), the GUI simple plan view (`CP-038`), live progress (`CP-062`) and the browser realization list (`/packages/gui/docs/breakdown/01-product/use-cases/README.md`), and the one GUI requirement (`/packages/gui/docs/breakdown/01-product/`, `REQ-002`).
+## How to read this folder
 
-## When to Read
-
-- Before promising or changing a capability.
-- When an integrator asks what the futures library, the flow library, the shell, or the GUI must do for its users.
-
-## Boundary
-
-- Holds the needs only.
-- Not the delivered surface or the design: `02-architecture/`.
-- Not how the code is written: `03-implementation/`.
-- Scope and vision: `00-intent/` (INFO-001).
+Enter through `INDEX.md`; open the catalog for where each capability group lives, or the use-cases folder for the package-surface map. Read before promising or changing a capability, or when an integrator asks what a surface must do for its users.

@@ -4,4 +4,4 @@ The headless run API is the minimal importable unit that loads a flow module, se
 
 ## How to read this folder
 
-Enter through `INDEX.md`; the leaves state the host-program entry point, discovery of what a module can run, a plan produced without executing a node, and the verdict of a finished unit; the core library contract lives under `/packages/flow/docs/breakdown/01-product/use-cases/README.md`.
+Enter through `INDEX.md`; the leaves state the host-program entry point, discovery of what a module can run, a plan produced without executing a node, and the verdict of a finished unit; the core library contract lives in the flow package breakdown.

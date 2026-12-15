@@ -2,7 +2,7 @@
 id: INFO-056
 type: info
 title: Why flow exists
-summary: Declared policy, run identity, and one complete JSON-lines log are one reason; a campaign stays verifiable after it runs
+summary: Declared policy, run identity, and one complete JSON-lines log are one engine reason; a campaign stays verifiable after it runs
 date: 2026-12-10
 status: current
 ---
@@ -53,21 +53,4 @@ The graph document keeps that shape before execution: `FlowExecutor.export`
 yields the `flow-plan/3` document of the graph and its resolved policy
 node, and `FlowExecutor.construct(node, plan=...)` rebuilds the graph from that
 document to run it, so the pre-run plan and the post-run log describe one
-campaign.
-
-`flow` refuses four things:
-
-1. The runtime dependency set stays empty; the standard library is the only
-   support.
-2. The package imports and declares only the futures library; the layer order
-   and the one-way rule live in the [architecture document](/docs/architecture.md).
-3. It is not a scheduler or a distributed runtime; HPC is reached through
-   recipes that submit and poll.
-4. It does not replay a run by re-execution; the log proves what ran, and
-   re-running is a fresh run.
-
-Success means a flow author writes plain functions, passes futures as arguments,
-and gets one diffable JSON-lines log per run without a new dependency;
-`packages/flow/tests/` covers the package; the product-wide vision and success
-criteria stay at the product level, not here. Parallelism stays in process and
-bounded, and the caller owns every payload the engine forwards.
+campaign. What the engine refuses and how success is measured is (What flow refuses and the success measure) `INFO-057`.

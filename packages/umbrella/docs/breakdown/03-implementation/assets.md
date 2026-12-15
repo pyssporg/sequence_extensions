@@ -22,7 +22,7 @@ The workspace is six distributions under `packages/`, each owning its own `pypro
 | Location | Owns |
 | --- | --- |
 | `pyproject.toml` | Workspace tooling: pytest, coverage, markers, ruff; no distribution |
-| `packages/<pkg>/pyproject.toml` | Build metadata, version, console scripts |
+| `packages/<pkg>/pyproject.toml:1` | Build metadata, version, console scripts |
 | `packages/<pkg>/src/` | The package source tree |
 | `packages/<pkg>/tests/` | Tests beside the package they exercise |
 | `packages/<pkg>/docs/breakdown/` | The package breakdown that owns its file and symbol map |
@@ -30,4 +30,4 @@ The workspace is six distributions under `packages/`, each owning its own `pypro
 
 The exact per-file map, entry points, and key config are package facts: the GUI in its implementation layer, `flow` in its implementation layer, and `ext`, `futures`, and `runner` in their package breakdowns. This node owns only the cross-package layout.
 
-Component design is `INFO-003`; engine design is `INFO-011`.
+Component design is `INFO-003`; engine design lives in the flow package's architecture layer.

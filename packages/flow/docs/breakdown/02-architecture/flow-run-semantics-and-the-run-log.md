@@ -1,0 +1,52 @@
+---
+id: INFO-059
+type: info
+title: Flow run semantics and the run log
+summary: Cancellation and failure semantics, run-log record kinds, strict serialization, process mode, log reading, and accepted limits
+date: 2026-12-15
+status: current
+---
+
+# Flow run semantics and the run log
+
+## Purpose
+
+The engineer implementing or auditing run execution uses this node to know run semantics, log record kinds, and accepted limits; without it, cancellation, failure rows, and log guarantees diverge from the implementation.
+
+---
+
+The run owns the executed truth of a run; these semantics and record kinds
+follow from the public split in (Flow engine — graph value, executor service,
+and the run log) `INFO-011`.
+
+- `fixed_clock` reference mode buffers records and flushes at close in canonical
+  order with pinned id, timing, and worker; a fixed path is exclusive across
+  threads and POSIX processes.
+- `run` clears provisional values and recomputes every node; inspection values
+  are never reused.
+- Failures record a `skipped` row with `reason` `dependency failed` naming the
+  nearest failed dependency, or `cancelled (run failed)` for run-cancelled
+  pending work. `failed_nodes` lists non-root error/skipped paths, including
+  fire-and-forget failures.
+- Cancellation uses a caller-owned `threading.Event`; pending work is skipped,
+  running bodies are not preempted in thread mode, child processes are stopped
+  through `GraphFuture.cancel()`, late results do not enter the log, and the run
+  record ends `cancelled` without raising.
+- `blocked` pairs stopped nodes with unresolved dependencies; `children` is the
+  forward complement over argument edges.
+- Run-log records are `run_start`, one `node` record per attempt (`ok`, `error`,
+  `timeout`, `cancelled`, or `skipped` at attempt 0), and `run_end`. A node
+  record carries path, instance, attempt, parent attempt, dependencies,
+  effective policy with sources, inputs, timing, worker, and result/error.
+- Serialization: paths log path plus sha256; `summary=True` logs counts;
+  cyclic/over-deep containers become markers; non-finite floats become typed
+  markers; strict JSON (`allow_nan=False`) survives lone surrogates.
+- Process mode runs each submitted attempt in a fresh `spawn` child; the child
+  buffers its record and the run replays it before `run_end`; a timed-out child
+  is killed and the parent writes its timeout record. Root body runs on the
+  driver; process-mode fan-out is built in the parent.
+
+Log reading, the absent comparison member, and accepted limits are (Flow
+run-log reading and accepted limits) `INFO-062`. This node owns the run
+semantics and log record kinds, and excludes the futures library and the
+use-case catalog.

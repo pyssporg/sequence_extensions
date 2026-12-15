@@ -6,32 +6,32 @@ The engineer or agent changing the flow executor uses this front door to reach i
 
 ## Intent
 
-Why the package exists beside the futures library, and what it refuses to become, is owned by [Why flow exists](00-intent/why-flow-exists.md) `INFO-056`; the product-wide vision stays outside this package breakdown.
+Why the package exists beside the futures library, and what it refuses to become, is owned by Why flow exists `INFO-056` and What flow refuses and the success measure `INFO-057`; the product-wide vision stays outside this package breakdown.
 
 ## Scope
 
-This store owns the flow executor: `@node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, `RunLog`, the JSON-lines run log, `flow-plan/3` graph documents, and process-backed attempts. The engine adds no third-party runtime dependency, depends only on `sequence_extensions.futures`, and declares nothing above it; the layer order, the one-way rule, and cross-package facts live in the [architecture document](/docs/architecture.md). Product capabilities live here.
+This store owns the flow executor: `@node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, `RunLog`, the JSON-lines run log, `flow-plan/3` graph documents, and process-backed attempts. The engine adds no third-party runtime dependency, depends only on `sequence_extensions.futures`, and declares nothing above it; the layer order, the one-way rule, and cross-package facts live in the repository architecture document. Product capabilities live here.
 
 ## Public interface
 
-Import the engine from `sequence_extensions.flow`. Its `__all__` is exactly seven names: `node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, and `RunLog`. The package has no console entry point; the full per-symbol list is [`reference.md`](/packages/flow/docs/reference.md), and the `flow-plan/3` schema belongs to `sequence_extensions.schemas`.
+Import the engine from `sequence_extensions.flow`. Its `__all__` is exactly seven names: `node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, and `RunLog`. The package has no console entry point; the full per-symbol list is `packages/flow/docs/reference.md`, and the `flow-plan/3` schema belongs to `sequence_extensions.schemas`.
 
 ## Architecture
 
-One node primitive over the futures library: `@node` wraps a plain function with retry, backoff, timeout, and `auto_resolve` policy plus `.submit()`; node handles passed as arguments are dependency edges; a mutable `FlowGraph` is inspected and run by a `FlowExecutor` service with one pool and one log. The run log is the executed truth of a run, and export produces the `flow-plan/3` wire contract. The moved leaves own the detail: [Flow engine](02-architecture/flow-engine-decorators-over-the-graph-substrate.md) `INFO-011` for the execution model, [Node body and future consumption](02-architecture/node-body-and-future-consumption.md) `INFO-015`, [Flow-plan/3](02-architecture/flow-plan-3-is-the-wire-contract.md) `INFO-049`, and [Engine internal components](02-architecture/engine-internal-components.md) `INFO-054` for the subpackage seams.
+One node primitive over the futures library: `@node` wraps a plain function with retry, backoff, timeout, and `auto_resolve` policy plus `.submit()`; node handles passed as arguments are dependency edges; a mutable `FlowGraph` is inspected and run by a `FlowExecutor` service with one pool and one log. The run log is the executed truth of a run, and export produces the `flow-plan/3` wire contract. The moved leaves own the detail: Flow engine — graph value, executor service, and the run log `INFO-011` for the execution model, Node body and future consumption `INFO-015`, Flow-plan/3 is the wire contract `INFO-049`, Engine internal components `INFO-054` for the subpackage seams, Flow policy and parameters `INFO-058`, and Flow run semantics and the run log `INFO-059`.
 
 ## Implementation
 
-The source is `/packages/flow/src/sequence_extensions/flow/`, which holds the execution, planning, recording, and configuration seams, and `/packages/flow/src/sequence_extensions/schemas/`. The distribution is `sequence-extensions-engine`, declared in `/packages/flow/pyproject.toml`; the JSON Schema ships as package data, and [Which files make up the package](03-implementation/which-files-make-up-the-package.md) `INFO-055` owns the per-file map.
+The source is `/packages/flow/src/sequence_extensions/flow/`, which holds the execution, planning, recording, and configuration seams, and `/packages/flow/src/sequence_extensions/schemas/`. The distribution is `sequence-extensions-engine`, declared in `/packages/flow/pyproject.toml`; the JSON Schema ships as package data, and Which files make up the package `INFO-055` owns the per-file map.
 
 ## Verification
 
-The suite is `/packages/flow/tests/`; run `pytest packages/flow/tests`. The workspace pytest config registers the `level_unit`, `level_component`, `level_integration`, `level_system`, and `flaky_timing` markers. [How the flow suite is organised](04-verification/how-the-flow-suite-is-organised.md) `TEST-005` owns the suite map and the current snapshot; [stress-hardening findings and dispositions](04-verification/stress-hardening-findings-and-dispositions.md) `INFO-014` owns the hardening record and its regression evidence.
+The suite is `/packages/flow/tests/`; run `pytest packages/flow/tests`. The workspace pytest config registers the `level_unit`, `level_component`, `level_integration`, `level_system`, and `flaky_timing` markers. How the flow suite is organised `TEST-005` owns the suite map and the current snapshot; Stress-hardening findings and dispositions `INFO-014` owns the hardening record and its regression evidence.
 
 ## Operation
 
 Install directly with `pip install sequence-extensions-engine`. The schema artifact lives at `/packages/flow/src/sequence_extensions/schemas/flow-plan-3.schema.json`.
 
-## Index
+## Navigation
 
-The execution leaves `CP-016`–`CP-027`, `CP-029`, `CP-030`, and `CP-056` are indexed in [execution](01-product/use-cases/execution/INDEX.md); inspection `CP-045`, `CP-049`, `CP-051`, `CP-055` in [inspection](01-product/use-cases/inspection/INDEX.md); planning `CP-031`–`CP-035` in [planning](01-product/use-cases/planning/INDEX.md). Architecture leaves are collected in [flow architecture](02-architecture/INDEX.md), implementation in [flow implementation](03-implementation/INDEX.md), and verification in [flow verification](04-verification/INDEX.md).
+Enter through this folder's `INDEX.md`; every folder's `INDEX.md` lists its direct children with IDs and one-line summaries. Product capabilities live under `01-product/use-cases/`, and the architecture, implementation, and verification layers each list their leaves in their folder's `INDEX.md`.

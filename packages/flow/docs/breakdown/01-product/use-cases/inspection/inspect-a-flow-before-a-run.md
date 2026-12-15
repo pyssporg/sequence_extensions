@@ -30,6 +30,6 @@ A caller inspects a flow before running it and receives the reachable structure,
 
 **The evidence** is `packages/flow/tests/test_plan_document.py::test_auto_resolve_export_and_load` and `test_set_auto_resolve_marks_only_one_node`, which show declared nodes resolving during `FlowExecutor.resolve` while other work stays unopened; `test_override_propagated_parameter_and_reset`, which shows nested `prepare` work created by an opened node; `packages/flow/tests/test_graph.py::test_graph_find_params_children_and_partial_blocked` and `test_result_outside_body_resolution_and_guard_message`, which show `partial`/`blocked` unmet dependencies and `FlowNode.result()` refusing before resolution then returning the resolved value; and `packages/flow/tests/test_run.py::test_run_clears_provisional_values_and_recomputes`, which shows provisional inspection values marked, then cleared and recomputed by the run that writes its own log.
 
-**Where it fits.** It is used before a run; a graphical view of the shape is (See the plan as a simple graph) `CP-038`, and what the inspection may open is (Control what an inspection may execute) `CP-049`.
+**Where it fits.** It is used before a run; a graphical view of the shape belongs to the browser, and what the inspection may open is (Control what an inspection may execute) `CP-049`.
 
 **Where it strains.** An unopened expensive step hides its inner work, and an impure step can differ from the later run.

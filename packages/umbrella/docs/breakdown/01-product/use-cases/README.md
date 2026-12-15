@@ -1,23 +1,9 @@
-# 01-product/use-cases — Use Cases
+# 01-product/use-cases — Use cases
 
-The capability leaves split by delivery surface and live in their package stores: `/packages/futures/docs/breakdown/01-product/use-cases/` for the futures library (`CP-066`..`CP-069`), `/packages/flow/docs/breakdown/01-product/use-cases/` for the library (`CP-016`..`CP-027`, `CP-029`, `CP-030`, `CP-056` execution; `CP-045`, `CP-049`, `CP-051`, `CP-055` inspection; `CP-031`..`CP-035` planning), `/packages/runner/docs/breakdown/01-product/use-cases/shell/` for the standalone `flow-runner` application (`CP-028`), `/packages/runner/docs/breakdown/01-product/use-cases/headless/` for the importable run unit a host program calls (`CP-057`), and `/packages/gui/docs/breakdown/01-product/use-cases/` for the browser (`CP-038`, `CP-062`) — plus the catalog. The browser realization list is `/packages/gui/docs/breakdown/01-product/use-cases/README.md`.
+This folder holds the cross-package use-case catalog and routes each capability group to the package breakdown that owns it: the ext helpers, the futures library, the flow library's execution, inspection, and planning journeys, the standalone `flow-runner` shell application, the headless run unit a host program calls, and the browser realization list.
 
-## Ask
-
-"What must a user be able to do, seen from outside?" — the futures capabilities (`CP-066`..`CP-069`, under `/packages/futures/docs/breakdown/01-product/use-cases/`), the execution journeys (`CP-016`..`CP-027`, `CP-029`, `CP-030`, `CP-056`, under `/packages/flow/docs/breakdown/01-product/use-cases/execution/`), the inspection journeys (`CP-045`, `CP-049`, `CP-051`, `CP-055`, under `/packages/flow/docs/breakdown/01-product/use-cases/inspection/`), the planning journeys (`CP-031`..`CP-035`, under `/packages/flow/docs/breakdown/01-product/use-cases/planning/`), the shell application (`CP-028`, under `/packages/runner/docs/breakdown/01-product/use-cases/shell/`), the headless run unit (`CP-057`, under `/packages/runner/docs/breakdown/01-product/use-cases/headless/`), the GUI simple plan view (`CP-038`) and live progress (`CP-062`, under `/packages/gui/docs/breakdown/01-product/use-cases/`), and the catalog at `INFO-010`; the browser realization list is `/packages/gui/docs/breakdown/01-product/use-cases/README.md`.
-
-## When to Read
-
-- Before promising or changing a capability.
-- When an integrator asks what must work, for the library, the shell, or the browser.
-
-## Boundary
-
-- Holds needs only.
-- Planning journeys (`CP-031`..`CP-035`) are `/packages/flow/docs/breakdown/01-product/use-cases/planning/`; the delivered design is `02-architecture/`.
-- The categories follow the delivery surface: `/packages/futures/docs/breakdown/01-product/use-cases/` holds the futures capabilities, `/packages/flow/docs/breakdown/01-product/use-cases/` holds the library contract and plan journeys, `/packages/runner/docs/breakdown/01-product/use-cases/shell/` holds the standalone `flow-runner` application, `/packages/runner/docs/breakdown/01-product/use-cases/headless/` holds the minimal importable run unit a host program calls, and `/packages/gui/docs/breakdown/01-product/use-cases/` holds the browser realization list and its capability leaves. The shell, headless, and GUI surfaces consume the library capabilities; none adds a library capability.
-- GUI-wide requirements stay in the GUI package, `/packages/gui/docs/breakdown/01-product/` (`REQ-002`).
+The capability leaves themselves live in their package stores; the categories follow the delivery surface. The shell, headless, and GUI surfaces consume the library capabilities, and none adds a library capability. GUI-wide requirements stay in the GUI package.
 
 ## How to read this folder
 
-Enter through `INDEX.md`; open `/packages/futures/docs/breakdown/01-product/use-cases/` for the futures library, `/packages/flow/docs/breakdown/01-product/use-cases/` for the library (including `execution/`, `inspection/`, and `planning/`), `/packages/runner/docs/breakdown/01-product/use-cases/shell/` for the standalone application, `/packages/runner/docs/breakdown/01-product/use-cases/headless/` for the importable run unit, and `/packages/gui/docs/breakdown/01-product/use-cases/` for the browser. Each group and subgroup carries its own `README.md` and `INDEX.md`.
+Enter through `INDEX.md`; open the catalog leaf for the cross-package map, then follow its pointer to the package breakdown that owns a capability.

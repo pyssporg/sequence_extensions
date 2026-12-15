@@ -1,0 +1,3 @@
+# Overrides built-in defaults only: resolve repo-relative paths from the repository root.
+[layout]
+repo_root = "../../../.."

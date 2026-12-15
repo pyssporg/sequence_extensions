@@ -24,7 +24,7 @@ The library is the engine's substrate and a product of its own. Scheduling and r
 It refuses three things:
 
 1. The runtime dependency set stays empty; the standard library is the only support.
-2. The package imports and declares no sibling; the one-way rule and the layer order live in the [architecture document](/docs/architecture.md) ([`graph_future.py:1`](/packages/futures/src/sequence_extensions/futures/graph_future.py)).
+2. The package imports and declares no sibling; the one-way rule and the layer order live in the repository architecture document ([`graph_future.py:1`](/packages/futures/src/sequence_extensions/futures/graph_future.py)).
 3. It is not a scheduler, a persistence store, a workflow language, or an audit log; those belong to a surrounding product or to recipes around it.
 
 Success means a caller can express a dependency graph, chain a returned pending result, bound and inspect a result, run a bounded attempt in a child process, and run independent evaluations in one process without interference — each covered by `packages/futures/tests/` and the runnable tours in `packages/futures/examples/` (including the child-process demo in `packages/futures/examples/process_future.py`).

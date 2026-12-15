@@ -9,10 +9,16 @@ status: current
 
 # What crosses the wire between API and worker
 
+## Purpose
+
+The reader changing the API-worker handoff uses this leaf to see which models cross the boundary and as what files; without it, the plan or request payload can drift between processes.
+
+---
+
 `contracts.py` defines every pydantic model that crosses between API and worker; the wire data is JSON files.
 
-- **Single module:** `JobRequest`, `WorkerRequest`, `WorkerResult`, `JobStatus`, and the file payloads live in one module.
-- **Plan as a document:** the plan crosses as a plain JSON object; its shape is the engine's `flow-plan/3` schema, checked by `schema.py` (`INFO-048`); no pydantic plan mirror exists.
-- **Request file:** `JobRequest` carries `flow_file`, optional `flow_name`, and the optional `plan` document; `WorkerRequest` adds `mode` and `log_dir`. Absent fields stay absent, and the plan, when present, is authoritative.
-- **Result file:** `WorkerResult` carries the plan, the run account, warnings, and any error; `WorkerResult.plan` preserves the engine document and fills only GUI annotations.
-- **Direction:** the API writes a request; the worker writes a result; neither shares memory with the other.
+- `JobRequest`, `WorkerRequest`, `WorkerResult`, `JobStatus`, and the file payloads live in one module.
+- The plan crosses as a plain JSON object whose shape is the engine's `flow-plan/3` schema, checked by `schema.py`; no pydantic plan mirror exists.
+- `JobRequest` carries `flow_file`, optional `flow_name`, and the optional `plan` document; `WorkerRequest` adds `mode` and `log_dir`. Absent fields stay absent, and the plan, when present, is authoritative.
+- `WorkerResult` carries the plan, the run account, warnings, and any error; `WorkerResult.plan` preserves the engine document and fills only GUI annotations.
+- The API writes a request and the worker writes a result; neither shares memory with the other.

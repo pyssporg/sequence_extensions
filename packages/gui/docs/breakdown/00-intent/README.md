@@ -2,27 +2,14 @@
 
 Why a GUI exists beside the engine and the CLI, who runs it, and what it refuses to do.
 
-## Ask
+## What this folder answers
 
-"Why does a GUI exist, and who does it serve?" — the local-view need (`INFO-025`), the two audiences (`INFO-026`), the refusals (`INFO-027`), and the division of labour with the CLI (`INFO-028`).
-
-## When to Read
-
-- Before proposing a GUI capability the intent does not already admit.
-- When judging whether a request belongs to the GUI or to the engine.
+This folder answers why a GUI exists and who it serves: the local-view need, the two audiences, the refusals, and the division of labour with the CLI. Read it before proposing a GUI capability the intent does not already admit, or when judging whether a request belongs to the GUI or to the engine.
 
 ## Boundary
 
-- Holds intent only.
-- What the GUI must deliver is `/packages/gui/docs/breakdown/01-product/`; how it is built is `/packages/gui/docs/breakdown/02-architecture/`.
-- The engine's own vision and non-goals stay in the parent layer, `/packages/umbrella/docs/breakdown/00-intent/` (`INFO-001`); this folder defers to it and never restates it.
+This folder holds intent only. What the GUI must deliver is in the product layer; how it is built is in the architecture layer. The engine's own vision and non-goals stay in the parent umbrella breakdown; this folder defers to it and never restates it.
 
-## Contents
+## How to read this folder
 
-<!-- pb:index:start -->
-<!-- GENERATED FILE — do not edit. Regenerate with pb-registers. -->
-- **INFO-025** [Why the GUI exists](why-the-gui-exists.md) — A campaign owner who does not write Python runs and inspects a flow locally
-- **INFO-026** [Who uses the GUI](who-uses-the-gui.md) — Flow authors build; flow operators run and tune existing flows
-- **INFO-027** [What is out of scope](what-is-out-of-scope.md) — No scheduling, no flow-code editing, no multi-user service
-- **INFO-028** [How the GUI relates to the engine and CLI](how-the-gui-relates-to-the-engine-and-cli.md) — Same engine API as the CLI; the CLI stays the batch path
-<!-- pb:index:end -->
+Enter through `INDEX.md` — its generated `## Contents` lists the direct children with one-line summaries — then open the leaf that owns the concern.

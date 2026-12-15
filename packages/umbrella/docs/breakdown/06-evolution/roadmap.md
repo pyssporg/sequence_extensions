@@ -2,41 +2,25 @@
 id: INFO-013
 type: info
 title: Roadmap
-summary: Direction pointers for the flow engine — parallelism local and at HPC, determinism and audit, engine hygiene; rows cite canonical homes by ID
+summary: Direction pointers for the flow engine — parallelism local and at HPC, determinism and audit, engine hygiene
 date: 2026-10-14
 status: current
 ---
 
 # Roadmap
 
-Direction: the `INFO-001` goal — parallel, deterministic, audited. This file points; it holds no state, no status, no dates. IMP status lives in each IMP header alone.
+## Purpose
 
-## Parallelism
+The maintainer choosing the next flow-engine direction uses this roadmap to see the open direction pointers and the layer that owns each one; without it, candidate work and shipped changes are scattered.
 
-- Local, bounded: `CP-017`, `CP-021`.
-- CPU-bound processes: `CP-022` (shipped 1.1.0, `DR-008`).
-- Concurrent flows in one process: `CP-023` (shipped 1.1.0, `DR-007`).
-- HPC through recipes: `INFO-012`; no open candidate — file an IMP when recipe limits bite.
+---
 
-## Determinism and audit
+Direction: the `INFO-001` goal — parallel, deterministic, audited. This file points; it holds no state, no status, no dates, and each improvement's status lives in its own header alone.
 
-- Retry, timeout, verdict: `CP-019`.
-- The run log: `CP-020`; payload tier for non-JSON values: `IMP-018`.
+## Direction pointers
 
-## Engine hygiene
+- Parallelism: local bounded concurrency is available; worker processes for CPU-bound tasks shipped in 1.1.0; concurrent flows in one process shipped in 1.1.0; HPC runs through recipes in the runner operation layer, with no open candidate until recipe limits bite.
+- Determinism and audit: retry, timeout, and verdict are set; the run log covers the record, and a payload tier for non-JSON values is `IMP-018`.
+- Engine hygiene: the package split is a direction pointer; the substrate reopen pair shipped in 1.1.0 (public bind, pool-scoped cancellation); the flow graph/executor split and cooperative run cancellation are `IMP-040`; the futures library reframe — rename, eleven-name surface, `ProcessFuture`, and generic mechanics — is `IMP-042`; phase sub-packages and dedup remain a direction pointer.
 
-- Package split: `IMP-020`.
-- Substrate reopen pair shipped 1.1.0 (`DR-007`): public bind, pool-scoped cancellation.
-- Flow graph/executor split and cooperative run cancellation: `IMP-040` (implemented record in `implemented/`).
-- Futures library reframe — rename, eleven-name surface, `ProcessFuture`, and generic mechanics: `IMP-042` (implemented record in `implemented/`).
-- Phase sub-packages and dedup: `IMP-025`.
-
-## Owns
-
-- The direction pointers and their grouping.
-
-## Excludes
-
-- The goal text: `INFO-001`.
-- IMP status: each IMP header, nothing else.
-- Current state: the owning layer leaves.
+This leaf owns the direction pointers and their grouping. The goal text belongs to intent (`INFO-001`); improvement status belongs to each improvement header; current state belongs to the owning layer leaves.

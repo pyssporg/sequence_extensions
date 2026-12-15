@@ -31,7 +31,7 @@ A host that wants to inspect or hand off a run asks for the plan only. `run_flow
 4. Nothing executes: no node is called, and no run log directory or file appears where the run would have written one.
 5. The returned document is the execution input: the same call without `plan_only` runs the gated document (`headless.py:215`).
 
-**The evidence** is `packages/runner/tests/test_headless.py` (`test_plan_only_returns_a_document_without_a_run`, `test_overrides_are_applied_in_order`). Those tests prove the plan-only unit, the frozen projection, the absent log, and override order; no test compares a plan-only document with the document of the later execution, so outcome 5 is the branch order in `headless.py`, not a tested equality.
+**The evidence** is `packages/runner/tests/test_headless.py:148` (`test_plan_only_returns_a_document_without_a_run`) and `packages/runner/tests/test_headless.py:171` (`test_overrides_are_applied_in_order`). Those tests prove the plan-only unit, the frozen projection, the absent log, and override order; no test compares a plan-only document with the document of the later execution, so outcome 5 is the branch order in `headless.py`, not a tested equality.
 
 **Where it fits.** It consumes (Run a flow from a host program) `CP-057`; a flow name or parameter surface comes from (Discover what a module can run) `CP-080`. It precedes (Read the verdict of a headless run) `CP-082` for the caller that later executes the same plan.
 

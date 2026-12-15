@@ -1,43 +1,9 @@
 # 06-evolution — Evolution
 
-What might change, and why.
+This folder holds what might change, and why: open improvement candidates in `suggested/`, work selected for implementation in `selected/`, implemented improvement records in `implemented/`, and working plans in `plans/`. It never restates current state and never holds accepted decisions, which live in the owning leaf and the decision archive.
 
-Holds change records:
-- Undecided IMPs (evidence-backed pain or risk) in `suggested/`.
-- Selected-but-not-yet-implemented work in `selected/`.
-- Implemented IMP records in `implemented/`.
+Idea to improvement to decision to task follows the change pipeline. A pain or risk with evidence becomes a scoped candidate; a candidate chosen for work enters selected with a plan; a decision record is required when a change alters the accepted baseline or spans layers and is filed with `bdf archive add <FILE>` into `packages/umbrella/docs/archive/archive.zip`. A task is concrete work from the accepted improvement or decision, and only tasks produce code changes. The owning layer adopts the verified state, and a completed improvement retires when archived with `bdf archive add <FILE> --deprecated`; the tree holds current state and open candidates only.
 
-## Ask
+## How to read this folder
 
-"What might change, and why?" — the open improvement candidates, the work selected for implementation, and the implemented records.
-
-## How ideas flow
-
-Idea to IMP to decision to task, per the change pipeline:
-
-- **Idea** — a pain or risk, with evidence.
-- **IMP** — a scoped candidate, filed under `selected/`. Not yet decided.
-- **Decision record** — required when the change alters the accepted baseline or spans layers. Filed via `pb archive add` into `packages/umbrella/docs/archive/archive.zip`.
-- **Task** — concrete work from the accepted IMP or decision. Only tasks produce code changes.
-- **Implement and verify** — the owning layer adopts the state.
-- **Retire** — the completed IMP leaves the tree, archived via `pb archive add --deprecated`. The tree holds current state and open candidates only (`DR-006`).
-
-## Boundary
-
-- Holds open candidates for change and implemented IMP records.
-- Never restates current state.
-- Never holds accepted decisions (those live in the owning leaf and the archive `packages/umbrella/docs/archive/archive.zip`).
-
-## Open IMPs
-
-The open IMPs are the files in `suggested/` and `selected/`; each IMP's `status:` is the tracker. Implemented IMPs sit in `implemented/` and are no longer tracked. Working plans for selected IMPs live in `plans/`; enter through `plans/INDEX.md`.
-
-Direction pointers: `INFO-013`.
-
-## Contents
-
-<!-- pb:index:start -->
-<!-- GENERATED FILE — do not edit. Regenerate with pb-registers. -->
-- **INFO-013** [Roadmap](roadmap.md) — Direction pointers for the flow engine — parallelism local and at HPC, determinism and audit, engine hygiene; rows cite canonical homes by ID
-- [selected](selected/README.md)
-<!-- pb:index:end -->
+Enter through `INDEX.md`. The open improvements are the files in `suggested/` and `selected/`, and each header's status is the tracker. Implemented records sit in `implemented/` and are no longer tracked; working plans for selected improvements live in `plans/`, entered through `plans/INDEX.md`. The roadmap leaf holds direction pointers only.

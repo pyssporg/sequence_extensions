@@ -9,12 +9,18 @@ status: current
 
 # What the HTTP API exposes
 
+## Purpose
+
+The reader calling or changing the local server uses this leaf to see the HTTP endpoints and their error mapping; without it, the browser-to-server contract is unclear.
+
+---
+
 The API is a same-origin JSON surface plus one SSE stream; evaluate is synchronous and execute is a background job.
 
-- **Health:** `GET /api/health` returns version and project root.
-- **Files:** `GET /api/tree` and `GET /api/file` list and read `.py`/`.json`; there is no write endpoint.
-- **Evaluate:** `POST /api/evaluate` runs a plan-mode worker and returns its `WorkerResult` directly.
-- **Execute:** `POST /api/execute` returns `{"job_id": ...}` immediately.
-- **Jobs:** `GET /api/jobs/{id}`, `GET /api/jobs/{id}/events`, `POST /api/jobs/{id}/cancel`.
-- **Errors:** `ValueError` maps to 400; an unknown job id maps to 404.
-- **Static:** `/` serves `index.html`, `/static` serves the assets, both no-cache.
+- `GET /api/health` returns version and project root.
+- `GET /api/tree` and `GET /api/file` list and read `.py` and `.json` files; there is no write endpoint.
+- `POST /api/evaluate` runs a plan-mode worker and returns its `WorkerResult` directly.
+- `POST /api/execute` returns `{"job_id": ...}` immediately.
+- The job endpoints are `GET /api/jobs/{id}`, `GET /api/jobs/{id}/events`, and `POST /api/jobs/{id}/cancel`.
+- `ValueError` maps to 400, and an unknown job id maps to 404.
+- `/` serves `index.html` and `/static` serves the assets, both no-cache.

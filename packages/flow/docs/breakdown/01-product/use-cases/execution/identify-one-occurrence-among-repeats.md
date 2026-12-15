@@ -41,24 +41,18 @@ while its `attempt` advances.
    attempts remain one occurrence.
 4. The same name under different `path`s is told apart by `path`; an `instance`
    number alone does not distinguish them.
-5. A result or failure is matched to one occurrence without depending on record
-   order or on the order results finished.
 
 **The evidence** is `packages/flow/tests/test_run.py:253` —
 `test_dependencies_instances_and_skips_keep_identity`, where two `make`
 submissions carry instances 1 and 2, the join's dependencies name both, and a
 skipped child keeps instance 1 and its dependency identity;
 `packages/flow/tests/test_acceptance.py:184`, where a retried case keeps
-instance 3 across both attempts and dependency entries name instances 5 and 3;
-`packages/flow/tests/test_runlog.py:260` —
-`test_reference_mode_orders_identical_inputs_by_instance`.
+instance 3 across both attempts and dependency entries name instances 5 and 3.
 
 **Where it fits.** The complete record that carries these fields is
 (Audit a run) `CP-020`; the policy each occurrence ran under is
 (See the policy an attempt actually used) `CP-078`; the paths that failed are
-(Read the failure set of a run) `CP-079`.
+(Read the failure set of a run) `CP-079`; matching and identity limits are
+(Match a result or failure to its occurrence) `CP-081`.
 
-**Where it strains.** `instance` numbers only within one `(node, path)`, so a
-reader that ignores `path` pairs the wrong occurrences. The record names the
-occurrence the engine submitted; it does not label the caller's payload with
-that identity.
+**Where it strains.** Identity limits are (Match a result or failure to its occurrence) `CP-081`.

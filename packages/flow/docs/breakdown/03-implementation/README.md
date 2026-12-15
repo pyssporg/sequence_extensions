@@ -14,5 +14,5 @@ The concrete assets that realize the flow engine: the per-file source map, the p
 ## Boundary
 
 - Holds assets only — the file map, not the design.
-- The design they realize is [flow architecture](../02-architecture/README.md); the package front door is [breakdown](../README.md).
-- The per-file map is [Which files make up the package](which-files-make-up-the-package.md) `INFO-055`.
+- The design they realize is `02-architecture/`; the package front door is the breakdown root.
+- The per-file map is Which files make up the package `INFO-055`.

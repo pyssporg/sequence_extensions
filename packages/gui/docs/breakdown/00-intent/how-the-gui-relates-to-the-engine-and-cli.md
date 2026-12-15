@@ -15,9 +15,9 @@ The reader placing the GUI beside the batch path uses this leaf to see they shar
 
 ---
 
-- The GUI and the CLI both call the engine's headless run API (`run_flow`); the GUI adds plan-edit detection and its own wire policy, and copies no engine logic (`INFO-047`).
+- The GUI and the CLI both call the engine's headless run API (`run_flow`); the GUI adds plan-edit detection and its own wire policy, and copies no engine logic.
 - Both paths read one flow module and one `flow-plan/3` JSON plan.
 - `flow-runner PLAN.json --module MODULE [--flow NAME]` runs a prepared plan as the batch path, with no preview or edit step.
 - The GUI adds graph preview, plan import/export, per-run plan edits, and a run log that streams while the run runs.
-- Every GUI evaluate or execute runs in a fresh subprocess, and the web process never imports flow code (`INFO-030`).
-- A value the flow binds explicitly stays read-only, so the GUI cannot override code (`INFO-031`).
+- Every GUI evaluate or execute runs in a fresh subprocess, and the web process never imports flow code.
+- A value the flow binds explicitly stays read-only, so the GUI cannot override code.

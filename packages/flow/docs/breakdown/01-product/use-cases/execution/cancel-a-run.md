@@ -53,7 +53,7 @@ late-result discard and child kill.
 
 **Where it fits.** The record the cancellation closes is (Audit a run) `CP-020`;
 keeping other runs alive is (Run flows concurrently in one process) `CP-023`; the
-shell entry point is (Start runs from a shell or pipeline) `CP-028`.
+shell entry point is in the runner package.
 
 **Where it strains.** A running thread body cannot be interrupted, so
 cancellation takes effect at the next safe point and its result is discarded;

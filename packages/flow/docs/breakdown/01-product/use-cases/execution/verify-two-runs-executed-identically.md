@@ -26,10 +26,9 @@ execution facts; comparing two runs is an ordinary external diff.
 and inputs give the same facts, and timing noise never enters them.
 
 **The observable outcome** is that the run log carries each step's execution
-facts — path, inputs, attempt, status, and outcome — as plain JSON; completion
-order, clock readings, durations, placement, and the run's own identity stay
-out of those facts; and any external tool can compare two logs without the
-engine's help.
+facts — path, inputs, attempt, status, and outcome; completion order, clock
+readings, durations, placement, and the run's own identity stay out of those
+facts.
 
 1. Two runs of the same campaign on the same code and inputs record the same
    execution facts.
@@ -37,10 +36,7 @@ engine's help.
    identity never count as execution facts.
 3. Repeated identical executions are counted, not collapsed, so a changed
    fan-out count shows as an extra or missing occurrence.
-4. The log is plain JSON: printable, storable, and diffable by any external
-   tool; the product ships no comparison feature and never compares for the
-   caller.
-5. The log is written by the run itself; verification never re-executes,
+4. The log is written by the run itself; verification never re-executes,
    repairs, or rewrites it.
 
 **The evidence** is `packages/flow/tests/e2e/test_flows.py` —
@@ -52,14 +48,12 @@ proves each run matches the committed golden; `packages/flow/tests/e2e/golden.py
 `test_non_finite_floats_are_strict_json`, and
 `test_jsonable_disambiguates_dict_key_collisions` prove awkward results serialize
 deterministically; `packages/flow/tests/test_run.py::test_dependencies_instances_and_skips_keep_identity`
-proves repeated submissions are recorded as distinct instances; and
-`packages/flow/tests/test_exports.py::test_runlog_has_no_comparison_member`
-proves `RunLog` ships no comparison member — comparison is external on the plain
-JSON logs.
+proves repeated submissions are recorded as distinct instances.
 
 **Where it fits.** The compact account of one run is
-(See what a run did) `CP-024`, and byte stability for reference storage is
-(Keep a run log byte-stable for reference storage) `CP-029`.
+(See what a run did) `CP-024`; byte stability for reference storage is
+(Keep a run log byte-stable for reference storage) `CP-029`; plain JSON external
+comparison is (Compare two run logs externally) `CP-085`.
 
 **Where it strains.** Verification is done outside the engine, so the product
 cannot prove a difference harmless; re-running completed work is out of scope.

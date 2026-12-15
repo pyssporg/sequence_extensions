@@ -26,7 +26,7 @@ The dependency-graph facet is `_node.py` (one DAG node), `_pool.py` (the bounded
 | Idempotence | A lock-guarded `_queued` flag runs a function once (`_node.py:239`) |
 | Chaining | A returned future is bound and forwarded without a worker (`_node.py:265`) |
 | Cycles | A DFS back-edge raises `CycleError` (a `ValueError`) (`_traversal.py:33`) |
-| Direction | No sibling import or dependency; see [architecture](/docs/architecture.md) |
+| Direction | No sibling import or dependency; see repository architecture document |
 
 A bind never raises a settled node's own exception, while `result(gf, wait_timeout=0)` replays it; that difference is why `node.submit()` uses `bind` (`_pool.py:142`). A claim-only bind leaves every recorded node unscheduled and creates no executor; a later dispatch-enabled `bind(gf)` still runs them.
 

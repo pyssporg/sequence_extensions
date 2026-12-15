@@ -15,4 +15,4 @@ Why `flow` exists, who it serves, and what it refuses to become.
 
 - Holds intent only.
 - What a caller must be able to do is `01-product/`.
-- How the engine is built is `02-architecture/` and `03-implementation/`; the API contract is the [reference](/packages/flow/docs/reference.md).
+- How the engine is built is `02-architecture/` and `03-implementation/`; the API contract is `packages/flow/docs/reference.md`.

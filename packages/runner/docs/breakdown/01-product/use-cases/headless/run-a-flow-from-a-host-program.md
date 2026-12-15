@@ -48,12 +48,12 @@ unchanged after the call, including when it fails.
 5. It stays one call: it adds no preview, plan editing, or job control; a host
    that needs those uses the core.
 
-**The evidence** is `packages/runner/tests/test_headless.py`.
+**The evidence** is `packages/runner/tests/test_headless.py:44`.
 
-**Where it fits.** It consumes the library contract (Embed the engine in a host
-application) `CP-027`. The shell (Start runs from a shell or pipeline) `CP-028`
-and the browser are richer surfaces with their own selection, preview, and job
-control, beyond this one call.
+**Where it fits.** It consumes the engine's host-application embedding
+contract, owned by the flow breakdown. The shell (Start runs from a shell or
+pipeline) `CP-028` and the browser are richer surfaces with their own selection,
+preview, and job control, beyond this one call.
 
 **Where it strains.** It runs one flow with the caller's settings and no
 preview, plan editing, or job control; a host that needs those supplies them

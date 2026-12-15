@@ -9,10 +9,16 @@ status: current
 
 # Where job artifacts go
 
+## Purpose
+
+The operator inspecting a finished run uses this leaf to find the job's request, result, stderr, and log files; without it, artifacts are hard to locate or confuse with flow output.
+
+---
+
 Each job writes one directory under `<project_root>/.seq_ext_gui/jobs/<id>/` and leaves flow outputs where the flow writes them.
 
-- **Layout:** `request.json`, `result.json`, `stderr.log`, and `logs/` sit in that directory.
-- **Log:** `logs/` holds the single `*.jsonl` run log that SSE tails (`INFO-032`).
-- **Evaluate:** plan-mode jobs use `eval-<hex>` ids; execute jobs use a plain hex id.
-- **Ignored:** `.seq_ext_gui/` is gitignored.
-- **Flow output:** node files such as `_out/` go where the flow writes them, not into the job directory.
+- `request.json`, `result.json`, `stderr.log`, and `logs/` sit in that directory.
+- `logs/` holds the single `*.jsonl` run log that SSE tails (How the browser learns about a running job) `INFO-032`.
+- Plan-mode jobs use `eval-<hex>` ids, and execute jobs use a plain hex id.
+- `.seq_ext_gui/` is gitignored.
+- Node files such as `_out/` go where the flow writes them, not into the job directory.
