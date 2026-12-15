@@ -141,9 +141,7 @@ def _build_param_specs(nf, args, kwargs):
         for name, p in sig.parameters.items()
         if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
     ]
-    layout = [
-        positional_names[i] if i < len(positional_names) else None for i in range(len(args))
-    ]
+    layout = [positional_names[i] if i < len(positional_names) else None for i in range(len(args))]
     return specs, layout, bound_args
 
 

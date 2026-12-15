@@ -30,7 +30,7 @@ is equivalent because it puts the current directory on `sys.path`.
 
 `flow-plan/3` is the one document that crosses the runner's border: the runner
 reads it, checks its schema, and runs it. Its shape is owned by the engine in
-[flow-plan/3 is the graph contract](/packages/flow/docs/breakdown/02-architecture/flow-plan-2-is-the-wire-contract.md).
+[flow-plan/3 is the graph contract](/packages/flow/docs/breakdown/02-architecture/flow-plan-3-is-the-wire-contract.md).
 
 ## Breakdown
 

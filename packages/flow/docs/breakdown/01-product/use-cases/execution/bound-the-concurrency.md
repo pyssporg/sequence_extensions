@@ -39,12 +39,12 @@ before the run starts.
 5. A failed run still leaves the shared budget usable; sharing it means runs
    contend for the same limit.
 
-**The evidence** is three cases in `packages/flow/tests/test_run.py`:
-`test_max_workers_bounds_concurrency`;
-`test_caller_owned_pool_is_reused_and_not_settled`;
-`test_caller_owned_pool_is_drained_not_settled_on_error`; and
-`packages/flow/tests/test_options.py::test_run_options_validate_explicit_values` for the
-rejection before a run.
+**The evidence** is `packages/flow/tests/test_run.py`:
+`test_max_workers_bounds_concurrency` (line 180),
+`test_caller_owned_pool_is_reused_not_closed` (line 363), and
+`test_failure_cancels_pending_nodes_on_owned_pool` (line 155); and
+`packages/flow/tests/test_options.py::test_executor_validation` (line 20) for
+the rejection before a run.
 
 **Where it fits.** Independent tasks running at the same time is
 (Run independent tasks concurrently) `CP-017`.

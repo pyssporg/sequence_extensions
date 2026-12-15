@@ -1,24 +1,26 @@
 {
   "edges": [
     {
-      "from": 3,
-      "to": 0
-    },
-    {
-      "from": 3,
-      "to": 1
-    },
-    {
-      "from": 3,
-      "to": 2
-    },
-    {
-      "from": 4,
+      "from": 0,
       "to": 3
+    },
+    {
+      "from": 1,
+      "to": 3
+    },
+    {
+      "from": 2,
+      "to": 3
+    },
+    {
+      "from": 3,
+      "param": "scores",
+      "to": 4
     }
   ],
   "nodes": [
     {
+      "auto_resolve": false,
       "id": 0,
       "instance": 1,
       "kind": "node",
@@ -27,19 +29,16 @@
         {
           "default": null,
           "name": "case",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
           "required": true,
-          "type": "Path",
-          "value": {
-            "path": "packages/flow/examples/plan_workflow/artifacts/cases/alpha.txt",
-            "sha256": "fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603"
-          }
+          "type": "Path"
         },
         {
           "default": 1.0,
           "name": "scale",
           "required": false,
-          "type": "float",
-          "value": 1.0
+          "type": "float"
         }
       ],
       "path": [
@@ -53,6 +52,7 @@
       }
     },
     {
+      "auto_resolve": false,
       "id": 1,
       "instance": 2,
       "kind": "node",
@@ -61,19 +61,16 @@
         {
           "default": null,
           "name": "case",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
           "required": true,
-          "type": "Path",
-          "value": {
-            "path": "packages/flow/examples/plan_workflow/artifacts/cases/beta.txt",
-            "sha256": "88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589"
-          }
+          "type": "Path"
         },
         {
           "default": 1.0,
           "name": "scale",
           "required": false,
-          "type": "float",
-          "value": 1.0
+          "type": "float"
         }
       ],
       "path": [
@@ -87,6 +84,7 @@
       }
     },
     {
+      "auto_resolve": false,
       "id": 2,
       "instance": 3,
       "kind": "node",
@@ -95,19 +93,16 @@
         {
           "default": null,
           "name": "case",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
           "required": true,
-          "type": "Path",
-          "value": {
-            "path": "packages/flow/examples/plan_workflow/artifacts/cases/gamma.txt",
-            "sha256": "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721"
-          }
+          "type": "Path"
         },
         {
           "default": 1.0,
           "name": "scale",
           "required": false,
-          "type": "float",
-          "value": 1.0
+          "type": "float"
         }
       ],
       "path": [
@@ -121,12 +116,14 @@
       }
     },
     {
+      "auto_resolve": false,
       "id": 3,
       "instance": 1,
       "kind": "gather",
       "name": "gather",
       "params": [],
       "path": [
+        "campaign",
         "gather"
       ],
       "policy": {
@@ -136,11 +133,21 @@
       }
     },
     {
+      "auto_resolve": false,
       "id": 4,
       "instance": 1,
       "kind": "node",
       "name": "total",
-      "params": [],
+      "params": [
+        {
+          "default": null,
+          "name": "scores",
+          "read_only": true,
+          "reason": "supplied by another step",
+          "required": false,
+          "type": "list"
+        }
+      ],
       "path": [
         "campaign",
         "total"
@@ -152,14 +159,6 @@
       }
     }
   ],
-  "options": {
-    "fixed_clock": true,
-    "max_workers": 16,
-    "retries": 0,
-    "retry_delay_seconds": 0.0,
-    "summary": false,
-    "timeout": null
-  },
   "parameters": [
     {
       "default": null,
@@ -172,5 +171,5 @@
       }
     }
   ],
-  "schema": "flow-plan/2"
+  "schema": "flow-plan/3"
 }

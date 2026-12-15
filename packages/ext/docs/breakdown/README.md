@@ -54,7 +54,7 @@ the built-in `dict`, and `gen_ext.py` defines the static `gen_ext` helpers.
 ## Implementation
 
 The source lives at `/packages/ext/src/sequence_extensions/ext/`. The
-distribution is `sequence-extensions-ext`, version `3.3.0`, declared in
+distribution is `sequence-extensions-ext`, version `4.0.0`, declared in
 `/packages/ext/pyproject.toml` with `dependencies = []` and
 `requires-python = ">=3.11"`.
 

@@ -11,7 +11,7 @@ python packages/flow/examples/campaign.py --out /tmp/campaign
 python packages/flow/examples/policies.py --out /tmp/policies
 python packages/flow/examples/run_log.py --out /tmp/run-log
 python packages/flow/examples/plan_workflow/plan_workflow.py
-python packages/flow/examples/process_pool.py --out /tmp/process-pool
+python packages/flow/examples/process_nodes.py --out /tmp/process-nodes
 ```
 
 File-writing scripts accept `--out` (default `<this directory>/_out/<name>`);
@@ -48,7 +48,7 @@ values), overrides one occurrence by identity (`score` instance 1, `scale=2`),
 exports the value-bearing plan, runs it, and loads the saved plan for a second
 run. Plans carry no executor setting and are compared with ordinary text tools.
 
-## `process_pool.py` — process-backed attempts
+## `process_nodes.py` — process-backed attempts
 
 `FlowExecutor(process_workers=2)` runs each submitted attempt in a fresh
 `spawn` child; the example reports the results and the per-child worker names

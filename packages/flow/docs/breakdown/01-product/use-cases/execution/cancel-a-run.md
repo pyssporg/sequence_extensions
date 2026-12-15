@@ -28,24 +28,33 @@ complete record of the cancellation.
 **The observable outcome** is that the run ends as cancelled after the operator
 asks it to stop. No new task starts, no failed task is retried, work that has
 not started is recorded as skipped, late results do not enter the record, and a
-task already running is allowed to finish.
+task already running is not preempted in thread mode: its result is discarded
+and its attempt is recorded as cancelled, while a process child is stopped.
 
 1. The operator can cancel one run without cancelling another run in the same
    process.
 2. The run record is complete when the run returns and names cancellation as
    the verdict.
 3. A requested cancellation is a normal outcome, not an error.
-4. Work already running is not interrupted; a hung task still needs its timeout
-   (`CP-019`).
+4. Work already running in a thread is not preempted; a process child is
+   stopped, and a hung thread still needs its timeout (`CP-019`).
 5. A hard stop remains outside the engine.
 
-**The evidence** is that the public cancellation path is not yet built;
-`packages/flow/tests/test_cancellation.py` covers abandoned work and timeouts, not an
-operator stop.
+**The evidence** is `packages/flow/tests/test_cancellation.py`:
+`test_cancel_before_run_returns_cancelled_complete_log` (a pre-set event yields
+`status="cancelled"`, no error, and a complete log),
+`test_cancel_during_run_stops_new_work_and_does_not_raise` (a running cancel
+returns `cancelled` with `cancelled` and `skipped` node records), and
+`test_cancel_affects_only_that_run` (a stopped run leaves another run `ok`).
+The mechanics are the futures library's `GraphFuture.cancel()`;
+`packages/futures/tests/test_node_features.py::test_cancel_running_thread_discards_late_result_and_cancels_dependent`
+and `test_cancel_running_process_kills_child_and_cancels_dependent` cover the
+late-result discard and child kill.
 
 **Where it fits.** The record the cancellation closes is (Audit a run) `CP-020`;
 keeping other runs alive is (Run flows concurrently in one process) `CP-023`; the
 shell entry point is (Start runs from a shell or pipeline) `CP-028`.
 
-**Where it strains.** A running task cannot be interrupted, so cancellation
-takes effect at the next safe point; already-started work still finishes.
+**Where it strains.** A running thread body cannot be interrupted, so
+cancellation takes effect at the next safe point and its result is discarded;
+a process child is killed.

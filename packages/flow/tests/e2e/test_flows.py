@@ -5,8 +5,7 @@ The protocol is two phases that never share an invocation (see
 
 * **verify** (default) — run the flow, compare the produced log and artifact
   tree against ``ref/``.  The primary gate is the hand-written oracle in
-  `oracle.py`, which parses the JSON lines itself; ``RunLog.diff`` is a
-  second, weaker gate kept for its report.
+  `oracle.py`, which parses the JSON lines itself.
 * **regenerate** (``UPDATE_REF=1``) — write ``ref/`` and skip verification, so a
   regeneration run cannot report a passing comparison in the same invocation.
 

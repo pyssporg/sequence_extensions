@@ -15,7 +15,7 @@ The component decomposition and file-by-file map are owned by
 [components](/packages/umbrella/docs/breakdown/02-architecture/components.md) and the
 [implementation asset map](/packages/umbrella/docs/breakdown/03-implementation/assets.md).
 
-`ext` names and four futures names (`GraphFuture`, `GraphPool`, `ProcessFuture`, `graph_future`) are re-exported from the package root; the rest of the futures surface is imported from `sequence_extensions.futures`. `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, execute_flow`).
+`ext` names and four futures names (`GraphFuture`, `GraphPool`, `ProcessFuture`, `graph_future`) are re-exported from the package root; the rest of the futures surface is imported from `sequence_extensions.futures`. `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, FlowExecutor`).
 
 ## Package exports
 
@@ -24,46 +24,50 @@ from sequence_extensions import (
     list_ext,
     dict_ext,
     gen_ext,
-    graph_future,
+    KeyValueTuple,
     GraphFuture,
     GraphPool,
     ProcessFuture,
-    KeyValueTuple,
+    graph_future,
+)
+
+from sequence_extensions.ext import KeyValueTuple, dict_ext, gen_ext, list_ext
+
+from sequence_extensions.futures import (
+    AlreadyBoundError,
+    CycleError,
+    GraphFuture,
+    GraphPool,
+    ProcessFuture,
+    UnboundNodeError,
+    dependency_graph,
+    is_dependency,
+    iter_postorder,
+    normalise_exception,
+    settle_exception,
 )
 
 from sequence_extensions.flow import (
     node,
-    execute_flow,
     gather,
+    FlowGraph,
+    FlowNode,
+    FlowExecutor,
     Run,
-    RunOptions,
-    NodeIdentity,
-    node_key,
-    NodePolicy,
-    NodeFunction,
-    FlowFuture,
-    FlowOutcome,
-    NodeTimeoutError,
     RunLog,
-    DIFF_EXCLUDE,
-    SCHEMA_VERSION,
-    RunContext,
-    ProcessGraphPool,
-    ProcessDispatchError,
-    DEFAULT_LOG_DIR,
-    DEFAULT_MAX_WORKERS,
-    UNSET,
-    jsonable,
-    validate_node_policy,
-    current_run,
-    apply_override,
-    plan_document,
-    plan_manifest,
-    plan_schema,
-    execute_plan,
 )
 
-__version__ = "3.3.0"
+from sequence_extensions.flow_runner import (
+    HeadlessRun,
+    find_nodes,
+    load_flow_module,
+    main,
+    require_plan_document,
+    run_flow,
+    select_flow,
+)
+
+__version__ = "4.0.0"
 ```
 
 | Export | Description |
@@ -71,33 +75,31 @@ __version__ = "3.3.0"
 | `list_ext` | Extended `list` class with functional helpers |
 | `dict_ext` | Extended `dict` class with functional helpers |
 | `gen_ext` | Static helper functions for generators/iterables |
-| `graph_future` | Re-export facade for the futures public names |
-| `GraphFuture` | Dependency-graph future node |
-| `GraphPool` | Thread pool that evaluates a `GraphFuture` graph |
-| `ProcessFuture` | One bounded attempt in a child process, with timeout, retries, and cancel/kill |
 | `KeyValueTuple` | `NamedTuple` with `.key` and `.value` attributes |
-| `node` | Decorator: retry, backoff, and timeout policy around a function; `.submit()` |
-| `gather` | One future for a value with every future replaced by its result; container shape preserved |
-| `execute_flow` | Open a top-level run around a root node and return a `Run` |
-| `plan_document` | Emit the `flow-plan/2` JSON document for a call — nothing executes |
-| `NodeIdentity` | Canonical identity of one submitted occurrence: `(name, path, instance)` |
-| `node_key` | Normalize an override key: a node name or `NodeIdentity` |
-| `apply_override` | Merge parameter, node-policy, and option overrides into a document (name-wide or one identity) |
-| `execute_plan` | Decode a `flow-plan/2` document and run it — the import path |
-| `plan_manifest` | The same document with every `value` stripped |
-| `plan_schema` | The machine-readable JSON Schema (draft 2020-12) for a fully-emitted document |
-| `Run` | One run's account: result, identity, status, log, duration, error, failed nodes |
-| `RunOptions` | Per-run options (pool, log, summary, fixed clock, retries, node defaults, per-node policies, parameter injection) |
-| `NodePolicy` | Default retry/backoff/timeout for nodes that left a value unset |
-| `NodeFunction` | The object `@node` returns: callable inline, plus `.submit()` |
-| `FlowFuture` | A submitted node's future (`.result()` is rejected on an incomplete future inside a node body) |
-| `FlowOutcome` | A deferred direct-call outcome; a call inside a node body returns one when it cannot wait |
-| `UNSET` | Sentinel for an unspecified `RunOptions` / `NodePolicy` field |
-| `DEFAULT_MAX_WORKERS` / `DEFAULT_LOG_DIR` | Built-in run defaults (`16`, `"runs"`) |
-| `validate_node_policy` | Validate explicit retry/backoff/timeout values |
-| `RunLog` | JSON-lines run-log writer and reader (`records`, `filter`, `summarize`, `diff`) |
-| `DIFF_EXCLUDE` | Fields `RunLog.diff` drops by default: order, run identity, wall-clock, worker |
-| `NodeTimeoutError` | `TimeoutError` carrying `node`, `timeout`, `attempt` |
-| `ProcessGraphPool` | `GraphPool` subclass with worker processes (CPU-bound tasks) |
-| `ProcessDispatchError` | A payload could not be dispatched to a worker process |
-| `__version__` | `"3.3.0"` |
+| `graph_future` | Public module path that re-exports the eleven futures names |
+| `GraphFuture` | Dependency-graph future node |
+| `GraphPool` | Thread pool that binds and evaluates a `GraphFuture` graph |
+| `ProcessFuture` | One bounded attempt in a child process, with timeout, retries, and cancel/kill |
+| `AlreadyBoundError` | `ValueError`: a node reachable from a bind is already owned by another `GraphPool` |
+| `CycleError` | `ValueError`: the declared graph is cyclic |
+| `UnboundNodeError` | `RuntimeError`: `GraphFuture.result()` is read before any pool bound it |
+| `dependency_graph` | Map each reachable node to its direct graph dependencies |
+| `is_dependency` | Report whether a value is a graph dependency |
+| `iter_postorder` | Yield the reachable dependency-graph nodes, leaves first |
+| `normalise_exception` | Wrap a `BaseException` as `RuntimeError`; pass an `Exception` through |
+| `settle_exception` | Settle a `concurrent.futures.Future` with an exception at most once, swallowing the cancellation race |
+| `node` | Decorator: retry, backoff, timeout, and `auto_resolve` policy around a function; callable inline and `.submit()` |
+| `gather` | Resolve a container of node/future dependencies into one value, preserving container shape |
+| `FlowGraph` | Mutable graph value: `nodes`, `find`, `records`, `blocked`, `partial` |
+| `FlowNode` | One node occurrence: `name`, `path`, `instance`, `params`, `policy`, `auto_resolve`, `value`, `provisional`, `children`, `result()` |
+| `FlowExecutor` | Executor service: `construct`, `resolve`, `set_auto_resolve`, `override`, `reset`, `export`, `run(cancel=...)`; owns its pool and log settings |
+| `Run` | One run's account: `result`, `run_id`, `node`, `status`, `log`, `duration_ms`, `attempt`, `started`, `ended`, `error`, `failed_nodes` |
+| `RunLog` | JSON-lines run-log writer and reader (`records`, `filter`, `summarize`) |
+| `HeadlessRun` | One headless outcome: `flow_name`, plan `document`, `run` (`None` for plan-only), `to_dict()` |
+| `find_nodes` | Scan a module for `@node` callables, keyed by node name |
+| `load_flow_module` | Import a flow module from a dotted name, a `.py` file, or a directory |
+| `main` | The `flow-runner` CLI entry point |
+| `require_plan_document` | Return `document` unchanged when its `schema` is `flow-plan/3`; raise `ValueError` otherwise |
+| `run_flow` | Load, select, gate, plan/override, and optionally execute a flow; return a `HeadlessRun` |
+| `select_flow` | Choose the root flow by exact `name` or the module's only node |
+| `__version__` | `"4.0.0"` |

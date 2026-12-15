@@ -228,9 +228,7 @@ def test_plain_call_timeout_inside_run_logs_a_complete_record(tmp_path):
     from sequence_extensions.flow import RunLog
 
     record = next(
-        r
-        for r in RunLog.records(run.log)
-        if r["record"] == "node" and r["node"] == "slow"
+        r for r in RunLog.records(run.log) if r["record"] == "node" and r["node"] == "slow"
     )
     assert record["status"] == "timeout"
     assert record["start"] is not None and record["end"] is not None

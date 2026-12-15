@@ -59,7 +59,12 @@ def test_export_is_flow_plan_3_without_executor_settings(tmp_path):
     assert [p["name"] for p in doc["parameters"]] == ["cases_dir", "tolerance", "out_dir"]
     assert all("value" in p for p in doc["parameters"])
     assert [n["name"] for n in doc["nodes"]] == [
-        "simulate", "simulate", "evaluate", "evaluate", "gather", "verdict"
+        "simulate",
+        "simulate",
+        "evaluate",
+        "evaluate",
+        "gather",
+        "verdict",
     ]
     assert [n["instance"] for n in doc["nodes"]] == [1, 2, 1, 2, 1, 1]
     assert all("value" not in p for n in doc["nodes"] for p in n["params"])

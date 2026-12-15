@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sequence-extensions-engine"
-version = "3.3.0"
+version = "4.0.0"
 requires-python = ">=3.11"
-dependencies = ["sequence-extensions-futures==3.4.0"]
+dependencies = ["sequence-extensions-futures==4.0.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

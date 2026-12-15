@@ -199,9 +199,7 @@ def test_it_interops_with_the_stdlib_future_protocol():
     done, not_done = concurrent.futures.wait(futures, timeout=30)
     assert not_done == set()
     assert len(done) == 2
-    results = sorted(
-        f.result() for f in concurrent.futures.as_completed(futures, timeout=30)
-    )
+    results = sorted(f.result() for f in concurrent.futures.as_completed(futures, timeout=30))
     assert results == [2, 4]
 
     seen = []
@@ -236,3 +234,141 @@ def test_invalid_policy_is_rejected(kwargs):
 def test_non_callable_is_rejected():
     with pytest.raises(TypeError):
         ProcessFuture(42)
+
+
+# ---------------------------------------------------------------- #
+# Transport helpers and supervisor settling edges
+# ---------------------------------------------------------------- #
+def _deferred(monkeypatch, *args, **kwargs):
+    """Build a ProcessFuture whose supervisor thread waits for an explicit call."""
+    from sequence_extensions.futures import process_future as pf
+
+    targets = []
+
+    class DeferredThread:
+        def __init__(self, target, name=None, daemon=None):
+            targets.append(target)
+
+        def start(self):
+            return None
+
+    monkeypatch.setattr(pf.threading, "Thread", DeferredThread)
+    future = pf.ProcessFuture(*args, **kwargs)
+    return future, targets[-1]
+
+
+def test_send_swallows_a_closed_pipe():
+    from sequence_extensions.futures import process_future as pf
+
+    class Closed:
+        def send(self, message):
+            raise BrokenPipeError("parent gone")
+
+    assert pf._send(Closed(), ("ok", 1)) is None
+
+
+def test_terminate_tolerates_lookup_errors_and_kills_live_child():
+    from sequence_extensions.futures import process_future as pf
+
+    class Stubborn:
+        def __init__(self):
+            self.joined = []
+
+        def terminate(self):
+            raise ProcessLookupError
+
+        def join(self, timeout=None):
+            self.joined.append(timeout)
+
+        def is_alive(self):
+            return True
+
+        def kill(self):
+            raise OSError("already gone")
+
+    proc = Stubborn()
+    pf._terminate(proc)
+    assert proc.joined == [pf._TERMINATE_GRACE, None]
+
+
+def test_cancel_before_supervisor_starts_ends_cancelled(monkeypatch):
+    future, target = _deferred(monkeypatch, _double, 2)
+    assert future.cancel() is True
+    target()
+    assert future.cancelled()
+    assert future.attempts == 0
+    with pytest.raises(CancelledError):
+        future.result(timeout=1)
+
+
+def test_kill_before_first_attempt_finishes_cancelled(monkeypatch):
+    future, target = _deferred(monkeypatch, _double, 2)
+    future.kill()
+    target()
+    assert future.cancelled()
+    assert future.attempts == 0
+    with pytest.raises(CancelledError):
+        future.result(timeout=1)
+
+
+def test_cancel_racing_a_successful_attempt_wins(monkeypatch):
+    future, target = _deferred(monkeypatch, _double, 2)
+
+    def run():
+        future._cancel_event.set()
+        return ("ok", 4)
+
+    future._run_attempt = run
+    target()
+    assert future.cancelled()
+    with pytest.raises(CancelledError):
+        future.result(timeout=1)
+
+
+def test_cancelled_attempt_status_is_reported(monkeypatch):
+    events = []
+    future, target = _deferred(
+        monkeypatch,
+        _double,
+        2,
+        on_attempt=lambda attempt, status, error, duration: events.append((attempt, status, error)),
+    )
+    future._run_attempt = lambda: ("cancelled", None)
+    target()
+    assert future.cancelled()
+    assert events == [(1, "cancelled", None)]
+    with pytest.raises(CancelledError):
+        future.result(timeout=1)
+
+
+def test_supervisor_bug_settles_the_future_instead_of_hanging(monkeypatch):
+    future, target = _deferred(monkeypatch, _double, 2)
+
+    def broken():
+        raise RuntimeError("supervisor bug")
+
+    future._run_attempt = broken
+    target()
+    assert future.done()
+    with pytest.raises(RuntimeError, match="supervisor bug"):
+        future.result(timeout=1)
+
+
+def test_external_cancellation_during_callback_leaves_result_unset(monkeypatch):
+    future, target = _deferred(monkeypatch, _double, 2)
+    future._on_attempt = lambda attempt, status, error, duration: future._finish_cancelled()
+    future._run_attempt = lambda: ("ok", 4)
+    target()
+    assert future.cancelled()
+    with pytest.raises(CancelledError):
+        future.result(timeout=1)
+
+
+def test_external_cancellation_during_callback_leaves_error_unset(monkeypatch):
+    future, target = _deferred(monkeypatch, _double, 2)
+    future._on_attempt = lambda attempt, status, error, duration: future._finish_cancelled()
+    future._run_attempt = lambda: ("error", ValueError("boom"))
+    target()
+    assert future.cancelled()
+    with pytest.raises(CancelledError):
+        future.result(timeout=1)

@@ -112,3 +112,51 @@ def test_run_after_timed_out_node_still_works(tmp_path):
             flow.run(graph)
         recs = _records(next(tmp_path.glob("*.jsonl")))
         assert recs[-1]["record"] == "run_end"
+
+
+def test_dependency_failure_walks_plain_futures_and_skips_non_futures():
+    import concurrent.futures
+
+    from sequence_extensions.flow._execution.cancellation import dependency_failure
+    from sequence_extensions.futures import GraphFuture
+
+    cause = ValueError("root cause")
+    failing = concurrent.futures.Future()
+    failing.set_exception(cause)
+    outer = GraphFuture(lambda: None)
+    outer.dependencies = [42, failing]
+    assert dependency_failure(outer) is cause
+
+
+def test_dependency_failure_descends_cancelled_graph_and_dedupes_seen():
+    import concurrent.futures
+
+    from sequence_extensions.flow._execution.cancellation import dependency_failure
+    from sequence_extensions.futures import GraphFuture
+
+    pending = concurrent.futures.Future()
+    success = concurrent.futures.Future()
+    success.set_result(1)
+    cancelled_plain = concurrent.futures.Future()
+    assert cancelled_plain.cancel()
+
+    deep_cause = RuntimeError("deep failure")
+    deep = concurrent.futures.Future()
+    deep.set_exception(deep_cause)
+    cancelled_graph = GraphFuture(lambda: None)
+    cancelled_graph.dependencies = [deep]
+    assert cancelled_graph.future.cancel()
+
+    outer = GraphFuture(lambda: None)
+    outer.dependencies = [
+        pending,
+        success,
+        cancelled_plain,
+        cancelled_plain,
+        cancelled_graph,
+    ]
+    assert dependency_failure(outer) is deep_cause
+
+    quiet = GraphFuture(lambda: None)
+    quiet.dependencies = [pending, success, cancelled_plain]
+    assert dependency_failure(quiet) is None

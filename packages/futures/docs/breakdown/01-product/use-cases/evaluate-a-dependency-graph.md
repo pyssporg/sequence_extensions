@@ -37,9 +37,9 @@ reachability is `packages/futures/tests/test_graph_future.py:111`
 `packages/futures/tests/test_examples.py:15` (`test_graph_futures_example`),
 which runs the diamond at `packages/futures/examples/graph_futures.py:39`.
 Overlap and the bound are measured in
-`packages/futures/tests/test_contracts.py:37`
-(`test_diamond_branches_overlap_within_the_bound`), `:73`
-(`test_independent_roots_overlap_when_bound_before_read`), and `:96`
+`packages/futures/tests/test_contracts.py:64`
+(`test_diamond_branches_overlap_within_the_bound`), `:100`
+(`test_independent_roots_overlap_when_bound_before_read`), and `:123`
 (`test_concurrency_never_exceeds_max_workers`), each recording the peak
 in-flight count against the configured bound.
 

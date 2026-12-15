@@ -28,7 +28,7 @@ The runner loads the JSON document and checks `schema == "flow-plan/3"` (invalid
 loads a module, selects a flow, gates the plan, and runs it, returning a
 `HeadlessRun`; the `flow-runner` CLI is a thin adapter over it. The
 `flow-plan/3` document shape itself is owned by
-[flow-plan/3 is the graph contract](/packages/flow/docs/breakdown/02-architecture/flow-plan-2-is-the-wire-contract.md).
+[flow-plan/3 is the graph contract](/packages/flow/docs/breakdown/02-architecture/flow-plan-3-is-the-wire-contract.md).
 
 - `load_flow_module(source)` — import a dotted module, a `.py` file (by path, under a synthetic module name), or a package directory (dotted import with its parent on `sys.path`). Raises `ValueError` for a non-`.py` file, `FileNotFoundError` for a missing path, and `ImportError` on a load failure.
 - `select_flow(module, name=None)` — the module's only node, or the exact `name`; raises `ValueError` with the available names otherwise.

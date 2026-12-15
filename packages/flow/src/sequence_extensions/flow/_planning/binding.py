@@ -80,6 +80,7 @@ def _bind_inputs(fn, values, *, reserved):
     except (TypeError, ValueError):
         return (), dict(values)
     positional = []
+    positional_names = set()
     kwargs = {}
     params = list(sig.parameters.values())
     for index, param in enumerate(params):
@@ -93,25 +94,26 @@ def _bind_inputs(fn, values, *, reserved):
                 kwargs[name] = values[name]
             else:
                 prior_positional = any(
-                    p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
-                    for p in params[:index]
+                    p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) for p in params[:index]
                 )
                 if param.kind is param.POSITIONAL_ONLY or (prior_positional and not kwargs):
                     positional.append(values[name])
+                    positional_names.add(name)
                 else:
                     kwargs[name] = values[name]
         elif param.default is not inspect.Parameter.empty:
             if name == reserved:
                 positional.append(param.default)
+                positional_names.add(name)
             elif (
                 positional
                 and any(
-                    p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
-                    for p in params[:index]
+                    p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) for p in params[:index]
                 )
                 and not kwargs
             ):
                 positional.append(param.default)
+                positional_names.add(name)
     if reserved in values:
         p = sig.parameters.get(reserved)
         if p is not None and p.kind in (p.KEYWORD_ONLY, p.VAR_POSITIONAL, p.VAR_KEYWORD):
@@ -123,7 +125,7 @@ def _bind_inputs(fn, values, *, reserved):
     remaining = {
         key: value
         for key, value in values.items()
-        if key != reserved and key not in kwargs and key not in positional
+        if key != reserved and key not in kwargs and key not in positional_names
     }
     for key, value in remaining.items():
         if key in sig.parameters and sig.parameters[key].kind in (

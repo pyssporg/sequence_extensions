@@ -1,4 +1,4 @@
-"""sequence_extensions: sequence helpers, graph futures, and a flow engine.
+"""sequence_extensions: sequence helpers, a futures library, and a flow engine.
 
 One distribution, four sections:
 
@@ -6,8 +6,9 @@ One distribution, four sections:
   and generators.
 * :mod:`sequence_extensions.futures` — the futures library: the
   dependency-graph future/pool plus the process-backed future.
-* :mod:`sequence_extensions.flow` — the flow executor: ``@node``,
-  ``execute_flow``, planning, and the run log. Import it as its own package.
+* :mod:`sequence_extensions.flow` — the flow engine: ``@node``, ``gather``,
+  ``FlowGraph``, ``FlowNode``, ``FlowExecutor``, ``Run``, and ``RunLog``.
+  Import it as its own package.
 * :mod:`sequence_extensions.flow_runner` — the headless run API and CLI; the
   optional GUI (``seq_ext_gui``, ``gui`` extra) sits behind that boundary.
 
@@ -23,7 +24,7 @@ from sequence_extensions.futures import (
     graph_future,
 )
 
-__version__ = "3.3.0"
+__version__ = "4.0.0"
 
 __all__ = [
     "GraphFuture",

@@ -6,7 +6,7 @@ surface is seven names: `@node`, `gather`, `FlowGraph`, `FlowNode`,
 [`campaign.py`](/packages/flow/examples/campaign.py),
 [`policies.py`](/packages/flow/examples/policies.py),
 [`run_log.py`](/packages/flow/examples/run_log.py),
-[`process_pool.py`](/packages/flow/examples/process_pool.py), and the plan
+[`process_nodes.py`](/packages/flow/examples/process_nodes.py), and the plan
 workflow [`plan_workflow.py`](/packages/flow/examples/plan_workflow/plan_workflow.py).
 The engine design is owned by the
 [flow breakdown](/packages/flow/docs/breakdown/README.md).
@@ -56,7 +56,10 @@ container of handles.
 def simulate(case): ...
 ```
 
-| Keyword | Default | Meaning |
+The decorator accepts `@node` or `@node(...)`; its keywords are `retries`,
+`retry_delay_seconds`, `timeout`, `auto_resolve=False`, and `name=None`.
+
+| Keyword | Effective default | Meaning |
 | --- | --- | --- |
 | `retries` | `0` | extra attempts after a failed one (`2` means up to 3). |
 | `retry_delay_seconds` | `0.0` | backoff between attempts. |
@@ -64,12 +67,15 @@ def simulate(case): ...
 | `auto_resolve` | `False` | open this node during `FlowExecutor.resolve`. |
 | `name` | function name | node name used in identities, plans, and records. |
 
-`@node` returns a readable callable with `.submit(...)`. A plain call runs
-inline in the caller thread; `.submit(...)` creates a `FlowNode` occurrence in
-the current graph. Attempt execution uses `GraphFuture(..., process=...,
-timeout=..., retries=..., retry_delay=..., on_attempt=...)` directly; a
-blocking `.result()` on an incomplete node inside a node body raises with
-guidance instead of deadlocking.
+An omitted `retries`, `retry_delay_seconds`, or `timeout` stays unset on the
+node and resolves to the effective default with policy source `builtin`; an
+explicit keyword is recorded with source `node`. `@node` returns a readable
+callable with `.submit(...)`. A plain call runs inline in the caller thread;
+`.submit(...)` creates a `FlowNode` occurrence in the current graph. Attempt
+execution uses `GraphFuture(..., process=..., timeout=..., retries=...,
+retry_delay=..., on_attempt=..., guard=...)`, with `process=True` dispatching
+through `ProcessFuture`; a blocking `.result()` on an incomplete node inside a
+node body raises with guidance instead of deadlocking.
 
 ### `FlowExecutor`
 
@@ -88,6 +94,10 @@ FlowExecutor(*, pool=None, max_workers=16, process_workers=None,
 | `fixed_clock` | `False` | byte-identical reference logs (pinned id/timing/worker/order). |
 | `name` | root node name | run name prefix and `run_start.node`. |
 
+The executor's public attributes mirror its keywords and stay readable on the
+instance: `pool`, `max_workers`, `process_workers`, `log`, `summary`,
+`fixed_clock`, and `name`.
+
 The executor is a context manager. It owns its default pool; a caller-supplied
 `pool=` is never settled by the executor. The graph is mutable state passed in;
 the executor never stores it.
@@ -103,9 +113,10 @@ the executor never stores it.
 | `run(graph, *, cancel=None)` | Execute everything, ignore `auto_resolve`, clear provisional values, write a complete log. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
 
 Policy precedence is explicit code override (`override(policy=...)`), then
-plan policy, then an `@node` keyword, then the built-in default. A parameter
-supplied explicitly by code is read-only; a parameter forwarded from another
-node's parameter remains settable.
+plan policy, then an `@node` keyword, then the built-in default; the log labels
+the sources `code`, `plan`, `node`, and `builtin`. A parameter supplied
+explicitly by code is read-only; a parameter forwarded from another node's
+parameter remains settable.
 
 ### `FlowGraph` and `FlowNode`
 
@@ -117,9 +128,12 @@ stopped nodes with their unresolved dependencies; `partial` is true while any
 node lacks a value.
 
 `FlowNode` public members: `name`, `path`, `instance`, `params`, `policy`,
-`auto_resolve`, `value`, `provisional`, `children`. `children` returns direct
-dependents whose arguments hold this node's value. `params` and `policy` expose
-current effective values.
+`auto_resolve`, `value`, `provisional`, `result()`, `children`. `children`
+returns direct dependents whose arguments or returned references depend on this
+node. `params` and `policy` expose current effective values. `result()` returns
+the node's resolved value; outside a graph with no value it raises
+`RuntimeError`, and inside a node body an incomplete future raises the guard
+error with guidance. `auto_resolve` is a writable boolean property.
 
 ### `gather`
 
@@ -131,11 +145,11 @@ A bare future resolves to a one-element list, any other iterable to a list.
 
 ### `Run`
 
-`Run` fields: `result`, `run_id`, `node`, `status` (`ok` / `error` /
-`cancelled`), `log`, `duration_ms`, `attempt`, `started`, `ended`, `error`,
-`failed_nodes`. A failed run raises the node's exception with `.run` attached;
-`failed_nodes` lists non-root error/skipped paths, including fire-and-forget
-failures.
+`Run` is frozen with fields `result`, `run_id`, `node`, `status` (`ok` /
+`error` / `cancelled` from `run()`), `log`, `duration_ms`, `attempt`, `started`,
+`ended`, `error`, `failed_nodes`. A failed run raises the node's exception with
+`.run` attached; `failed_nodes` lists non-root error/skipped paths, including
+fire-and-forget failures.
 
 ## Plans — `flow-plan/3`
 
@@ -177,6 +191,20 @@ One JSON-lines file per run (schema 3). Record kinds:
   `dispatch failed`, `pending at run end`) and carries no policy.
 - `run_end` — `status` (`ok` / `error` / `cancelled`), result or error, and
   `failed_nodes` when non-empty.
+
+Writing (`RunLog(path, *, summary=False, fixed_clock=False)` exposes `path`,
+`summary`, and `fixed_clock`):
+
+- `RunLog.open()` — create the parent directory and open the file. A fixed-clock
+  path is exclusive across threads and POSIX processes and fails if another run
+  holds it.
+- `RunLog.write(record)` — append one record as a JSON line (thread-safe,
+  flushed); `seq` and `schema` are added on write. Reference mode buffers the
+  record until `close()`. Writing to a closed or never-opened log raises.
+- `RunLog.abandon()` — drop every later record; writes after it are no-ops. The
+  run calls it before closing so late attempt records cannot enter the log.
+- `RunLog.close()` — close the file (idempotent); reference mode flushes its
+  buffered records in canonical order here.
 
 Reading:
 

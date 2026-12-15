@@ -2,7 +2,7 @@
 
 Run::
 
-    python packages/flow/examples/process_pool.py --out /tmp/process-pool
+    python packages/flow/examples/process_nodes.py --out /tmp/process-nodes
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ def cpu_campaign(sizes: list[int]) -> list[int]:
 def main(argv: list[str] | None = None) -> dict:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--out", type=Path, default=Path(__file__).resolve().parent / "_out" / "process-pool"
+        "--out", type=Path, default=Path(__file__).resolve().parent / "_out" / "process-nodes"
     )
     parser.add_argument("--size", type=int, default=400_000)
     args = parser.parse_args(argv)

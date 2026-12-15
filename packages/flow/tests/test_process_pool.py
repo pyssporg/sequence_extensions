@@ -200,3 +200,42 @@ def test_submit_and_run_inside_process_worker_are_rejected(tmp_path):
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
         with pytest.raises(RuntimeError, match="process worker"):
             flow.run(flow.construct(root))
+
+
+@node(retries=0)
+def _returns_a_live_future():
+    import concurrent.futures
+
+    return concurrent.futures.Future()
+
+
+def test_process_node_with_dependency_runs_in_child_and_logs_dependency(tmp_path):
+    @node
+    def campaign():
+        first = _plain.submit(4)
+        return _plain.submit(first)
+
+    with FlowExecutor(process_workers=1, log=tmp_path) as flow:
+        run = flow.run(flow.construct(campaign))
+    assert run.result == 16
+    nodes = [r for r in _node_records(_read_log(tmp_path)) if r["node"] == "_plain"]
+    assert [n["status"] for n in nodes] == ["ok", "ok"]
+    second = next(n for n in nodes if n["dependencies"])
+    assert second["dependencies"] == [
+        {"node": "_plain", "path": ["campaign", "_plain"], "instance": 1}
+    ]
+
+
+def test_process_worker_returning_a_live_future_fails(tmp_path):
+    @node
+    def campaign():
+        return _returns_a_live_future.submit()
+
+    with FlowExecutor(process_workers=1, log=tmp_path) as flow:
+        with pytest.raises(RuntimeError, match="cannot return a live future"):
+            flow.run(flow.construct(campaign))
+    record = next(
+        r for r in _node_records(_read_log(tmp_path)) if r["node"] == "_returns_a_live_future"
+    )
+    assert record["status"] == "error"
+    assert record["error"]["type"] == "RuntimeError"

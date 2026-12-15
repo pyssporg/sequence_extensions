@@ -26,10 +26,10 @@ The workspace decomposes into five import packages — `ext`, `futures`, `flow`,
 | `seq_ext_gui` | The optional local web GUI, isolated in subprocesses |
 | `sequence_extensions` | The umbrella root facade: one install and one import root |
 
-The stable interfaces are `list_ext`, `dict_ext`, `gen_ext`, and `KeyValueTuple` for `ext`; `GraphFuture`, `GraphPool`, and `ProcessFuture` for `futures`; the `sequence_extensions.flow` public symbols for `flow`; `run_flow` and the CLI for `flow_runner`; and the engine headless API plus `flow-plan/2` for the GUI.
+The stable interfaces are `list_ext`, `dict_ext`, `gen_ext`, and `KeyValueTuple` for `ext`; `GraphFuture`, `GraphPool`, and `ProcessFuture` for `futures`; the seven `sequence_extensions.flow` public names (`node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, `RunLog`) for `flow`; `run_flow`, its helpers, and the CLI for `flow_runner`; and the engine headless API plus the `flow-plan/3` JSON Schema for the GUI.
 
 ## Data flow
 
-A decorated function is the root node; it calls or submits other nodes, and futures passed as arguments become dependency edges. The pool binds and schedules the reachable graph, and results flow along the edges. A run drains every submitted node and returns one `Run`: the root value in `Run.result` and one JSON-lines log. A `flow-plan/2` document supplies root values, node parameters and policy, and run options; the root node is selected outside it.
+A decorated function is the root node; it calls or submits other nodes, and futures passed as arguments become dependency edges. `FlowGraph` holds the mutable graph, and `FlowExecutor` constructs it, resolves the `auto_resolve` frontier with no run log, applies overrides and resets, exports a plan, and runs it on its pool. A run drains every submitted node and returns one `Run`: the root value in `Run.result` and one JSON-lines log. A `flow-plan/3` document supplies root input values, per-node parameters and policy, `auto_resolve`, and edges, with no executor setting; the root node is selected outside it.
 
 Each package owns its exact symbols, file map, and internals in its own breakdown; this node owns only what crosses a boundary. The flow execution model is `INFO-011`; the flow planning contract is `INFO-049`. Scope is `INFO-001`.

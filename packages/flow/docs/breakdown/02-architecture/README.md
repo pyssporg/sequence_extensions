@@ -15,5 +15,5 @@ The flow engine's design: one node primitive over the futures library, the node-
 
 - Holds architecture only.
 - Per-symbol signatures are the [flow reference](/packages/flow/docs/reference.md).
-- The execution model is [Flow engine](flow-engine-decorators-over-the-graph-substrate.md) `INFO-011`; the node-body contract is [Node body and future consumption](node-body-and-future-consumption.md) `INFO-015`; the plan contract is [Flow-plan/3](flow-plan-2-is-the-wire-contract.md) `INFO-049`; the internal decomposition is [Engine internal components](engine-internal-components.md) `INFO-054`.
+- The execution model is [Flow engine](flow-engine-decorators-over-the-graph-substrate.md) `INFO-011`; the node-body contract is [Node body and future consumption](node-body-and-future-consumption.md) `INFO-015`; the plan contract is [Flow-plan/3](flow-plan-3-is-the-wire-contract.md) `INFO-049`; the internal decomposition is [Engine internal components](engine-internal-components.md) `INFO-054`.
 - Capabilities are `01-product/`; the package's other layers are [implementation](../03-implementation/README.md) and [verification](../04-verification/README.md); implementation and verification facts are the package [breakdown](../README.md).

@@ -195,9 +195,7 @@ def test_process_timeout_kills_child_and_retries_per_attempt(tmp_path):
 def test_process_timeout_exhausted_raises_timeout_error(tmp_path):
     marker = tmp_path / "finished"
     with GraphPool(max_workers=1) as pool:
-        node = GraphFuture(
-            _sleep_then_mark, 5.0, str(marker), process=True, timeout=0.2
-        )
+        node = GraphFuture(_sleep_then_mark, 5.0, str(marker), process=True, timeout=0.2)
         with pytest.raises(TimeoutError, match="exceeded"):
             pool.result(node, wait_timeout=30)
     assert not marker.exists()
@@ -233,9 +231,7 @@ def test_process_future_on_attempt_statuses_and_callback_exception(tmp_path):
         raise RuntimeError("callback failed")
 
     counter2 = tmp_path / "attempts2"
-    retry_future = ProcessFuture(
-        _flaky, str(counter2), 2, retries=1, on_attempt=broken_callback
-    )
+    retry_future = ProcessFuture(_flaky, str(counter2), 2, retries=1, on_attempt=broken_callback)
     assert retry_future.result(timeout=30) == 2
 
 

@@ -29,11 +29,13 @@ tonight's campaign without editing Python."
 per-step policy is the supported override.
 
 **The observable outcome** is that one plan document carries the root inputs
-with values and the run-level and per-step policy, with omitted settings
-keeping concrete defaults, and it starts the run without a code change.
+with values and each step's concrete retry, backoff, and timeout policy — no
+run-level policy and no executor settings — and it starts the run without a code
+change.
 
-1. One plan document carries the root inputs with values and the run-level and
-   per-step policy; omitted settings keep concrete defaults.
+1. One plan document carries the root inputs with values and per-step policy as
+   three concrete fields; it carries no run-level policy, and executor settings
+   stay on the executor.
 2. A plan's step policy beats policy written in code, while explicit values in
    code keep winning and the built-in default fills the rest.
 3. The document starts the run with no process-wide configuration and no

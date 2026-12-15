@@ -18,7 +18,7 @@ Import the engine from `sequence_extensions.flow`. Its `__all__` is exactly seve
 
 ## Architecture
 
-One node primitive over the futures library: `@node` wraps a plain function with retry, backoff, timeout, and `auto_resolve` policy plus `.submit()`; node handles passed as arguments are dependency edges; a mutable `FlowGraph` is inspected and run by a `FlowExecutor` service with one pool and one log. The run log is the executed truth of a run, and export produces the `flow-plan/3` wire contract. The moved leaves own the detail: [Flow engine](02-architecture/flow-engine-decorators-over-the-graph-substrate.md) `INFO-011` for the execution model, [Node body and future consumption](02-architecture/node-body-and-future-consumption.md) `INFO-015`, [Flow-plan/3](02-architecture/flow-plan-2-is-the-wire-contract.md) `INFO-049`, and [Engine internal components](02-architecture/engine-internal-components.md) `INFO-054` for the subpackage seams.
+One node primitive over the futures library: `@node` wraps a plain function with retry, backoff, timeout, and `auto_resolve` policy plus `.submit()`; node handles passed as arguments are dependency edges; a mutable `FlowGraph` is inspected and run by a `FlowExecutor` service with one pool and one log. The run log is the executed truth of a run, and export produces the `flow-plan/3` wire contract. The moved leaves own the detail: [Flow engine](02-architecture/flow-engine-decorators-over-the-graph-substrate.md) `INFO-011` for the execution model, [Node body and future consumption](02-architecture/node-body-and-future-consumption.md) `INFO-015`, [Flow-plan/3](02-architecture/flow-plan-3-is-the-wire-contract.md) `INFO-049`, and [Engine internal components](02-architecture/engine-internal-components.md) `INFO-054` for the subpackage seams.
 
 ## Implementation
 
@@ -30,7 +30,7 @@ The suite is `/packages/flow/tests/`; run `pytest packages/flow/tests`. The work
 
 ## Operation
 
-Install directly with `pip install sequence-extensions-engine`. The schema artifact lives at `/packages/flow/src/sequence_extensions/schemas/flow-plan-2.schema.json`.
+Install directly with `pip install sequence-extensions-engine`. The schema artifact lives at `/packages/flow/src/sequence_extensions/schemas/flow-plan-3.schema.json`.
 
 ## Index
 

@@ -82,13 +82,11 @@ def is_complete_document(document: Any) -> bool:
         if not isinstance(params, list):
             return False
         if any(
-            not isinstance(param, dict) or not param_required <= param.keys()
-            for param in params
+            not isinstance(param, dict) or not param_required <= param.keys() for param in params
         ):
             return False
     return all(
-        isinstance(edge, dict) and edge_required <= edge.keys()
-        for edge in document["edges"]
+        isinstance(edge, dict) and edge_required <= edge.keys() for edge in document["edges"]
     )
 
 

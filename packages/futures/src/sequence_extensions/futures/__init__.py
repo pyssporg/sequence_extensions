@@ -9,7 +9,7 @@ bind uses, and ``dependency_graph`` returns that walk's adjacency.  The
 package imports no sibling distribution and declares no runtime dependency.
 """
 
-__version__ = "3.4.0"
+__version__ = "4.0.0"
 
 from sequence_extensions.futures.graph_future import (
     AlreadyBoundError,

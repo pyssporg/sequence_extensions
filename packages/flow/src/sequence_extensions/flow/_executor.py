@@ -144,9 +144,7 @@ class FlowExecutor:
         if self.pool is not None:
             return self.pool
         if self._owned_pool is None:
-            workers = (
-                self.process_workers if self.process_workers is not None else self.max_workers
-            )
+            workers = self.process_workers if self.process_workers is not None else self.max_workers
             self._owned_pool = GraphPool(max_workers=workers)
         return self._owned_pool
 
@@ -328,9 +326,7 @@ class FlowExecutor:
                         f"{spec.reason or 'bound in code'}"
                     )
                 if not spec.settable:
-                    raise ValueError(
-                        f"parameter {name!r} on node {target.name!r} is not settable"
-                    )
+                    raise ValueError(f"parameter {name!r} on node {target.name!r} is not settable")
         policy_override = None
         if policy is not None:
             if not isinstance(policy, dict):
@@ -463,9 +459,7 @@ class FlowExecutor:
                         active.append(future.future)
                 if not active:
                     if not ctx.cancelled.is_set() and not run_failed:
-                        missing_nodes = [
-                            node for node in graph.nodes if node not in pass_.futures
-                        ]
+                        missing_nodes = [node for node in graph.nodes if node not in pass_.futures]
                         if missing_nodes:
                             for node in missing_nodes:
                                 future = pass_.ensure_future(node)
@@ -479,14 +473,10 @@ class FlowExecutor:
                 if not run_failed and graph._root in pass_.futures:
                     root_inner = pass_.futures[graph._root].future
                     if root_inner.done():
-                        root_failed = (
-                            root_inner.cancelled() or root_inner.exception() is not None
-                        )
+                        root_failed = root_inner.cancelled() or root_inner.exception() is not None
                         if root_failed and not cancelled and not ctx.cancelled.is_set():
                             if self._owned_pool is not None or pool is self._owned_pool:
-                                pass_.cancel_all(
-                                    exclude=graph._root, mark_cancelled=False
-                                )
+                                pass_.cancel_all(exclude=graph._root, mark_cancelled=False)
                             run_failed = True
                 if done:
                     time.sleep(0)

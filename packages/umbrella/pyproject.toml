@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sequence-extensions-flow"
-version = "3.3.0"
+version = "4.0.0"
 authors = [
   { name = "pyssporg contributors" },
 ]
-description = "Umbrella distribution: sequence helpers, graph futures, the flow engine, the headless runner, and the optional GUI, all under the sequence_extensions import namespace."
+description = "Umbrella distribution: sequence helpers, the futures library, the flow engine, the headless runner, and the optional GUI, all under the sequence_extensions import namespace."
 readme = "README.md"
 requires-python = ">=3.11"
 keywords = ["list", "dict", "functional", "extensions", "generator", "graph", "flow", "parallel", "retry", "audit", "gui"]
@@ -21,15 +21,15 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
-  "sequence-extensions-ext==3.3.0",
-  "sequence-extensions-futures==3.4.0",
-  "sequence-extensions-engine==3.3.0",
-  "sequence-extensions-runner==3.3.0",
+  "sequence-extensions-ext==4.0.0",
+  "sequence-extensions-futures==4.0.0",
+  "sequence-extensions-engine==4.0.0",
+  "sequence-extensions-runner==4.0.0",
 ]
 
 [project.optional-dependencies]
 gui = [
-  "sequence-extensions-gui==3.3.0",
+  "sequence-extensions-gui==4.0.0",
 ]
 dev = [
   "pytest>=8,<9",

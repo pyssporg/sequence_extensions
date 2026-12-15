@@ -42,10 +42,11 @@ circular dependency is rejected when declared.
    rather than broken.
 
 **The evidence** is
-`packages/flow/tests/test_node.py::test_submit_future_argument_becomes_dependency`;
-`packages/flow/tests/test_node.py::test_submit_future_as_keyword_argument`;
-`packages/futures/tests/test_graph_future.py` — edge semantics, diamonds, and cycle
-detection.
+`packages/flow/tests/test_node.py::test_node_can_return_plain_future_and_future_argument_becomes_dependency`
+(line 151); `packages/flow/tests/test_run.py::test_dependencies_instances_and_skips_keep_identity`
+(line 253); and `packages/futures/tests/test_graph_future.py::test_diamond_graph_shared_dependency`
+(line 140) and `test_bind_raises_on_cycle` (line 319) — edge semantics, diamonds,
+and cycle detection.
 
 **Where it fits.** Independent steps running at the same time is
 (Run independent tasks concurrently) `CP-017`; a failed dependency's

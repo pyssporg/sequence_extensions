@@ -78,7 +78,12 @@ def _process_entry(header, *args, **kwargs):
     started = utcnow()
     error = None
     value = None
-    deps = tuple(_Identity(*item) for item in header.get("dependencies", ()))
+    deps = tuple(
+        _Identity(item["name"], item["path"], item["instance"])
+        if isinstance(item, dict)
+        else _Identity(*item)
+        for item in header.get("dependencies", ())
+    )
     policy = header["policy"]
     policy_sources = header["policy_sources"]
 

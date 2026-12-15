@@ -4,7 +4,7 @@ type: imp
 title: Separate the flow graph from the executor
 summary: A flow graph value, a flow executor service, seven public names, a graph-only plan, cooperative run cancellation, and external comparison
 date: 2026-12-09
-status: selected
+status: implemented
 ---
 
 # Separate the flow graph from the executor
@@ -15,7 +15,7 @@ The maintainer deciding how to cut the flow API uses this item to bound the grap
 
 ---
 
-The flow API splits into a value and a service. `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier. `FlowExecutor` owns the default pool, operations, and the run-cancellation contract; a caller may supply `pool=` or choose `process_workers=`. The graph is mutable state passed to the executor; the executor never stores it.
+The flow API splits into a value and a service. `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier. `FlowExecutor` owns the default pool, operations, and the run-cancellation contract; a caller may supply `pool=`, set `max_workers=`, or choose `process_workers=` for process-backed attempts. The graph is mutable state passed to the executor; the executor never stores it.
 
 ```python
 with FlowExecutor(max_workers=1) as flow:
@@ -44,33 +44,40 @@ The executor carries seven operations:
 - `construct(node, *args, plan=None, **kwargs)` runs the root body when `plan`
   is `None`; otherwise it rebuilds the graph from a plan document or path,
   validates that document against the published JSON Schema, and rejects an
-  unknown input, node, or setting before execution.
+  unknown input, node, parameter, or setting before execution.
 - `resolve(graph, node=None)` runs the `auto_resolve` frontier, or one node's
   prerequisite closure, updates `value` and `provisional` in place, recomputes
   after fan-out, and writes no run log.
 - `set_auto_resolve(graph, node)` marks only that node.
-- `override(graph, node, params=..., policy=...)` targets one node by identity,
-  or the root when `node` is `None`, and invalidates that node and its
-  descendants. A bare name is not a target. A parameter the code bound
-  explicitly is read-only with its reason, so an override naming it is refused
-  before the run, never dropped.
+- `override(graph, node, params=..., policy=...)` targets one node by
+  `FlowNode` identity, a uniquely matching `@node` function, or the root when
+  `node` is `None`, and invalidates that node and its descendants. A bare name
+  is not a target. A parameter the code bound explicitly is read-only with its
+  reason, so an override naming it is refused before the run, never dropped.
 - `reset(graph, node)` restores declared or base values and invalidates the
   same subtree.
 - `export(graph, path=None, *, values=False)` returns or writes the inspection
-  plan, the same document with values omitted; `values=True` keeps the bound
-  values for the run-configuration plan.
+  plan, the same document with per-node parameter values omitted; `values=True`
+  keeps the bound values for the run-configuration plan. Root input values
+  remain in both exports.
 - `run(graph, *, cancel=None)` executes everything, ignores `auto_resolve`,
   clears provisional values, and writes a complete log. `cancel` is a
   caller-owned `threading.Event`; the executor keeps no active-run registry, a
-  requested cancel returns a `Run` with `status="cancelled"` and does not raise,
-  a running body is not preempted, and `CP-056` owns the stop/retry/skip/drop
-  detail.
+  requested cancel returns a `Run` with `status="cancelled"` and does not raise.
+  Cancellation calls `GraphFuture.cancel()` on the run's pending and running
+  futures: a pending node is cancelled before dispatch, a running process child
+  is killed, a running thread attempt is cancelled immediately with its late
+  result discarded and no further retry runs, and dependents cancel through
+  the normal dependency cascade. `CP-056` owns the stop/retry/skip/drop detail.
 
-Both exports carry `flow-plan/3`, a graph document: root input values, per-node
-parameters and policy, and `auto_resolve`; no executor setting. `value` is
-optional, so the inspection plan is the same document with it omitted. Every
-settable parameter appears with its type, required flag, and default; a value
-supplied by another step is not settable.
+Both exports carry `flow-plan/3`, a graph document: schema marker, root input
+values, per-node entries (id, name, kind `node`/`gather`, path, instance,
+`auto_resolve`, policy, parameters), and edges; no executor setting. A parameter
+entry carries `name`, `type`, `required`, `default`, and optional `value`,
+`read_only`, and `reason`; a dependency-supplied parameter is read-only
+(`supplied by another step`). The inspection export omits per-node parameter
+`value` fields; `values=True` keeps them. Root input values remain in both
+exports so an inspection plan can be loaded and run later.
 
 Executor keywords carry the execution settings — `pool`, `max_workers`,
 `process_workers`, `log`, `summary`, `fixed_clock`, `name`. Precedence is an
@@ -93,12 +100,12 @@ The old entry points leave the public surface:
 | `execute_plan` | `construct(..., plan=...)` plus `run` |
 | `apply_override` | `override` |
 | `diff_plans` | none; exported plans are compared with external tools |
-| `plan_manifest` | none; the no-value `export` is the plan |
+| `plan_manifest` | none; the inspection `export` is the plan |
 | `RunOptions`, `NodePolicy` | `FlowExecutor` keywords, `@node` keywords, plan fields |
 | `NodeIdentity` | `FlowNode` |
 
-The graph substrate (`GraphFuture`, `GraphPool`) stays a separate low-level
-package.
+The futures library (`sequence_extensions.futures`: `GraphFuture`, `GraphPool`,
+`ProcessFuture`, and the generic mechanics) stays a separate low-level package.
 
 ## Use-case examples
 
@@ -229,7 +236,7 @@ with FlowExecutor() as flow:
     # before and after are plain plan documents; compare them with external tools.
 ```
 
-**Coverage — pools.** Shared and process pools stay executor options (`CP-021`..`CP-023`); the shared thread pool stays a graph type, while the process-dispatch pool lives in `flow` (`DR-008`). This corrects the earlier placement claim and resolves the conflict with `DR-008` (accepted 2026-10-14): process dispatch carries flow-only concerns, so its pool belongs in `flow`.
+**Coverage — pools and process-backed attempts.** A shared pool is a `GraphPool` passed as `pool=`, and `max_workers` bounds the executor's default thread pool (`CP-021`..`CP-023`). `process_workers=N` is mutually exclusive with `pool=` and selects process-backed attempts for non-root nodes with `N` workers; the root body runs on the driver. Each node attempt runs through `GraphFuture(process=True, timeout=..., retries=..., retry_delay=..., on_attempt=...)`, backed by `ProcessFuture` in the `sequence_extensions.futures` library: one spawn child per attempt, with timeout, retry, and cancel/kill owned by the futures library. There is no process-dispatch pool in `flow`.
 
 ```python
 with FlowExecutor(pool=shared_pool) as flow:

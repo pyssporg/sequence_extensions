@@ -46,6 +46,8 @@ before the fan-out body runs, and `gather` fans back in:
         )
 
 Locked by `packages/flow/tests/test_node.py`:
-`test_blocking_on_future_inside_body_raises_guard` (the rejected shape) and
-`test_gather_structure_is_a_dependency_edge` (the supported shape). The owning
+`test_blocking_on_future_inside_body_raises_guard` and
+`test_iterating_a_flow_node_inside_a_body_raises` (the rejected shapes), and
+`packages/flow/tests/test_nested.py::test_nesting_and_composite_fanout_on_one_worker`
+and `test_gather_preserves_container_shape` (the supported shape). The owning
 engine leaf is `INFO-011`.

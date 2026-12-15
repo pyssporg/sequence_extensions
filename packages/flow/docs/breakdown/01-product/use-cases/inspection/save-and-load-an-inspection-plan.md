@@ -27,7 +27,7 @@ A caller saves the inspected flow as a plan and later rebuilds it from that plan
 2. It carries no inspection values.
 3. Loading it elsewhere restores the same inspection.
 
-**The evidence** is that the public inspection path is not yet built, so no test yet proves the save-and-load behaviour.
+**The evidence** is `packages/flow/tests/test_plan_document.py::test_export_is_flow_plan_3_without_executor_settings` and `test_export_values_true_keeps_node_values_and_read_only_reasons` (the inspection export carries scope, settings, and root inputs and omits per-node values); `test_export_deterministic_and_writes_plain_json`; `test_construct_from_plan_round_trips_and_decodes_paths`, `test_construct_from_plan_path_and_root_input_named_plan`, and `test_auto_resolve_export_and_load` (loading restores the graph, `auto_resolve` scope, values, and paths); `test_construct_plan_rejects_unknown_input_node_setting_and_missing_required`; and `packages/flow/tests/test_plan_schema.py::test_schema_names_flow_plan_3_and_validates_exports` and `test_schema_rejects_invalid_documents` (published schema validation).
 
 **Where it fits.** It applies to (Inspect a flow before a run) `CP-045`, (Control what an inspection may execute) `CP-049`, and (Re-inspect a flow with new parameters) `CP-051`; the saved plan is an ordinary file.
 

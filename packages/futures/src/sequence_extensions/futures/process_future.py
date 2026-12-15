@@ -347,8 +347,10 @@ class ProcessFuture(concurrent.futures.Future):
                         return ("cancelled", None)
                     code = proc.exitcode
                     _terminate(proc)
-                    return ("error", ChildProcessError(
-                        f"child exited with code {code} before sending a result"))
+                    return (
+                        "error",
+                        ChildProcessError(f"child exited with code {code} before sending a result"),
+                    )
                 if self._cancel_event.is_set():
                     _terminate(proc)
                     return ("cancelled", None)
@@ -363,6 +365,4 @@ class ProcessFuture(concurrent.futures.Future):
                     self._proc = None
 
     def _timeout_error(self) -> TimeoutError:
-        return TimeoutError(
-            f"attempt {self.attempts} exceeded {self._timeout} s; child killed"
-        )
+        return TimeoutError(f"attempt {self.attempts} exceeded {self._timeout} s; child killed")

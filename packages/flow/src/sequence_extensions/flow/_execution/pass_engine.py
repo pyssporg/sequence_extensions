@@ -248,9 +248,7 @@ class _Pass:
             future.cancel()
             pending = node._pass_future
             if pending is not None and not pending.future.done():
-                pending._settle(
-                    TimeoutError(f"attempt {state.attempt} exceeded {timeout} s")
-                )
+                pending._settle(TimeoutError(f"attempt {state.attempt} exceeded {timeout} s"))
 
         if remaining <= 0:
             fire()

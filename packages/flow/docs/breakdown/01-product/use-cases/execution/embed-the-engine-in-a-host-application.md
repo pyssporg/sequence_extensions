@@ -40,17 +40,19 @@ constraint, and no process-wide configuration is needed.
    can turn recording off.
 4. Several campaigns run side by side in the host process, and compute-heavy
    work uses several cores of one machine.
-5. The host deploys one import with no runtime dependencies; a host that needs
-   preview, plan editing, or job control builds those itself.
+5. The host deploys one import with no runtime dependencies; a host that needs a
+   graphical view or job control builds those itself.
 
 **The evidence** is `packages/flow/tests/test_run.py` — run identity, return value,
-failure carrying the run, recording on and off, concurrent runs;
-`packages/flow/tests/test_options.py` — per-call options and per-request step policy.
+failure carrying the run, recording on and off; `packages/flow/tests/test_options.py`
+— per-call executor options and disabled logging;
+`packages/flow/tests/test_plan_document.py::test_override_targets_identity_and_rejects_bare_name`
+and `test_plan_loaded_policy_and_override_precedence` — per-request step policy.
 
 **Where it fits.** Running campaigns side by side is
 (Run flows concurrently in one process) `CP-023`; compute-heavy work is
 (Run CPU-bound tasks in parallel) `CP-022`; shell launch is
 (Start runs from a shell or pipeline) `CP-028`.
 
-**Where it strains.** A host that needs preview, plan editing, or job control
-builds those itself, and running beyond one machine is out of scope.
+**Where it strains.** A host that needs a graphical view or job control builds
+those itself, and running beyond one machine is out of scope.

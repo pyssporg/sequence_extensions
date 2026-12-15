@@ -296,9 +296,7 @@ class GraphFuture:
                         continue
                     self._attached_dep_ids.add(dep_id)
                     _dependency_future(dep).add_done_callback(
-                        lambda _f, node=self, p=pool, d=dispatch: node._on_dep_done(
-                            p, dispatch=d
-                        )
+                        lambda _f, node=self, p=pool, d=dispatch: node._on_dep_done(p, dispatch=d)
                     )
                 return
         self._submit(pool, dispatch=dispatch)

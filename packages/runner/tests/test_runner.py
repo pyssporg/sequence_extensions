@@ -394,3 +394,64 @@ def test_runner_import_time_exception_is_a_usage_error(tmp_path):
     finally:
         sys.path.remove(str(tmp_path))
         sys.modules.pop("boommod", None)
+
+
+# --------------------------------------------------------------- #
+# Additional document and reporting error paths
+# --------------------------------------------------------------- #
+def test_plan_must_be_a_json_object(tmp_path, capsys):
+    plan = tmp_path / "plan.json"
+    plan.write_text("[1, 2]", encoding="utf-8")
+    assert main([str(plan), "--module", "runner.flows"]) == 2
+    assert "plan must be a JSON object" in capsys.readouterr().err
+
+
+def test_list_import_failure_and_empty_module(tmp_path, capsys):
+    assert main(["--module", "no.such.module", "--list"]) == 2
+    assert "cannot import module" in capsys.readouterr().err
+
+    (tmp_path / "emptymod.py").write_text("VALUE = 1\n", encoding="utf-8")
+    sys.path.insert(0, str(tmp_path))
+    try:
+        assert main(["--module", "emptymod", "--list"]) == 0
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop("emptymod", None)
+    out = capsys.readouterr().out
+    assert "flows in emptymod:" in out
+    assert "(none found)" in out
+
+
+def test_value_error_inside_a_run_reports_the_run_and_exits_one(tmp_path, capsys):
+    (tmp_path / "valuemod.py").write_text(
+        "from sequence_extensions.flow import node\n"
+        "@node\n"
+        "def bad_value():\n"
+        "    raise ValueError('bad input')\n",
+        encoding="utf-8",
+    )
+    plan = write_plan(tmp_path, make_plan())
+    sys.path.insert(0, str(tmp_path))
+    try:
+        assert main([str(plan), "--module", "valuemod", "--flow", "bad_value"]) == 1
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop("valuemod", None)
+    captured = capsys.readouterr()
+    assert "flow bad_value: error" in captured.out
+    assert "bad input" in captured.err
+
+
+def test_unexpected_runner_exception_without_a_run_reports_none(tmp_path, capsys, monkeypatch):
+    import sequence_extensions.flow_runner as runner_pkg
+
+    plan = echo_plan(tmp_path)
+
+    def explode(*_args, **_kwargs):
+        raise RuntimeError("unexpected runner error")
+
+    monkeypatch.setattr(runner_pkg, "run_flow", explode)
+    assert main([str(plan), "--module", "runner.flows", "--flow", "echo"]) == 1
+    captured = capsys.readouterr()
+    assert "flow echo: error" in captured.out
+    assert "unexpected runner error" in captured.err

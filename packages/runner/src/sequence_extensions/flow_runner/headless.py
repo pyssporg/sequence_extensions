@@ -250,8 +250,7 @@ def _seed_document(node, seed: dict) -> dict:
     }
     unknown = sorted(set(seed) - known)
     if unknown and not any(
-        parameter.kind is parameter.VAR_KEYWORD
-        for parameter in signature.parameters.values()
+        parameter.kind is parameter.VAR_KEYWORD for parameter in signature.parameters.values()
     ):
         raise ValueError(f"unknown root input(s) {unknown}")
     parameters = []

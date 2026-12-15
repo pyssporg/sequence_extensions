@@ -296,9 +296,7 @@ def test_dependencies_instances_and_skips_keep_identity(tmp_path):
         if r["node"] == "child" and r["status"] == "skipped"
     )
     assert skipped["instance"] == 1
-    assert skipped["dependencies"] == [
-        {"node": "boom", "path": ["failing", "boom"], "instance": 1}
-    ]
+    assert skipped["dependencies"] == [{"node": "boom", "path": ["failing", "boom"], "instance": 1}]
     assert "policy" not in skipped
 
 

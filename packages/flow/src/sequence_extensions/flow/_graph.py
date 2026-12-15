@@ -242,9 +242,7 @@ class FlowNode:
         raise RuntimeError(f"node {self.name!r} has no value yet; resolve or run the graph first")
 
     def __iter__(self):
-        raise RuntimeError(
-            "a flow node is not iterable; pass it as an argument or use gather(...)"
-        )
+        raise RuntimeError("a flow node is not iterable; pass it as an argument or use gather(...)")
 
     @property
     def children(self):
@@ -480,8 +478,7 @@ class FlowGraph:
             raise ValueError(f"unknown node {name!r}")
         if len(matches) > 1:
             raise ValueError(
-                f"node {name!r} is ambiguous; specify path or instance "
-                f"({len(matches)} occurrences)"
+                f"node {name!r} is ambiguous; specify path or instance ({len(matches)} occurrences)"
             )
         return matches[0]
 
@@ -667,7 +664,5 @@ class FlowGraph:
         for other in removed:
             self._by_identity.pop(other._identity_key(), None)
         for other in kept:
-            other._return_refs = [
-                ref for ref in other._return_refs if ref not in removed_set
-            ]
+            other._return_refs = [ref for ref in other._return_refs if ref not in removed_set]
         node._return_refs = []

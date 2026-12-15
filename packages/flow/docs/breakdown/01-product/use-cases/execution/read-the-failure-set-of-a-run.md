@@ -48,13 +48,14 @@ succeeds on retry is absent from the set.
    one entry and the node records (Identify one occurrence among repeats)
    `CP-077` identify which occurrence.
 
-**The evidence** is `packages/flow/tests/test_hardening.py:456` —
+**The evidence** is `packages/flow/tests/test_hardening.py:113` —
 `test_fire_and_forget_failure_is_listed_in_failed_nodes`, which asserts
 `run.failed_nodes == (("root", "bad"),)` with `run.status == "ok"` and the same
 path in `run_end`; `test_retried_then_successful_node_is_not_a_failure` at
-`packages/flow/tests/test_hardening.py:473`, which asserts an empty set after a
-retry succeeds; `packages/flow/tests/test_run.py:608`, where a dispatch failure
-leaves `("campaign", "leaf")` on the raised run;
+`packages/flow/tests/test_hardening.py:130`, which asserts an empty set after a
+retry succeeds; `packages/flow/tests/test_process_pool.py:122` —
+`test_process_retry_success_is_not_a_failed_node`, where a process retry
+succeeds and stays out of the set;
 `packages/flow/tests/e2e/ref/failing_campaign.jsonl:12`, whose pinned `run_end`
 carries `failed_nodes` for `transform` and `validate`, with the scenario in
 `packages/flow/tests/e2e/ref/failing_campaign/case.md:12`.

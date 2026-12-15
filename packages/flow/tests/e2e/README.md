@@ -2,7 +2,7 @@
 
 Two deterministic mock runs (`flows.py`) against a committed reference in
 `ref/`. This is the suite's only system-level golden: the whole path from
-`execute_flow` down to the JSON-lines log and the artifacts a node writes.
+`FlowExecutor` down to the JSON-lines log and the artifacts a node writes.
 
 ## The protocol: generation and verification never share an invocation
 
@@ -33,9 +33,6 @@ Strongest gate first:
    so the nth line must be the nth line: this is stricter than an identity-keyed
    diff.
 3. **The artifact tree** — byte for byte: the same file set and the same bytes.
-4. **`RunLog.diff`** — a second, weaker gate, kept because its report is easier to
-   read once the hand-written oracle has failed. It is not the oracle: it shares
-   the engine's reader and comparison, so it cannot catch a bug in either.
 
 ## What it does not assert
 

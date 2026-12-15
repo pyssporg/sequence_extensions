@@ -3,11 +3,7 @@
 The golden is evidence only if something other than the implementation that
 produced it checks it.  Nothing in this module imports ``sequence_extensions``:
 the log is parsed with :mod:`json` and compared field by field here, so a bug
-in the engine's own reader or in ``RunLog.diff`` cannot hide in the gate.
-
-``RunLog.diff`` stays in the suite as a *second, weaker* gate — its semantic
-report is easier to read once these checks have failed — but it is not the
-oracle.
+in the engine's own reader cannot hide in the gate.
 
 Three checks, all returning a list of problem strings (empty means green):
 

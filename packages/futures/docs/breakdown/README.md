@@ -56,7 +56,7 @@ repeat either.
 ## Implementation
 
 The source is `/packages/futures/src/sequence_extensions/futures/`. The distribution
-is `sequence-extensions-futures`, version 3.4.0, with `dependencies = []` and
+is `sequence-extensions-futures`, version 4.0.0, with `dependencies = []` and
 Python `>=3.11` ([`pyproject.toml:6`](/packages/futures/pyproject.toml)).
 
 ## Verification

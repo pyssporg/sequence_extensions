@@ -40,13 +40,21 @@ it on affects only the top-level run.
 4. Every line is valid JSON and stays stable across runs, including nested
    mappings, mixed-type collections, and awkward text.
 5. Two identical runs produce byte-identical files whether work ran concurrently
-   or in series, and a reference run rejects run-level retries.
+   or in series.
 
-**The evidence** is `packages/flow/tests/test_runlog.py` — pinned timing and placement,
-canonical order; `packages/flow/tests/test_run.py` — fixed-clock identity, timing, order,
-nested stability, and rejected run-level retries;
-`packages/flow/tests/test_hardening.py` — cross-process fixed clock and mixed-set order;
-`packages/flow/tests/e2e/test_flows.py` — the same flow gives the same bytes twice.
+**The evidence** is `packages/flow/tests/test_runlog.py` —
+`test_jsonable_mixed_set_falls_back_to_canonical_order`,
+`test_reference_mode_buffers_until_close`,
+`test_reference_mode_pins_timing_and_orders_canonically`,
+`test_reference_mode_orders_nodes_by_path_and_attempt`, and
+`test_reference_mode_orders_identical_inputs_by_instance`;
+`packages/flow/tests/test_run.py` —
+`test_fixed_clock_pins_identity_timing_order_and_bytes` and
+`test_fixed_clock_rejects_concurrent_same_path`;
+`packages/flow/tests/test_hardening.py::test_non_finite_floats_are_strict_json`
+and `test_surrogate_and_broken_str_results_are_logged`;
+`packages/flow/tests/test_nested.py::test_fixed_clock_concurrent_fanout_is_byte_stable`;
+`packages/flow/tests/e2e/test_flows.py::test_the_same_flow_gives_the_same_bytes_twice`.
 
 **Where it fits.** Semantic comparison of two runs is
 (Verify two runs executed identically) `CP-025`; byte stability of nested fan-out

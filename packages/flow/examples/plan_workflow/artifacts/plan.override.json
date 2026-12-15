@@ -1,24 +1,26 @@
 {
   "edges": [
     {
-      "from": 3,
-      "to": 0
-    },
-    {
-      "from": 3,
-      "to": 1
-    },
-    {
-      "from": 3,
-      "to": 2
-    },
-    {
-      "from": 4,
+      "from": 0,
       "to": 3
+    },
+    {
+      "from": 1,
+      "to": 3
+    },
+    {
+      "from": 2,
+      "to": 3
+    },
+    {
+      "from": 3,
+      "param": "scores",
+      "to": 4
     }
   ],
   "nodes": [
     {
+      "auto_resolve": false,
       "id": 0,
       "instance": 1,
       "kind": "node",
@@ -27,6 +29,8 @@
         {
           "default": null,
           "name": "case",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
           "required": true,
           "type": "Path",
           "value": {
@@ -53,6 +57,7 @@
       }
     },
     {
+      "auto_resolve": false,
       "id": 1,
       "instance": 2,
       "kind": "node",
@@ -61,6 +66,8 @@
         {
           "default": null,
           "name": "case",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
           "required": true,
           "type": "Path",
           "value": {
@@ -73,7 +80,7 @@
           "name": "scale",
           "required": false,
           "type": "float",
-          "value": 2.0
+          "value": 1.0
         }
       ],
       "path": [
@@ -87,6 +94,7 @@
       }
     },
     {
+      "auto_resolve": false,
       "id": 2,
       "instance": 3,
       "kind": "node",
@@ -95,6 +103,8 @@
         {
           "default": null,
           "name": "case",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
           "required": true,
           "type": "Path",
           "value": {
@@ -107,7 +117,7 @@
           "name": "scale",
           "required": false,
           "type": "float",
-          "value": 2.0
+          "value": 1.0
         }
       ],
       "path": [
@@ -121,12 +131,14 @@
       }
     },
     {
+      "auto_resolve": false,
       "id": 3,
       "instance": 1,
       "kind": "gather",
       "name": "gather",
       "params": [],
       "path": [
+        "campaign",
         "gather"
       ],
       "policy": {
@@ -136,11 +148,21 @@
       }
     },
     {
+      "auto_resolve": false,
       "id": 4,
       "instance": 1,
       "kind": "node",
       "name": "total",
-      "params": [],
+      "params": [
+        {
+          "default": null,
+          "name": "scores",
+          "read_only": true,
+          "reason": "supplied by another step",
+          "required": false,
+          "type": "list"
+        }
+      ],
       "path": [
         "campaign",
         "total"
@@ -152,14 +174,6 @@
       }
     }
   ],
-  "options": {
-    "fixed_clock": true,
-    "max_workers": 16,
-    "retries": 0,
-    "retry_delay_seconds": 0.0,
-    "summary": false,
-    "timeout": null
-  },
   "parameters": [
     {
       "default": null,
@@ -172,5 +186,5 @@
       }
     }
   ],
-  "schema": "flow-plan/2"
+  "schema": "flow-plan/3"
 }

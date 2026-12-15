@@ -13,9 +13,9 @@ Candidate, not selected. Deferred by `DR-005` (Phase 5: on demand only).
 
 ## Pain
 
-- `jsonable` serializes what JSON knows and falls back to `str(value)`
-  for the rest — the log loses structure for exotic results (custom
-  objects, arrays).
+- `jsonable` (`packages/flow/src/sequence_extensions/flow/_recording/serialize.py:89-105`)
+  serializes what JSON knows and falls back to `str(value)` for the rest — the
+  log loses structure for exotic results (custom objects, arrays).
 - The convention (return a `Path`; log path plus sha256, `CP-020`)
   covers the real cases; structured inline values are a convenience.
 
@@ -29,11 +29,13 @@ Candidate, not selected. Deferred by `DR-005` (Phase 5: on demand only).
 
 ## Cost
 
-- `SCHEMA_VERSION` bump and reader support in `RunLog.records`.
+- `SCHEMA_VERSION` bump (`packages/flow/src/sequence_extensions/flow/_recording/runlog.py:50`)
+  and reader support in `RunLog.records` (`runlog.py:304`).
 - Pickles are not stable across Python versions — audit value decays.
 - Determinism review: unpickling must never run on an untrusted log.
 
 ## Evidence
 
 - `DR-005` Phase 5 defers this explicitly.
-- No current failing use case; the `str()` fallback is lossy but truthful.
+- No current failing use case; the `str()` fallback is lossy but truthful
+  (`serialize.py:104-105`).

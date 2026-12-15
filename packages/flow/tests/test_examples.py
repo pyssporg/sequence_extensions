@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from packages.flow.examples import campaign as campaign_example
-from packages.flow.examples import policies, process_pool, run_log
+from packages.flow.examples import policies, process_nodes, run_log
 from packages.flow.examples.plan_workflow import plan_workflow as plan_workflow_example
 from sequence_extensions.flow import RunLog
 
@@ -106,7 +106,7 @@ def test_plan_workflow_example(tmp_path, capsys):
 
 
 def test_process_pool_example(tmp_path, capsys):
-    result = process_pool.main(["--out", str(tmp_path), "--size", "200000"])
+    result = process_nodes.main(["--out", str(tmp_path), "--size", "200000"])
     assert result["run"].status == "ok"
     assert len(result["result"]) == 4
     assert len(set(result["result"])) == 1

@@ -25,8 +25,9 @@ step an ordinary function, so no second execution model appears.
 A flow graph is constructed by a `FlowExecutor`, a run returns a `Run`, and writes the log as JSON
 lines: `run_start`, one `node` record per attempt, then `run_end`. The `@node`
 policy — `retries`, `retry_delay_seconds`, `timeout` — is resolved through
-executor keywords, `@node` keywords, and plan/override policy, and each `node` record carries that
-effective policy beside the attempt's `path`, `instance`, and `attempt`. A reader
+explicit code overrides, plan policy, `@node` keywords, and the built-in
+default, and each `node` record carries that effective policy beside the
+attempt's `path`, `instance`, and `attempt`. A reader
 can say, from the log alone, which occurrence ran, under what policy, and how
 many attempts it took.
 
@@ -50,8 +51,9 @@ The same guarantees serve two users:
 
 The graph document keeps that shape before execution: `FlowExecutor.export`
 yields the `flow-plan/3` document of the graph and its resolved policy
-node, and `execute_plan` runs that document, so the pre-run plan and the post-run
-log describe one campaign.
+node, and `FlowExecutor.construct(node, plan=...)` rebuilds the graph from that
+document to run it, so the pre-run plan and the post-run log describe one
+campaign.
 
 `flow` refuses four things:
 

@@ -29,7 +29,7 @@ A caller changes a settable parameter and inspects again; the work the parameter
 4. A step whose input came from the old value waits for the new value instead of reusing a stale result.
 5. A parameter that only reaches an unopened step cannot be observed before that step opens.
 
-**The evidence** is that the public inspection path is not yet built, so no test yet proves re-inspection.
+**The evidence** is `packages/flow/tests/test_plan_document.py::test_override_propagated_parameter_and_reset` (a parameter change creates the new nested work and `reset` restores the declared width), `test_override_targets_identity_and_rejects_bare_name` and `test_override_names_parameter_read_only_refused` (one identity changes and read-only code values stay fixed), and `packages/flow/tests/test_run.py::test_run_clears_provisional_values_and_recomputes` (recomputed values replace provisional inspection values).
 
 **Where it fits.** It extends (Inspect a flow before a run) `CP-045` and uses (Control what an inspection may execute) `CP-049`.
 

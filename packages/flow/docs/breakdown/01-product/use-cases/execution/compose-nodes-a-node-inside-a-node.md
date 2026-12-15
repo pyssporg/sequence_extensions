@@ -60,8 +60,8 @@ step fails with guidance; incomplete plain-result return and plain-result
 dependency; exported unfinished-result types; step policy and defaults;
 `packages/flow/tests/test_run.py` — one record for nested steps, nested path and parent
 attempt, defaults across a nested tree, fixed-clock nested stability;
-`packages/flow/tests/test_process_pool.py` — the test
-`test_execute_flow_inside_process_worker_is_rejected`.
+`packages/flow/tests/test_process_pool.py:195` — the test
+`test_submit_and_run_inside_process_worker_are_rejected`.
 
 **Where it fits.** Concurrent runs at the top level are
 (Run flows concurrently in one process) `CP-023`; the run record's

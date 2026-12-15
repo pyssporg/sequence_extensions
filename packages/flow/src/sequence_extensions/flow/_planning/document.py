@@ -51,9 +51,7 @@ def build_plan_document(graph, *, values=False):
     root = graph._root
     doc = {
         "schema": SCHEMA,
-        "parameters": [
-            _param_entry(spec, values=values, node=False) for spec in root._specs
-        ]
+        "parameters": [_param_entry(spec, values=values, node=False) for spec in root._specs]
         if root is not None
         else [],
         "nodes": [],
@@ -75,10 +73,7 @@ def build_plan_document(graph, *, values=False):
                 "retry_delay_seconds": policy["retry_delay_seconds"],
                 "timeout": policy["timeout"],
             },
-            "params": [
-                _param_entry(spec, values=values, node=True)
-                for spec in node._specs
-            ]
+            "params": [_param_entry(spec, values=values, node=True) for spec in node._specs]
             if node._kind != "gather"
             else [],
         }

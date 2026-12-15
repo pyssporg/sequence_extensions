@@ -2,13 +2,14 @@
 
 What might change, and why.
 
-Holds change candidates:
-- Undecided IMPs (evidence-backed pain or risk).
-- Selected-but-not-yet-implemented work.
+Holds change records:
+- Undecided IMPs (evidence-backed pain or risk) in `suggested/`.
+- Selected-but-not-yet-implemented work in `selected/`.
+- Implemented IMP records in `implemented/`.
 
 ## Ask
 
-"What might change, and why?" — the open improvement candidates and the work selected for implementation.
+"What might change, and why?" — the open improvement candidates, the work selected for implementation, and the implemented records.
 
 ## How ideas flow
 
@@ -23,7 +24,7 @@ Idea to IMP to decision to task, per the change pipeline:
 
 ## Boundary
 
-- Holds only candidates for change.
+- Holds open candidates for change and implemented IMP records.
 - Never restates current state.
 - Never holds accepted decisions (those live in the owning leaf and the archive `packages/umbrella/docs/archive/archive.zip`).
 

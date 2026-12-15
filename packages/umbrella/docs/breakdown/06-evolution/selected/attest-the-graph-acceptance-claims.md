@@ -15,9 +15,9 @@ The maintainer deciding whether the graph acceptance claims are attested uses th
 
 ---
 
-The graph product asserts five behaviours its own suite does not observe. The (Evaluate a dependency graph) leaf states that independent steps overlap and concurrency never exceeds the bound (`packages/futures/docs/breakdown/01-product/use-cases/evaluate-a-dependency-graph.md:29`), then concedes at `:39` that no test measures either. The (Graph public interface) leaf publishes `iter_postorder` and `is_dependency` with no test, claims a body's `KeyboardInterrupt` arrives wrapped in `RuntimeError` with no test, and states that a node bound to another pool raises `ValueError`, which only the flow suite exercises (`packages/flow/tests/test_hardening.py:491`).
+The graph product asserted five behaviours its own suite did not observe at selection time. The (Evaluate a dependency graph) leaf states that independent steps overlap and concurrency never exceeds the bound (`packages/futures/docs/breakdown/01-product/use-cases/evaluate-a-dependency-graph.md:29`); as refreshed, its evidence cites `packages/futures/tests/test_contracts.py` at `:39-44`; the overlap tests are at `packages/futures/tests/test_contracts.py:64`, `:100`, and `:123`. The (Graph public interface) leaf publishes `iter_postorder` and `is_dependency`, claims a body's `KeyboardInterrupt` arrives wrapped in `RuntimeError`, and states that a node bound to another pool raises `ValueError`; those contracts are attested in `packages/futures/tests/test_contracts.py:282` (with `:293` and `:329`); `packages/flow/tests/test_hardening.py` is 195 lines and no longer hosts that observation.
 
-All five behaviours were measured by probe during the review; none is known to be wrong. The gap is custody: the package that owns the promise does not hold the observation, so a regression there passes its own suite.
+All five behaviours were measured by probe during the review; none is known to be wrong. The gap is custody: the package that owns the promise does not hold the observation, so a regression there passes its own suite. The test module `packages/futures/tests/test_contracts.py:1` now exists and holds the observations, and the leaf cites it at `:39-44`.
 
 | Claim | Observation that closes it |
 | --- | --- |

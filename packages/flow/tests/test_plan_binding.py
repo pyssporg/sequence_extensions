@@ -1,0 +1,237 @@
+"""Plan input binding: signature edge cases, reserved names, and reachability."""
+
+from __future__ import annotations
+
+import pytest
+
+from sequence_extensions.flow import FlowExecutor, node
+from sequence_extensions.flow._planning import binding
+
+
+def _plan(**parameters):
+    return {
+        "schema": "flow-plan/3",
+        "parameters": [
+            {
+                "name": name,
+                "type": "",
+                "required": False,
+                "default": None,
+                "value": value,
+            }
+            for name, value in parameters.items()
+        ],
+        "nodes": [],
+        "edges": [],
+    }
+
+
+def test_construct_from_plan_binds_positional_keyword_only_and_defaults():
+    @node
+    def root(a, /, b=2, *, c=3):
+        return [a, b, c]
+
+    doc = _plan(a=1, c=4)
+    with FlowExecutor(log=None) as flow:
+        graph = flow.construct(root, plan=doc)
+        assert flow.run(graph).result == [1, 2, 4]
+
+
+def test_plan_root_default_value_used_when_entry_has_no_value():
+    @node
+    def root(x=7):
+        return x
+
+    doc = {
+        "schema": "flow-plan/3",
+        "parameters": [
+            {
+                "name": "x",
+                "type": "int",
+                "required": False,
+                "default": 7,
+            }
+        ],
+        "nodes": [],
+        "edges": [],
+    }
+    with FlowExecutor(log=None) as flow:
+        assert flow.run(flow.construct(root, plan=doc)).result == 7
+
+
+def test_bind_inputs_covers_positional_defaults_and_extra_kwargs():
+    def fn(a, /, b, c=3, *, d=4, **extra):
+        return a, b, c, d, extra
+
+    args, kwargs = binding._bind_inputs(fn, {"a": 1, "b": 2, "d": 9}, reserved="plan")
+    assert args == (1, 2, 3)
+    assert kwargs == {"d": 9}
+
+    args, kwargs = binding._bind_inputs(lambda **kw: kw, {"plan": 5}, reserved="plan")
+    assert args == ()
+    assert kwargs == {"plan": 5}
+
+    args, kwargs = binding._bind_inputs(lambda **kw: kw, {"x": 1}, reserved="plan")
+    assert (args, kwargs) == ((), {"x": 1})
+
+    args, kwargs = binding._bind_inputs(lambda plan=11: plan, {}, reserved="plan")
+    assert (args, kwargs) == ((11,), {})
+
+
+def test_bind_inputs_rejects_reserved_and_unknown_inputs():
+    with pytest.raises(ValueError, match="must be positional"):
+        binding._bind_inputs(lambda *, plan: plan, {"plan": 1}, reserved="plan")
+
+    with pytest.raises(ValueError, match="must be positional"):
+        binding._bind_inputs(lambda *plan: plan, {"plan": (1,)}, reserved="plan")
+
+    with pytest.raises(ValueError, match="must be positional"):
+        binding._bind_inputs(lambda **plan: plan, {"plan": 1}, reserved="plan")
+
+    with pytest.raises(ValueError, match="unknown root input"):
+        binding._bind_inputs(lambda x: x, {"x": 1, "nope": 2}, reserved="plan")
+
+    with pytest.raises(ValueError, match="invalid root inputs"):
+        binding._bind_inputs(lambda a, b: (a, b), {"a": 1}, reserved="plan")
+
+
+def test_signature_failures_fall_back_to_plain_mapping(monkeypatch):
+    def boom(_fn):
+        raise TypeError("no signature")
+
+    monkeypatch.setattr(binding.inspect, "signature", boom)
+    assert binding._bind_inputs(lambda x: x, {"x": 1}, reserved="plan") == ((), {"x": 1})
+    assert binding._has_var_keyword(lambda x: x) is False
+    assert binding._signature_param_specs(node(lambda: 1)) == []
+
+    called = {"n": 0}
+
+    def once(_fn):
+        called["n"] += 1
+        if called["n"] == 1:
+            raise TypeError("no signature")
+        # The second call belongs to _bind_inputs; let it fail the same way.
+        raise ValueError("no signature")
+
+    monkeypatch.setattr(binding.inspect, "signature", once)
+    decoded = {
+        "parameters": [{"name": "x", "type": "", "required": False, "default": None, "value": 1}]
+    }
+    assert binding.root_inputs_from_plan(node(lambda **kw: kw), decoded) == ((), {"x": 1})
+
+
+def test_root_inputs_from_plan_rejects_missing_required():
+    decoded = {"parameters": [{"name": "x", "type": "", "required": True, "default": None}]}
+    with pytest.raises(ValueError, match="missing required root parameter"):
+        binding.root_inputs_from_plan(node(lambda x: x), decoded)
+
+
+def test_prepare_plan_rejects_unknown_node_parameter_and_accepts_varkw(tmp_path):
+    @node
+    def leaf(x, y=1):
+        return x + y
+
+    @node
+    def loose(**kw):
+        return kw
+
+    @node
+    def root():
+        return leaf.submit(1)
+
+    @node
+    def loose_root():
+        return loose.submit(a=1)
+
+    with FlowExecutor(log=None) as flow:
+        graph = flow.construct(root)
+        plan = flow.export(graph)
+        leaf_entry = next(n for n in plan["nodes"] if n["name"] == "leaf")
+        leaf_entry["params"].append(
+            {"name": "nope", "type": "", "required": False, "default": None, "value": 1}
+        )
+        with pytest.raises(ValueError, match="unknown parameter 'nope'"):
+            flow.construct(root, plan=plan)
+
+        graph2 = flow.construct(loose_root)
+        plan2 = flow.export(graph2)
+        loose_entry = next(n for n in plan2["nodes"] if n["name"] == "loose")
+        loose_entry["params"].append(
+            {"name": "extra", "type": "", "required": False, "default": None, "value": 2}
+        )
+        loaded = flow.construct(loose_root, plan=plan2)
+        assert flow.run(loaded).result == {"a": 1}
+
+
+def test_reachable_node_functions_scans_containers_defaults_and_closure():
+    @node
+    def leaf1():
+        return 1
+
+    @node
+    def leaf2():
+        return 2
+
+    @node
+    def leaf3():
+        return 3
+
+    @node
+    def leaf4():
+        return 4
+
+    twin_fn = leaf2.fn
+
+    @node
+    def twin():
+        return twin_fn()
+
+    default_payload = (
+        {"a": leaf1},
+        [leaf2, twin],
+        {leaf3},
+        frozenset({leaf4}),
+    )
+
+    def helper(payload=default_payload, *, kw=leaf3):
+        return payload, kw
+
+    root = node(helper)
+    found = binding._reachable_node_functions(root)
+    assert {"leaf1", "leaf2", "leaf3", "leaf4", "twin", "helper"} <= set(found)
+
+
+def test_reachable_node_functions_handles_builtins_and_empty_closure_cells():
+    builtin_node = node(len)
+    found = binding._reachable_node_functions(builtin_node)
+    assert "len" in found
+
+    def outer():
+        x = 1
+
+        def inner():
+            return x  # noqa: F821
+
+        del x
+        return inner
+
+    empty_cell_fn = outer()
+    found = binding._reachable_node_functions(node(empty_cell_fn))
+    assert any(nf.fn is empty_cell_fn for nf in found.values())
+
+
+def test_reachable_node_functions_visits_global_names_and_nested_codes():
+    @node
+    def referenced():
+        return 1
+
+    holder = {"node": referenced}
+
+    def root():
+        def nested():
+            return holder
+
+        return nested
+
+    found = binding._reachable_node_functions(node(root))
+    assert "referenced" in found

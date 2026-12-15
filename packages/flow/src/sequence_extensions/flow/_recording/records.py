@@ -93,8 +93,7 @@ def policy_fields(*, retries, retry_delay_seconds, timeout, sources) -> dict:
         "retry_delay_seconds": float(retry_delay_seconds),
         "timeout": None if timeout is None else float(timeout),
         "source": {
-            field: str(sources[field])
-            for field in ("retries", "retry_delay_seconds", "timeout")
+            field: str(sources[field]) for field in ("retries", "retry_delay_seconds", "timeout")
         },
     }
 

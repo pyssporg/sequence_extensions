@@ -43,11 +43,19 @@ engine's help.
 5. The log is written by the run itself; verification never re-executes,
    repairs, or rewrites it.
 
-**The evidence** is `packages/flow/tests/e2e/test_flows.py` — the same flow gives the same
-bytes twice; `packages/flow/tests/e2e/golden.py` — a byte comparison against a stored golden
-log; `packages/flow/tests/test_hardening.py` — a changed number of identical calls and a
-reordered multiset. The engine still exports a semantic comparison helper
-today; the public-surface change removes it.
+**The evidence** is `packages/flow/tests/e2e/test_flows.py` —
+`test_the_same_flow_gives_the_same_bytes_twice` proves the same flow gives the
+same log and artifact bytes twice, and `test_flow_matches_the_committed_reference`
+proves each run matches the committed golden; `packages/flow/tests/e2e/golden.py`
+— the byte comparison against the stored golden;
+`packages/flow/tests/test_hardening.py` — `test_cyclic_and_deep_results_are_marked`,
+`test_non_finite_floats_are_strict_json`, and
+`test_jsonable_disambiguates_dict_key_collisions` prove awkward results serialize
+deterministically; `packages/flow/tests/test_run.py::test_dependencies_instances_and_skips_keep_identity`
+proves repeated submissions are recorded as distinct instances; and
+`packages/flow/tests/test_exports.py::test_runlog_has_no_comparison_member`
+proves `RunLog` ships no comparison member — comparison is external on the plain
+JSON logs.
 
 **Where it fits.** The compact account of one run is
 (See what a run did) `CP-024`, and byte stability for reference storage is

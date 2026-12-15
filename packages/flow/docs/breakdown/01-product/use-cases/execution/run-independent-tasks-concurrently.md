@@ -38,10 +38,11 @@ finished.
 4. More ready work than can run at once waits; the run still returns only after
    all of it finishes.
 
-**The evidence** is `packages/flow/tests/test_node.py::test_submit_runs_concurrently`;
-`packages/flow/tests/test_run.py::test_max_workers_bounds_concurrency`;
-`packages/flow/tests/test_run.py::test_run_drains_pending_nodes_before_returning`;
-`packages/flow/tests/test_acceptance.py` — parallelism assertion on the campaign.
+**The evidence** is `packages/flow/tests/test_run.py::test_max_workers_bounds_concurrency`
+(line 180); `packages/flow/tests/test_run.py::test_run_drains_pending_fire_and_forget_children`
+(line 90); `packages/flow/tests/test_settle.py::test_fast_slow_and_fire_and_forget_nodes_are_all_drained`
+(line 36); and `packages/flow/tests/test_acceptance.py` — the parallelism
+assertion on the campaign (line 125).
 
 **Where it fits.** The limit on concurrent work is
 (Bound the concurrency) `CP-021`; dependency ordering is

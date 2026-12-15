@@ -1,6 +1,6 @@
 # sequence_extensions
 
-**Version:** 3.2.0 · **Python:** >=3.11
+**Version:** 4.0.0 · **Python:** >=3.11
 
 Higher-order function extensions for Python lists, dicts, and generators, plus a
 futures library and a mini flow engine on it: deterministic parallel campaigns,
@@ -19,7 +19,7 @@ The workspace is organized into six distributions under `packages/`:
 packages/
 ├── ext/           # sequence helpers (list_ext, dict_ext, gen_ext)
 ├── futures/       # the futures library (GraphFuture / GraphPool / ProcessFuture)
-├── flow/          # the mini flow engine (node / execute_flow / run log)
+├── flow/          # the mini flow engine (node / FlowGraph / FlowExecutor / run log)
 ├── runner/        # the flow-runner headless API and CLI
 ├── gui/           # the optional local web GUI (seq-ext-gui)
 └── umbrella/      # the sequence_extensions root facade
@@ -33,11 +33,11 @@ today, and the package boundaries live in
 - `ext.dict_ext` — an extended `dict` class with functional helpers (`map`, `filter`, `reduce`, ...)
 - `ext.gen_ext` — static helpers for generators (`to_list`, `recursive_gen`)
 - `futures` — the futures library: `GraphFuture` / `GraphPool` dependency graphs, `ProcessFuture`, and the future mechanics (`sequence_extensions.futures`)
-- `flow` — the flow engine: `@node` (retry, backoff, timeout policy, `.submit()`) and `execute_flow` (run identity, pool, audit log)
-- `flow_runner` — the `flow-runner` command: run a `flow-plan/2` JSON plan against a module
+- `flow` — the flow engine: `@node` (retry, backoff, timeout, `auto_resolve`, `.submit()`), `gather`, the mutable `FlowGraph`, `FlowExecutor` (construct, resolve, override, export, run, audit log), and `RunLog`
+- `flow_runner` — the `flow-runner` command: run a `flow-plan/3` JSON plan against a module
 
 `ext` and `futures` names are re-exported from the package root; `flow` is imported
-as its own package (`from sequence_extensions.flow import node, execute_flow`).
+as its own package (`from sequence_extensions.flow import node, FlowExecutor`).
 See the [umbrella reference](packages/umbrella/docs/reference.md) for the root facade and exports, or the per-package references for each surface.
 
 ## Contents
@@ -90,12 +90,12 @@ The PyPI name `sequence-extensions` is held by an unrelated, older project
 
 ## Quickstart
 
-A node is a function with retry/backoff/timeout policy; `execute_flow` opens a
-run. Plain calls are sequential, `.submit()` is concurrent, and futures passed
-as arguments are dependency edges.
+A node is a function with retry/backoff/timeout policy; `FlowExecutor` constructs
+the graph, resolves or exports it, and runs it. Plain calls are sequential,
+`.submit()` is concurrent, and futures passed as arguments are dependency edges.
 
 ```python
-from sequence_extensions.flow import RunOptions, execute_flow, gather, node
+from sequence_extensions.flow import FlowExecutor, gather, node
 
 
 @node(retries=2, retry_delay_seconds=0.1, timeout=60.0)
@@ -106,14 +106,15 @@ def simulate(case: int) -> dict:
 @node
 def campaign(cases: list[int]) -> list:
     sims = [simulate.submit(c) for c in cases]  # .submit(): concurrent
-    return gather(sims)  # one future, awaited by the node
+    return gather(sims)  # one value, awaited by the node
 
 
-run = execute_flow(campaign, [1, 2, 3], options=RunOptions(max_workers=8, log="runs"))
+with FlowExecutor(max_workers=8, log="runs") as flow:
+    run = flow.run(flow.construct(campaign, [1, 2, 3]))
 print(run.status, run.result, run.log)
 ```
 
-Semantics, run options, and the plan document are in the
+Semantics, executor settings, and the plan document are in the
 [flow reference](packages/flow/docs/reference.md); per-method API detail is in
 the per-package references ([ext](packages/ext/docs/reference.md),
 [futures](packages/futures/docs/reference.md), [flow](packages/flow/docs/reference.md),
@@ -122,10 +123,10 @@ the per-package references ([ext](packages/ext/docs/reference.md),
 
 ## flow-runner
 
-The `flow-runner` command runs a `flow-plan/2` JSON document against a workflow
+The `flow-runner` command runs a `flow-plan/3` JSON document against a workflow
 module. The module is named on the command line; the plan carries the root
-inputs, every node's parameters and effective policy, the edges, and the run
-options.
+inputs, every node's parameters and effective policy, `auto_resolve`, and the
+edges, with no executor setting.
 
 ```
 flow-runner PLAN.json --module MODULE [--flow NAME] [--log DIR]
@@ -159,7 +160,7 @@ For Make, CI, and application-embedding recipes, see
 
 `sequence-extensions-flow` also ships `seq_ext_gui`, a local, offline web GUI
 (behind the optional `gui` extra): preview a flow's dependency graph, edit plan
-parameters and run options, execute, and watch the run log stream. The GUI
+parameters and per-node policy, execute, and watch the run log stream. The GUI
 imports the engine; the engine never imports the GUI and stays zero-dependency.
 
 ```bash
@@ -184,11 +185,11 @@ the code.
 | --- | --- |
 | [`packages/ext/examples/sequences.py`](packages/ext/examples/sequences.py) | `list_ext`, `dict_ext`, `KeyValueTuple`, `gen_ext` |
 | [`packages/futures/examples/graph_futures.py`](packages/futures/examples/graph_futures.py) | `GraphFuture` / `GraphPool`: DAGs, chaining, errors, timeouts |
-| [`packages/flow/examples/campaign.py`](packages/flow/examples/campaign.py) | `@node`, `.submit()`, dependency edges, `gather`, retries, run log |
-| [`packages/flow/examples/policies.py`](packages/flow/examples/policies.py) | retries/backoff, `node_defaults`, node/run timeouts, skipped dependencies |
-| [`packages/flow/examples/run_log.py`](packages/flow/examples/run_log.py) | `RunLog.records` / `filter` / `summarize` / `diff`, reference mode |
-| [`packages/flow/examples/process_pool.py`](packages/flow/examples/process_pool.py) | `ProcessGraphPool` for CPU-bound fan-out |
-| [`packages/flow/examples/plan_workflow/plan_workflow.py`](packages/flow/examples/plan_workflow/plan_workflow.py) | the plan document: export, override, and rerun |
+| [`packages/flow/examples/campaign.py`](packages/flow/examples/campaign.py) | `FlowExecutor`, `@node`, `.submit()`, dependency edges, `gather`, retries, run log |
+| [`packages/flow/examples/policies.py`](packages/flow/examples/policies.py) | retries/backoff, policy override, timeouts, skipped dependencies |
+| [`packages/flow/examples/run_log.py`](packages/flow/examples/run_log.py) | `RunLog.records` / `filter` / `summarize`, fixed clock, `log=None` |
+| [`packages/flow/examples/process_pool.py`](packages/flow/examples/process_pool.py) | `FlowExecutor(process_workers=...)` for CPU-bound fan-out |
+| [`packages/flow/examples/plan_workflow/plan_workflow.py`](packages/flow/examples/plan_workflow/plan_workflow.py) | the `flow-plan/3` document: export, override, and rerun |
 | [`packages/runner/examples/flow_runner/`](packages/runner/examples/flow_runner) | the plan-file `flow-runner` command |
 | [`packages/gui/examples/imaginary_flow/`](packages/gui/examples/imaginary_flow) | the GUI sample project |
 

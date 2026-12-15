@@ -311,3 +311,200 @@ def test_result_is_projected_through_the_json_safe_projection(tmp_path):
     headless = run_flow(module, flow_name="shapes", log=tmp_path / "logs")
 
     assert headless.to_dict()["run"]["result"] == {"items": [1, 2, 3]}
+
+
+# ---------------------------------------------------------------- #
+# Import failures, seed documents, overrides, and projection
+# ---------------------------------------------------------------- #
+def test_load_reports_directory_and_file_exec_failures(tmp_path):
+    package = tmp_path / "badpkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("raise RuntimeError('import boom')\n", encoding="utf-8")
+    try:
+        with pytest.raises(ImportError, match="cannot import module"):
+            load_flow_module(package)
+    finally:
+        sys.modules.pop("badpkg", None)
+
+    bad_file = write_module(tmp_path, "broken.py", "raise RuntimeError('exec boom')\n")
+    import hashlib
+
+    synthetic = "_flow_runner_" + hashlib.sha256(str(bad_file.resolve()).encode()).hexdigest()[:12]
+    with pytest.raises(ImportError, match="cannot import module"):
+        load_flow_module(bad_file)
+    assert synthetic not in sys.modules
+
+
+def test_load_rejects_a_file_without_a_module_spec(tmp_path, monkeypatch):
+    solo = write_module(tmp_path, "solo.py", ONE_NODE)
+    monkeypatch.setattr(
+        headless_api.importlib.util,
+        "spec_from_file_location",
+        lambda *_args, **_kwargs: None,
+    )
+    with pytest.raises(ImportError, match="cannot load Python module"):
+        load_flow_module(solo)
+
+
+def test_seed_with_a_plan_parameter_builds_the_document(tmp_path):
+    module = write_module(
+        tmp_path,
+        "seeded.py",
+        "from sequence_extensions.flow import node\n"
+        "@node\n"
+        "def flow_root(plan, plain, typed: int = 1, text: 'str' = 'a'):\n"
+        "    return {'plan': plan, 'plain': plain, 'typed': typed, 'text': text}\n",
+    )
+    headless = run_flow(
+        module,
+        flow_name="flow_root",
+        seed={"plan": 3, "plain": 4, "typed": 5, "text": "b"},
+        log=tmp_path / "logs",
+    )
+    assert headless.run.result == {"plan": 3, "plain": 4, "typed": 5, "text": "b"}
+
+
+def test_seed_with_plan_parameter_rejects_unknown_input(tmp_path):
+    module = write_module(
+        tmp_path,
+        "seeded.py",
+        "from sequence_extensions.flow import node\n"
+        "@node\n"
+        "def flow_root(plan, **extra):\n"
+        "    return plan\n",
+    )
+    with pytest.raises(ValueError, match="unknown root input"):
+        run_flow(module, flow_name="flow_root", seed={"plan": 1, "tag": "x"}, plan_only=True)
+
+
+def test_seed_document_records_var_keyword_extras(tmp_path):
+    module = write_module(
+        tmp_path,
+        "seeded.py",
+        "from sequence_extensions.flow import node\n"
+        "@node\n"
+        "def flow_root(plan, **extra):\n"
+        "    return plan\n",
+    )
+    _, fn = select_flow(load_flow_module(module), "flow_root")
+    doc = headless_api._seed_document(fn, {"plan": 1, "tag": "x"})
+    tag = next(entry for entry in doc["parameters"] if entry["name"] == "tag")
+    assert tag == {
+        "name": "tag",
+        "type": "",
+        "required": False,
+        "default": None,
+        "value": "x",
+    }
+
+
+def test_node_override_by_path_instance_and_by_name():
+    fresh = run_flow(
+        "runner.flows",
+        flow_name="double",
+        seed={"values": [1, 2]},
+        plan_only=True,
+    ).document
+    edited = run_flow(
+        "runner.flows",
+        flow_name="double",
+        document=fresh,
+        overrides=[
+            {
+                "nodes": [
+                    {
+                        "name": "bump",
+                        "path": ["double", "bump"],
+                        "instance": 2,
+                        "policy": {"retries": 1},
+                    }
+                ]
+            }
+        ],
+        plan_only=True,
+    ).document
+    target = next(n for n in edited["nodes"] if n["name"] == "bump" and n["instance"] == 2)
+    assert target["policy"]["retries"] == 1
+
+    echo_plan = run_flow(
+        "runner.flows",
+        flow_name="echo",
+        seed={"value": 2, "factor": 3},
+        plan_only=True,
+    ).document
+    edited_echo = run_flow(
+        "runner.flows",
+        flow_name="echo",
+        document=echo_plan,
+        overrides=[{"nodes": [{"name": "echo", "params": [{"name": "value", "value": 9}]}]}],
+        plan_only=True,
+    ).document
+    params = {entry["name"]: entry["value"] for entry in edited_echo["parameters"]}
+    assert params["value"] == 9
+
+
+@pytest.mark.parametrize(
+    ("overrides", "match"),
+    [
+        ([123], "override must be a mapping"),
+        ([{"parameters": [{"name": "value"}]}], "root parameter override needs name and value"),
+        ([{"nodes": [42]}], "node override must be a mapping"),
+        ([{"nodes": [{"name": "echo", "bogus": 1}]}], "unknown node override key"),
+        ([{"nodes": [{"name": ""}]}], "node override needs a node name"),
+        (
+            [{"nodes": [{"name": "echo", "path": ["echo"]}]}],
+            "must provide both 'path' and 'instance'",
+        ),
+        (
+            [{"nodes": [{"name": "echo", "params": [{"name": "value"}]}]}],
+            "node parameter override needs name and value",
+        ),
+        (
+            [{"nodes": [{"name": "echo", "policy": "fast"}]}],
+            "policy override for node 'echo' must be a mapping",
+        ),
+    ],
+)
+def test_override_validation_refusals(overrides, match):
+    fresh = run_flow(
+        "runner.flows",
+        flow_name="echo",
+        seed={"value": 2},
+        plan_only=True,
+    ).document
+    with pytest.raises(ValueError, match=match):
+        run_flow(
+            "runner.flows",
+            flow_name="echo",
+            document=fresh,
+            overrides=overrides,
+            plan_only=True,
+        )
+
+
+def test_json_projection_handles_special_values_and_cycles(tmp_path):
+    module = write_module(
+        tmp_path,
+        "special.py",
+        "from pathlib import Path\n"
+        "from sequence_extensions.flow import node\n"
+        "@node\n"
+        "def shapes():\n"
+        "    cycle = []\n"
+        "    cycle.append(cycle)\n"
+        "    class Weird:\n"
+        "        def __str__(self):\n"
+        "            return 'weird!'\n"
+        "    return {'nan': float('nan'), 'inf': float('inf'),\n"
+        "            'ninf': float('-inf'), 'path': Path('a/b'),\n"
+        "            'bytes': b'hi', 'bytearray': bytearray(b'yo'),\n"
+        "            'cycle': cycle, 'weird': Weird()}\n",
+    )
+    result = run_flow(module, flow_name="shapes", log=tmp_path / "logs").to_dict()["run"]["result"]
+    assert result["nan"] == {"float": "nan"}
+    assert result["inf"] == {"float": "inf"}
+    assert result["ninf"] == {"float": "-inf"}
+    assert result["path"] == "a/b"
+    assert result["bytes"] == "hi" and result["bytearray"] == "yo"
+    assert result["cycle"] == [{"type": "list", "cycle": True}]
+    assert result["weird"] == "weird!"

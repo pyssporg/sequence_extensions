@@ -41,8 +41,10 @@ dependency order:
   `GraphPool` for dependency-graph work, `ProcessFuture`, and the future
   mechanics.
 - `packages/flow` -> `sequence_extensions.flow` + `sequence_extensions.schemas`
-  (dist `sequence-extensions-engine`) holds `@node`, `execute_flow`, the run
-  log, the process pool, and the published `flow-plan/2` JSON Schema.
+  (dist `sequence-extensions-engine`) holds the seven-name flow surface
+  (`@node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`,
+  `RunLog`), the run log, process-backed execution, and the published
+  `flow-plan/3` JSON Schema.
 - `packages/runner` -> `sequence_extensions.flow_runner` (dist
   `sequence-extensions-runner`, script `flow-runner`) holds the public headless
   run API (`headless.py`) and the CLI over it.
@@ -60,7 +62,7 @@ dependency order:
 - The run log is the executed truth of a run; re-running is a fresh run.
 
 Tests live beside the packages
-(`packages/{ext,graph,flow,runner,gui,umbrella}/tests`); the flow package owns
+(`packages/{ext,futures,flow,runner,gui,umbrella}/tests`); the flow package owns
 the e2e golden and its fixture guard. Root `tests/` keeps only the workspace
 marker policy; the examples themselves live beside their packages. Root
 `pyproject.toml` is workspace tooling only (pytest/ruff/coverage), not a
@@ -70,7 +72,7 @@ distribution.
 
 - `packages/gui/src/seq_ext_gui/` holds the optional local web GUI: a FastAPI
   app, a one-shot subprocess worker, and a vanilla-JS front end that previews
-  and runs `flow-plan/2` documents. It ships as its own distribution
+  and runs `flow-plan/3` documents. It ships as its own distribution
   (`sequence-extensions-gui`), pulled in by the umbrella's `gui` extra
   (`sequence-extensions-flow[gui]`); its tests live in `packages/gui/tests/`
   and its sample project in `packages/gui/examples/imaginary_flow/`.
@@ -78,20 +80,22 @@ distribution.
   imports `seq_ext_gui`. Engine changes are their own work, not a GUI feature.
 - **Engine API only.** Call the headless run API — `run_flow`,
   `load_flow_module`, `select_flow`, `require_plan_document`, `HeadlessRun` —
-  plus `plan_document`, `apply_override`, `execute_plan`, `RunOptions`,
-  `NodePolicy`, `jsonable`, `find_nodes`, `NodeFunction`, and `plan_schema`.
-  Never copy engine logic into the GUI. The `flow-plan/2` shape
-  belongs to the engine: validate against its published JSON Schema
-  (`schema.py`), never re-declare the document model locally.
+  plus `find_nodes` from `sequence_extensions.flow_runner`, and the flow public
+  surface as exported by `sequence_extensions.flow`: `node`, `gather`,
+  `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, and `RunLog`. Never copy
+  engine logic into the GUI. The `flow-plan/3` shape belongs to the engine:
+  validate against its published JSON Schema (`schema.py` loads
+  `sequence_extensions/schemas/flow-plan-3.schema.json`), never re-declare the
+  document model locally.
 - **Isolation.** Every evaluate/execute runs in a fresh subprocess. The web
   process never imports user flow modules.
 - **Code wins.** Values a flow binds explicitly cannot be overridden. Mark such
   parameters read-only in the UI; do not pretend an edit took effect.
 - **Per-node policy goes through the plan.** Edits live in
-  `state.plan.nodes[].policy` and reach the engine as `RunOptions.node_policies`,
-  keyed by node identity (name, path, instance) so each edit targets one
-  occurrence; there is no name-wide form. Never mutate `NodeFunction`
-  attributes.
+  `state.plan.nodes[].policy` and reach the engine through the plan document
+  (`FlowExecutor.override` or `construct(..., plan=...)`), keyed by node
+  identity (name, path, instance) so each edit targets one occurrence; there is
+  no name-wide form. Never mutate `NodeFunction` attributes.
 - **Offline UI.** No CDN links, no network assets, no build step.
 - **Boring code.** Standard library first, minimal dependencies, no speculative
   abstractions.

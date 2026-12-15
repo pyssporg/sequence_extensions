@@ -7,7 +7,7 @@ validation, its dependent work is skipped, and the flow records
 ``run_end`` with ``status: "error"``.
 
 Everything is deliberately deterministic — same code, same inputs, same
-execution.  The only nondeterminism is what ``RunLog.diff`` excludes by
+execution.  The only nondeterminism is what ``oracle.EXCLUDED`` excludes by
 default: record order, the run's identity, wall-clock, and worker names.
 ``simulate`` fails the first attempt of every case once per run (a marker
 file under the run's output directory — the e2e tests clean the scratch
