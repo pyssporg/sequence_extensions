@@ -370,11 +370,34 @@ def test_seed_with_plan_parameter_rejects_unknown_input(tmp_path):
         "seeded.py",
         "from sequence_extensions.flow import node\n"
         "@node\n"
-        "def flow_root(plan, **extra):\n"
-        "    return plan\n",
+        "def flow_root(plan, plain):\n"
+        "    return plan + plain\n",
     )
     with pytest.raises(ValueError, match="unknown root input"):
-        run_flow(module, flow_name="flow_root", seed={"plan": 1, "tag": "x"}, plan_only=True)
+        run_flow(
+            module,
+            flow_name="flow_root",
+            seed={"plan": 1, "plain": 2, "tag": "x"},
+            plan_only=True,
+        )
+
+
+def test_seed_with_plan_parameter_maps_var_keyword_extras(tmp_path):
+    module = write_module(
+        tmp_path,
+        "seeded.py",
+        "from sequence_extensions.flow import node\n"
+        "@node\n"
+        "def flow_root(plan, **extra):\n"
+        "    return {'plan': plan, 'extra': extra}\n",
+    )
+    headless = run_flow(
+        module,
+        flow_name="flow_root",
+        seed={"plan": 1, "tag": "x"},
+        log=tmp_path / "logs",
+    )
+    assert headless.run.result == {"plan": 1, "extra": {"tag": "x"}}
 
 
 def test_seed_document_records_var_keyword_extras(tmp_path):

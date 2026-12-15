@@ -70,6 +70,8 @@ def campaign(cases_dir: Path, out_dir: Path = "out", tolerance: float = 1.5) -> 
     # The plan loader decodes typed paths; normalize defensively for callers.
     cases_dir = Path(cases_dir)
     out_dir = Path(out_dir)
+    for marker in (out_dir / "markers").glob("*.failed-once"):
+        marker.unlink(missing_ok=True)
     cases = sorted(cases_dir.glob("*.csv"))
     sims = [simulate.submit(case, out_dir) for case in cases]
     evaluations = [evaluate.submit(sim, tolerance) for sim in sims]

@@ -67,8 +67,6 @@ def main(argv: list[str] | None = None) -> dict:
         document = flow.export(graph)
         print(f"nodes:     {[entry['name'] for entry in document['nodes']]}")
         _write_json(args.out / "plan.json", document)
-        empty = flow.export(graph)
-        _write_json(args.out / "plan.inspection.json", empty)
 
         # Override one occurrence through its node identity, then export values.
         first_score = graph.find("score", instance=1)

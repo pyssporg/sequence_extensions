@@ -27,6 +27,6 @@ It refuses three things:
 2. The package imports and declares no sibling; the one-way rule and the layer order live in the [architecture document](/docs/architecture.md) ([`graph_future.py:1`](/packages/futures/src/sequence_extensions/futures/graph_future.py)).
 3. It is not a scheduler, a persistence store, a workflow language, or an audit log; those belong to a surrounding product or to recipes around it.
 
-Success means a caller can express a dependency graph, chain a returned pending result, bound and inspect a result, run a bounded attempt in a child process, and run independent evaluations in one process without interference — each covered by `packages/futures/tests/` and the runnable tour in `packages/futures/examples/graph_futures.py`.
+Success means a caller can express a dependency graph, chain a returned pending result, bound and inspect a result, run a bounded attempt in a child process, and run independent evaluations in one process without interference — each covered by `packages/futures/tests/` and the runnable tours in `packages/futures/examples/` (including the child-process demo in `packages/futures/examples/process_future.py`).
 
 The limits follow from that scope. Parallelism is in process and bounded; it is not distributed. A wait timeout bounds only the wait, not the step; `ProcessFuture` is the path when work already started must be stoppable. Failures propagate to the caller, who owns the payload and its meaning. The library keeps no run record; run identity, run policy, and the verdict stay with the caller.

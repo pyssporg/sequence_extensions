@@ -34,6 +34,7 @@ from ._graph import (
     FlowGraph,
     FlowNode,
     _flatten_nodes,
+    _PlanError,
     _resolve_refs,
 )
 from ._params import _build_root_specs, _declared_policy
@@ -229,6 +230,8 @@ class FlowExecutor:
                     in_body=True,
                 ):
                     result = node.fn(*args, **kwargs)
+        except _PlanError:
+            raise
         except Exception:
             result = None
         refs = []

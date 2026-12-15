@@ -230,6 +230,26 @@ def test_plan_missing_node_param_and_read_only_value_refusal():
             graph.find("leaf")._apply_plan_entry(entry)
 
 
+def test_construct_plan_read_only_override_refused_before_run():
+    @node
+    def leaf(x, y=2):
+        return x * y
+
+    @node
+    def root():
+        return leaf.submit(3)
+
+    with FlowExecutor(log=None) as flow:
+        graph = flow.construct(root)
+        plan_values = flow.export(graph, values=True)
+        entry = next(n for n in plan_values["nodes"] if n["name"] == "leaf")
+        x_param = next(p for p in entry["params"] if p["name"] == "x")
+        assert x_param["read_only"] is True
+        x_param["value"] = 9
+        with pytest.raises(ValueError, match="read-only"):
+            flow.construct(root, plan=plan_values)
+
+
 def test_override_target_forms_reject_foreign_ambiguous_and_bad_targets():
     @node
     def leaf(x=1):

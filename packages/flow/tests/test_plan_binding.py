@@ -163,6 +163,17 @@ def test_prepare_plan_rejects_unknown_node_parameter_and_accepts_varkw(tmp_path)
         assert flow.run(loaded).result == {"a": 1}
 
 
+def test_construct_plan_accepts_root_var_keyword_inputs():
+    @node
+    def root(plan, **extra):
+        return {"plan": plan, "extra": extra}
+
+    doc = _plan(plan=1, tag="x")
+    with FlowExecutor(log=None) as flow:
+        graph = flow.construct(root, plan=doc)
+        assert flow.run(graph).result == {"plan": 1, "extra": {"tag": "x"}}
+
+
 def test_reachable_node_functions_scans_containers_defaults_and_closure():
     @node
     def leaf1():

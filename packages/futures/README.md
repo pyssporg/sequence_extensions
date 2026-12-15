@@ -39,8 +39,11 @@ them, and `process_future` is the direct module path for `ProcessFuture`.
   [mechanics](docs/breakdown/02-architecture/graph-substrate.md) as its leaves.
 - Per-method signatures, parameters, returns, and raised errors:
   [reference](docs/reference.md).
-- Runnable tour: [`examples/graph_futures.py`](examples/graph_futures.py) and its
-  [`examples/README.md`](examples/README.md).
+- Runnable tour: [`examples/`](examples/README.md) —
+  [`graph_futures.py`](examples/graph_futures.py),
+  [`attempts.py`](examples/attempts.py),
+  [`process_future.py`](examples/process_future.py), and
+  [`mechanics.py`](examples/mechanics.py).
 - Tests: [`tests/`](tests/).
 
 ## Boundaries

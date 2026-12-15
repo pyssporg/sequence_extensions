@@ -6,7 +6,40 @@ the examples cannot drift from the library.
 
 ## `flow_runner/` — run from a plan file
 
-One module of nodes plus a `flow-plan/3` JSON document; no driver script.
+One module of nodes plus a `flow-plan/3` JSON document, exercised both through
+the `flow-runner` CLI and through the public headless run API.
+
+### Headless API — `headless_demo.py`
+
+From the workspace root:
+
+```bash
+.venv/bin/python packages/runner/examples/flow_runner/headless_demo.py
+```
+
+`headless_demo.py` loads `flows.py`, selects the `campaign` flow, gates the
+committed `plan.json` as `flow-plan/3`, runs it once with `plan_only=True` (no
+execution), then runs it for real with its log under `_out/runs` and prints the
+`HeadlessRun.to_dict()` projection.
+
+```text
+flow: campaign
+plan schema: flow-plan/3
+plan nodes: 10
+plan_only run: None
+run status: ok
+result: {"cases": 4, "mean": 1.565, "passed": 2}
+log: _out/runs/campaign-<UTC timestamp>-<run id>.jsonl
+projection keys: flow_name, plan, run
+```
+
+The script enters the example directory so the plan's relative `cases` and
+`out_dir` paths resolve there; it writes `_out/sims/*.json`,
+`_out/markers/*.failed-once`, and `_out/runs/*.jsonl` beside itself
+(gitignored) and does not modify the committed `plan.json`. The log filename
+varies per run.
+
+### CLI — run from the plan file
 
 ```bash
 cd packages/runner/examples/flow_runner
@@ -29,6 +62,12 @@ log: _out/runs/campaign-<UTC timestamp>-<run id>.jsonl
 result: {"cases": 4, "passed": 2, "mean": 1.565}
 ```
 
+The CLI run also writes the simulated cases to `_out/sims/*.json` and the
+one-shot failure markers to `_out/markers/*.failed-once`; `--log DIR` moves
+only the run-log directory, not those outputs. `campaign` clears the markers at
+campaign start, so a rerun repeats the retried `simulate` attempts and yields
+the same verdict.
+
 The duration and log filename vary per run; the four retried `simulate`
 attempts add about a second because each case sleeps before its first failure.
 
@@ -38,7 +77,8 @@ Worth noticing:
   `auto_resolve` flag, and the edges. `--module` names the code; `--flow` selects
   the root when the module has more than one node (it is not stored in the
   plan).
-- `--log DIR` overrides the log location; `-` reads the plan from stdin.
+- `--log DIR` overrides only the log directory; `-` reads the plan from stdin.
+  Reruns clear `_out/markers` at campaign start, so retries happen every run.
   Check a node's signature before running — a mismatch is a config error
   (exit code 2) before anything starts.
 - `--list` discovers `@node` functions by the marker the decorator stamps.

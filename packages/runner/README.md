@@ -26,6 +26,16 @@ PYTHONPATH=. flow-runner plan.json --module flows --flow campaign --log _out/run
 script. `python -m sequence_extensions.flow_runner ...` from the same directory
 is equivalent because it puts the current directory on `sys.path`.
 
+The same example also demonstrates the headless API from the workspace root:
+
+```bash
+.venv/bin/python packages/runner/examples/flow_runner/headless_demo.py
+```
+
+It loads the module, selects `campaign`, gates `plan.json`, runs `plan_only`
+and a real run, and projects `HeadlessRun.to_dict()`. Expected output and the
+scratch layout are in [`examples/README.md`](examples/README.md).
+
 ## Boundaries
 
 `flow-plan/3` is the one document that crosses the runner's border: the runner

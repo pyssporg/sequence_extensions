@@ -15,8 +15,8 @@ The engineer judging a flow change uses this node to see which test file proves 
 
 ---
 
-The package suite is `packages/flow/tests/`. The current snapshot is **233
-tests** (228 outside the 5 example tests in `test_examples.py`); refresh the
+The package suite is `packages/flow/tests/`. The current snapshot is **236
+tests** (230 outside the 6 example tests in `test_examples.py`); refresh the
 number with `pytest packages/flow --collect-only -q` in the workspace
 virtualenv. The committed e2e golden fixture guard is active.
 
@@ -41,7 +41,7 @@ virtualenv. The committed e2e golden fixture guard is active.
 - `test_plan_validation.py` proves strict `flow-plan/3` validation refusals, document loading, and value decoding.
 - `test_pickle_transport.py` proves the node-function pickle alias registration and import failure paths.
 - `test_plan_schema.py` proves draft 2020-12 validation, rejection cases, unknown-edge rejection, and checked-in artifact drift.
-- `test_examples.py` proves the `campaign`, `policies`, `run_log`, `plan_workflow`, and `process_nodes` examples.
+- `test_examples.py` proves the `campaign`, `policies`, `run_log`, `plan_workflow`, `process_nodes`, and `cancel` examples.
 - `e2e/test_flows.py` proves the committed reference logs and artifacts, determinism, and the separate regeneration phase.
 - `e2e/test_policy.py` proves the golden carries provenance and cannot be rewritten silently.
 

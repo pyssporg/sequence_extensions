@@ -54,7 +54,7 @@ def prepare_plan(graph, root_node, decoded, root_specs):
     registry = _reachable_node_functions(root_node)
     root_names = {spec.name for spec in root_specs}
     for entry in decoded["parameters"]:
-        if entry["name"] not in root_names:
+        if entry["name"] not in root_names and not _has_var_keyword(root_node.fn):
             raise ValueError(f"unknown root input {entry['name']!r} in plan")
     for entry in decoded["nodes"]:
         if entry["kind"] == "gather":

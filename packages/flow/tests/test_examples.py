@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from packages.flow.examples import campaign as campaign_example
-from packages.flow.examples import policies, process_nodes, run_log
+from packages.flow.examples import cancel, policies, process_nodes, run_log
 from packages.flow.examples.plan_workflow import plan_workflow as plan_workflow_example
 from sequence_extensions.flow import RunLog
 
@@ -95,6 +95,7 @@ def test_plan_workflow_example(tmp_path, capsys):
     ]
     assert (out / "plan.json").exists()
     assert (out / "plan.override.json").exists()
+    assert not (out / "plan.inspection.json").exists()
     assert result["loaded_run"].status == "ok"
     assert result["loaded_run"].result == {"count": 3, "total": 12.0}
     records = RunLog.records(run.log)
@@ -105,7 +106,7 @@ def test_plan_workflow_example(tmp_path, capsys):
     assert "status:  ok" in out_text
 
 
-def test_process_pool_example(tmp_path, capsys):
+def test_process_nodes_example(tmp_path, capsys):
     result = process_nodes.main(["--out", str(tmp_path), "--size", "200000"])
     assert result["run"].status == "ok"
     assert len(result["result"]) == 4
@@ -118,3 +119,26 @@ def test_process_pool_example(tmp_path, capsys):
     assert records[-1]["record"] == "run_end"
     assert len(RunLog.filter(records, record="node", node="burn")) == 4
     assert "workers: ['proc-" in capsys.readouterr().out
+
+
+def test_cancel_example(tmp_path, capsys):
+    result = cancel.main(["--out", str(tmp_path)])
+    run = result["run"]
+    assert run.status == "cancelled"
+    assert run.result is None
+    assert run.error is None
+    records = RunLog.records(run.log)
+    assert records == result["records"]
+    assert records[0]["record"] == "run_start"
+    assert records[-1]["record"] == "run_end"
+    assert records[-1]["status"] == "cancelled"
+    node_records = RunLog.filter(records, record="node")
+    assert node_records == result["nodes"]
+    by_node = {record["node"]: record for record in node_records}
+    assert by_node["gated"]["status"] == "cancelled"
+    assert by_node["after"]["status"] == "skipped"
+    assert by_node["after"]["reason"] == "cancelled"
+    assert by_node["pending"]["status"] == "skipped"
+    assert by_node["pending"]["reason"] == "cancelled"
+    out = capsys.readouterr().out
+    assert "status:  cancelled" in out

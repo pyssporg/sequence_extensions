@@ -9,6 +9,10 @@ from ._config.options import UNSET
 from ._params import _build_param_specs, _declared_policy
 
 
+class _PlanError(ValueError):
+    """A plan entry conflicts with the code-bound graph shape."""
+
+
 def _flatten_nodes(value, out, seen=None, depth=0):
     if depth > 200:
         return
@@ -437,7 +441,7 @@ class FlowNode:
             if "value" in entry_param:
                 value = entry_param["value"]
                 if spec.read_only and spec.has_value and value != spec.value:
-                    raise ValueError(
+                    raise _PlanError(
                         f"parameter {spec.name!r} on node {self.name!r} is read-only: "
                         f"{spec.reason or 'bound in code'}"
                     )

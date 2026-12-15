@@ -8,6 +8,7 @@ before the documentation can rot.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -21,7 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 EXAMPLES = REPO_ROOT / "packages"
 PACKAGE_SRC = [
     REPO_ROOT / "packages" / package / "src"
-    for package in ("ext", "graph", "flow", "runner", "gui", "umbrella")
+    for package in ("ext", "futures", "flow", "runner", "gui", "umbrella")
 ]
 FLOW_RUNNER = Path(sys.executable).with_name("flow-runner")
 
@@ -89,3 +90,75 @@ def test_flow_runner_example(tmp_path):
     assert records[-1]["record"] == "run_end" and records[-1]["status"] == "ok"
     retried = RunLog.filter(records, record="node", node="simulate", status="error")
     assert len(retried) == 4
+    assert len(list((run_dir / "_out" / "markers").glob("*.failed-once"))) == 4
+
+    # A second, direct rerun must clear the one-shot markers and retry again.
+    rerun = subprocess.run(
+        [
+            *runner,
+            "plan.json",
+            "--module",
+            "flows",
+            "--flow",
+            "campaign",
+            "--log",
+            "_out/runs",
+        ],
+        cwd=run_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert rerun.returncode == 0, rerun.stderr
+    assert "flow campaign: ok" in rerun.stdout
+    rerun_verdict = json.loads(rerun.stdout.rsplit("result: ", 1)[1].strip())
+    assert rerun_verdict == {"cases": 4, "passed": 2, "mean": 1.565}
+
+    logs = sorted((run_dir / "_out" / "runs").glob("*.jsonl"))
+    assert len(logs) == 2
+    for log in logs:
+        records = RunLog.records(log)
+        assert records[-1]["record"] == "run_end" and records[-1]["status"] == "ok"
+        retried = RunLog.filter(records, record="node", node="simulate", status="error")
+        assert len(retried) == 4
+    assert len(list((run_dir / "_out" / "markers").glob("*.failed-once"))) == 4
+
+
+def test_headless_demo_example(tmp_path, capsys):
+    run_dir = tmp_path / "flow_runner"
+    shutil.copytree(
+        EXAMPLES / "runner" / "examples" / "flow_runner",
+        run_dir,
+        ignore=shutil.ignore_patterns("_out", "__pycache__"),
+    )
+    script = run_dir / "headless_demo.py"
+    spec = importlib.util.spec_from_file_location("headless_demo_example", script)
+    assert spec is not None and spec.loader is not None
+    demo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(demo)
+
+    returned = demo.main()
+    printed = capsys.readouterr().out
+
+    assert returned["flow_name"] == "campaign"
+    assert returned["plan_schema"] == "flow-plan/3"
+    assert returned["plan_nodes"] == 10
+    assert returned["status"] == "ok"
+    assert returned["result"] == {"cases": 4, "passed": 2, "mean": 1.565}
+    log = Path(returned["log"])
+    assert log.is_file() and log.parent == (run_dir / "_out" / "runs").resolve()
+
+    for line in (
+        "flow: campaign",
+        "plan schema: flow-plan/3",
+        "plan nodes: 10",
+        "plan_only run: None",
+        "run status: ok",
+        'result: {"cases": 4, "mean": 1.565, "passed": 2}',
+        "projection keys: flow_name, plan, run",
+    ):
+        assert line in printed
+    assert len(list((run_dir / "_out" / "sims").glob("*.json"))) == 4
+    assert len(list((run_dir / "_out" / "markers").glob("*.failed-once"))) == 4
+    assert len(list((run_dir / "_out" / "runs").glob("*.jsonl"))) == 1
