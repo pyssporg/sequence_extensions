@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`ProcessFuture`.** `sequence_extensions.graph.process_future` runs one
+  callable in a fresh `spawn` child and exposes it as a real
+  `concurrent.futures.Future`: a per-attempt `timeout` that kills the child,
+  `retries` with `retry_delay`, and `cancel()` and `kill()` that stop work
+  already started. One child per attempt is what makes the guards real — a thread
+  cannot be preempted and a `ProcessPoolExecutor` worker cannot be killed
+  alone. No flow dependency: its only package import is the settlement rule it
+  shares with the graph worker.
 - **`GraphPool.close()`.** Idempotent, terminal shutdown for callers that do
   not use the pool as a context manager.
 - **Claim-only `GraphPool.bind`.** `bind(gf, dispatch=False)` claims and wires

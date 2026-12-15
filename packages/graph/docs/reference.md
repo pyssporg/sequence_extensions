@@ -304,3 +304,18 @@ def settle_exception(future, exc) -> None
 - **Returns:** `None`.
 - **Raises:** nothing; a done or cancelled future is left untouched, and the `concurrent.futures.InvalidStateError` from the cancellation race is swallowed.
 - **Description:** Settle `future` with `normalise_exception(exc)` at most once. Use it when you hold any `concurrent.futures.Future`; when you hold a `GraphFuture`, call its `_settle(exc)` instead. Public by design; the reason is owned by [Graph public interface](/packages/graph/docs/breakdown/02-architecture/public-interface.md).
+
+## Module: `process_future`
+
+`sequence_extensions.graph.process_future` is a module path outside the ten-name facade. It holds the process-backed future for a node's work that needs a child process, a timeout that stops it, retries, and a cancel/kill that really ends it.
+
+### `ProcessFuture`
+
+```python
+ProcessFuture(fn, *args, timeout=None, retries=0, retry_delay=0.0, **kwargs)
+```
+
+- **Parameters:** `fn` — the callable to run in the child process; `*args`, `**kwargs` — its arguments (the policy names are reserved, so a callable cannot also receive `timeout`, `retries`, or `retry_delay` as keywords); `timeout` — seconds one attempt may run before its child is killed, `None` for no limit; `retries` — extra attempts after the first, `0` for a single attempt; `retry_delay` — seconds to wait between attempts.
+- **Returns:** a `concurrent.futures.Future` subclass; `result()` gives the callable's return value, and `attempts` is the number of attempts started.
+- **Raises:** at construction, `TypeError` for a non-callable `fn`, and `ValueError` for a non-positive or non-finite `timeout`, a negative `retries`, or a negative or non-finite `retry_delay`. From `result()`: the callable's own exception; `TimeoutError("attempt N exceeded T s; child killed")` when the last attempt timed out; `TimeoutError()` with no message when the caller's own `result(timeout=...)` wait expires; `pickle.PicklingError` when the result or the raised exception cannot cross the process boundary; `ChildProcessError` when a child exits without sending a result; the pickling failure of `fn` or its arguments (terminal, never retried); and `concurrent.futures.CancelledError` after `cancel()` or `kill()`.
+- **Description:** Run the callable in a fresh `spawn` child, one child per attempt. Every attempt failure is retried until the attempts are exhausted, and the last failure is what `result()` raises; a callable or argument that cannot be pickled is terminal because no attempt could succeed. `result(timeout=...)` only bounds the caller's wait, as in the standard library, and does not kill; `cancel()` and `kill()` stop the child and end the future cancelled. Done-callbacks run on the supervisor thread, and live children are killed at interpreter exit. Why it lives in this package is owned by [Graph public interface](/packages/graph/docs/breakdown/02-architecture/public-interface.md).
