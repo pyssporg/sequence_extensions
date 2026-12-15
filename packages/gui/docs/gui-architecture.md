@@ -16,25 +16,24 @@ and [override an input for one node occurrence](/packages/flow/docs/breakdown/01
 
 ## Wire contract
 
-The only run configuration is the engine's `flow-plan/2` JSON document. The GUI
-does not mirror that document as models. `schema.py` validates plans against the
-engine's published JSON Schema (draft 2020-12,
-`packages/flow/src/sequence_extensions/schemas/flow-plan-2.schema.json`), and the plan travels as
-a plain dict.
+The only run configuration is the engine's `flow-plan/3` graph document. The
+GUI does not mirror that document as models. `schema.py` validates plans against
+the engine's published JSON Schema (draft 2020-12,
+`packages/flow/src/sequence_extensions/schemas/flow-plan-3.schema.json`), and the plan travels as
+a plain dict. Parameter and policy form metadata are derived from that same
+artifact.
 
-- Plan document — `schema`, `parameters`, `nodes`, `edges`, `options`. There is
-  no `root`; flow selection is external.
-- `Param` — `name`, `type`, `required`, `default`, `value`, plus the GUI-only
-  annotations `editable` and `note`. Node — `id`, `name`, `kind`, `path`,
-  `instance`, `policy`, `params`; edge — `from`/`to`; policy — `retries`,
-  `retry_delay_seconds`, `timeout`.
-- Options — the six document options with concrete values taken from the plan
-  document, never re-declared locally: `max_workers`, `summary`, `fixed_clock`,
+- Plan document — `schema`, `parameters`, `nodes`, `edges`. There is no `root`
+  and no options block; flow selection and executor settings are external.
+- `Param` — `name`, `type`, `required`, `default`, optional `value`,
+  `read_only`, and `reason`, plus the GUI-only annotations `editable` and
+  `note`. Node — `id`, `name`, `kind`, `path`, `instance`, `auto_resolve`,
+  `policy`, `params`; edge — `from`/`to` and optional `param`; policy —
   `retries`, `retry_delay_seconds`, `timeout`.
 - `to_document()` strips `editable`/`note` and returns the pure engine document
   for export/execute. Annotations are never schema-validated.
 - `JobRequest` — `flow_file`, optional `flow_name`, optional `plan` (a raw
-  imported or edited `flow-plan/2` document). `WorkerRequest` adds `mode` and
+  imported or edited `flow-plan/3` document). `WorkerRequest` adds `mode` and
   `log_dir`; `WorkerResult` carries `flow_name`, `available_flows`, `plan`,
   `run`, `warnings`, `error`, and timings.
 
@@ -61,8 +60,8 @@ SSE.
 `seq_ext_gui.engine` is a thin adapter over the public headless API
 `sequence_extensions.flow_runner.headless` (`load_flow_module`, `select_flow`,
 `require_plan_document`, `run_flow`, `HeadlessRun`). It keeps only GUI policy:
-worker request/result shapes, root-seed decode, seed-edit override, wire-plan
-annotation, JSON-Schema validation, and error/timing mapping.
+worker request/result shapes, root-seed decode, seed-edit override detection,
+wire-plan annotation, JSON-Schema validation, and error/timing mapping.
 
 ```python
 def plan(request: WorkerRequest) -> WorkerResult
@@ -76,58 +75,57 @@ from `find_nodes`; it executes no node body.
 `plan` builds the wire plan without executing user node bodies:
 
 1. If `request.plan` is present, `require_plan_document` requires
-   `flow-plan/2`; a complete document is also JSON-Schema validated.
+   `flow-plan/3`; a complete document is also JSON-Schema validated.
 2. `load_flow_module` imports the flow file by path and `select_flow` picks
    `request.flow_name` or the only node. Ambiguity returns `ok=false` with
    `available_flows` from the shared selection error.
 3. `_root_values` decodes the seed's root `parameters` with `decode_value`; a
    missing required or unknown root parameter is `ok=false`.
-4. `run_flow(..., seed=root_kwargs, cwd=flow_parent, plan_only=True)` returns
-   the base `flow-plan/2` document.
+4. `run_flow(..., seed=root_kwargs, cwd=flow_parent, plan_only=True)` constructs
+   the graph with `FlowExecutor.construct` and returns the base `flow-plan/3`
+   document from `export`.
 5. `_override_from_seed` diffs the seed against that fresh document by exact
-   node identity `(name, path, instance)`; seed `options` join the same
-   override. `apply_override` produces the edited document. Only values that
-   differ from the fresh plan are emitted. A seed node without identity (legacy
-   plan) or with an identity the fresh plan no longer contains is skipped with
-   a warning; there is no name-wide fallback.
-6. Return the annotated plan dict with the editability heuristic below. `editable`/`note`
-   come from the freshly generated document (code values); the overlaid values
-   are displayed, so an edited parameter that was re-evaluated stays editable.
+   node identity `(name, path, instance)`, decoding values through the fresh
+   parameter type. Only values or policy fields that differ from the fresh plan
+   are emitted; read-only parameters and stale identities are skipped with a
+   warning. `run_flow(..., document=fresh, overrides=[override], plan_only=True)`
+   applies them through `FlowExecutor.override` and exports the edited document.
+6. Return the annotated plan dict: `editable`/`note` come from the engine's
+   `read_only`/`reason` fields; values are JSON-safe.
 
 `execute`:
 
 7. Require `request.plan`; otherwise `EngineError("execute requires a plan")`.
 8. `require_plan_document` then `validate_plan` gate the document; `to_document`
    strips the wire annotations.
-9. `run_flow(..., document=document, log=request.log_dir, cwd=flow_parent)` loads,
-   selects, and executes. Do not re-plan: the plan document is authoritative.
+9. `run_flow(..., document=document, log=request.log_dir, cwd=flow_parent)` calls
+   `FlowExecutor.construct(..., plan=document)` and `FlowExecutor.run`, so the
+   document is authoritative and re-planning does not happen.
 10. On success the run projection is `HeadlessRun.to_dict()["run"]`; on a flow
     exception `exc.run` is projected the same way and the error, type, and
-    traceback are reported. Never swallow. `run.result` passes through
-    `jsonable` in the shared projection.
+    traceback are reported. Never swallow. `run.result` passes through the
+    headless projection's deterministic JSON-safe conversion.
 
 `run_flow`'s `cwd` is process-global and restored on exit. The GUI always uses
 the flow file's parent, so the request has no separate `cwd`.
 
-### Parameter editability rule (documented heuristic)
+### Parameter editability
 
-- Root parameters: editable.
-- Node parameter with `required=true` and a non-null value: read-only,
-  `note="set by flow code"`.
-- Node parameter with `required=false` and `value == default`: editable.
-- Node parameter whose value differs from its default: read-only with
-  `note="possibly set by flow code"`.
+- The engine marks a parameter `read_only` with a `reason` when flow code binds
+  it explicitly or another step supplies it; the GUI shows those disabled with
+  that reason.
+- Root parameters and unbound node parameters stay editable.
 - `kind="gather"` nodes: no parameters.
 - Edits are keyed by node identity `(name, path, instance)`, so an edit hits
-  exactly one occurrence. Name-wide overrides remain an engine capability but
-  the GUI does not emit them. A stale or missing identity is skipped with a
-  warning rather than applied name-wide.
+  exactly one occurrence. The GUI emits no name-wide overrides. A stale or
+  missing identity is skipped with a warning rather than applied name-wide.
 
 ## HTTP API (all JSON, same origin)
 
 | Method | Path | Body / result |
 |---|---|---|
 | GET | `/api/health` | `HealthResponse` |
+| GET | `/api/schema` | parameter and policy form metadata from the published `flow-plan/3` schema |
 | PUT | `/api/root` | `{"path": str}` -> `HealthResponse`; switches the active root |
 | GET | `/api/tree?path=` | `TreeResponse`; dirs plus `*.py`/`*.json` files, hidden entries and `__pycache__`/`.git`/`.venv`/`runs`/`.seq_ext_gui` skipped |
 | GET | `/api/file?path=` | `FileContent`; read `.py`/`.json` under the project root |
@@ -163,14 +161,16 @@ The stream closes after `done`. Late subscribers get the current status first.
 
 ## Frontend
 
-The two-panel layout, file tree, toolbar, graph, parameter widgets, and
-run-option placement are owned by
+The two-panel layout, file tree, toolbar, graph, parameter widgets, and policy
+editor are owned by
 [what the browser UI consists of](/packages/gui/docs/breakdown/03-implementation/what-the-browser-ui-consists-of.md).
+The policy editor's fields come from `/api/schema`, which serves the published
+schema's `$defs/policy` form metadata.
 
 The GUI-only payload is `{flow_file, flow_name, plan}`: Evaluate sends the
 current plan (if any) as the seed, Execute sends it and requires one, and Export
 downloads `planDocument(state.plan)` as `plan.json`. Import requires
-`schema === "flow-plan/2"` and re-runs Evaluate so the engine validates and
+`schema === "flow-plan/3"` and re-runs Evaluate so the engine validates and
 refreshes the document against the selected workflow. Export and execution
 strip the GUI-only `editable`/`note` annotations (`planDocument()` in the
 browser; `to_document()` in the Python worker).

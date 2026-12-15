@@ -1,6 +1,6 @@
 """``flow-runner``: plan-file runs, node selection, and exit codes.
 
-Covers the console-script entry (``main``): loading a ``flow-plan/2`` JSON
+Covers the console-script entry (``main``): loading a ``flow-plan/3`` JSON
 document, discovering nodes via the ``__node__`` marker, ``--flow`` and
 auto-selection, ``--log``, stdin, and the exit-code contract — 0 ok,
 1 run failure, 2 usage/config error.  The ``python -m`` form gets one
@@ -46,20 +46,18 @@ def node_entry(name, params=()):
         "kind": "node",
         "path": [name],
         "instance": 1,
+        "auto_resolve": False,
         "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None},
         "params": list(params),
     }
 
 
-def plan_document(
-    *, default_options, parameters=(), nodes=(), edges=(), options=None, schema="flow-plan/2"
-):
+def make_plan(*, parameters=(), nodes=(), edges=(), schema="flow-plan/3"):
     return {
         "schema": schema,
         "parameters": list(parameters),
         "nodes": list(nodes),
         "edges": list(edges),
-        "options": {**default_options, **(options or {})},
     }
 
 
@@ -69,11 +67,10 @@ def write_plan(tmp_path, document, name="plan.json"):
     return path
 
 
-def echo_plan(tmp_path, *, default_options, value=21, factor=2, options=None):
+def echo_plan(tmp_path, *, value=21, factor=2):
     return write_plan(
         tmp_path,
-        plan_document(
-            default_options=default_options,
+        make_plan(
             parameters=[
                 param("value", value, type="int", required=True),
                 param("factor", factor, type="int", default=1),
@@ -84,16 +81,12 @@ def echo_plan(tmp_path, *, default_options, value=21, factor=2, options=None):
                     [param("value", value, type="int"), param("factor", factor)],
                 )
             ],
-            options=options,
         ),
     )
 
 
-def failing_plan(tmp_path, *, default_options):
-    return write_plan(
-        tmp_path,
-        plan_document(default_options=default_options, nodes=[node_entry("failing")]),
-    )
+def failing_plan(tmp_path):
+    return write_plan(tmp_path, make_plan(nodes=[node_entry("failing")]))
 
 
 def run_plan(plan, flow, *, log=None, module="runner.flows"):
@@ -117,8 +110,8 @@ def test_find_nodes_scans_the_module():
 # --------------------------------------------------------------- #
 # Running
 # --------------------------------------------------------------- #
-def test_runs_the_selected_flow(tmp_path, capsys, default_options):
-    plan = echo_plan(tmp_path, default_options=default_options)
+def test_runs_the_selected_flow(tmp_path, capsys):
+    plan = echo_plan(tmp_path)
     logs = tmp_path / "logs"
     assert run_plan(plan, "echo", log=logs) == 0
     out = capsys.readouterr().out
@@ -129,12 +122,12 @@ def test_runs_the_selected_flow(tmp_path, capsys, default_options):
     assert log_file.exists()
 
 
-def test_auto_selects_the_only_node(tmp_path, capsys, default_options):
+def test_auto_selects_the_only_node(tmp_path, capsys):
     (tmp_path / "singleflow.py").write_text(
         "from sequence_extensions.flow import node\n@node\ndef solo():\n    return 7\n",
         encoding="utf-8",
     )
-    plan = write_plan(tmp_path, plan_document(default_options=default_options))
+    plan = write_plan(tmp_path, make_plan())
     sys.path.insert(0, str(tmp_path))
     try:
         assert main([str(plan), "--module", "singleflow", "--log", str(tmp_path / "logs")]) == 0
@@ -146,11 +139,10 @@ def test_auto_selects_the_only_node(tmp_path, capsys, default_options):
     assert "result: 7" in out
 
 
-def test_flow_flag_overrides_selection(tmp_path, capsys, default_options):
+def test_flow_flag_overrides_selection(tmp_path, capsys):
     plan = write_plan(
         tmp_path,
-        plan_document(
-            default_options=default_options,
+        make_plan(
             parameters=[param("values", [1, 2], type="list", required=True)],
             nodes=[node_entry("double", [param("values", [1, 2], type="list")])],
         ),
@@ -159,19 +151,19 @@ def test_flow_flag_overrides_selection(tmp_path, capsys, default_options):
     assert "result: [2, 3]" in capsys.readouterr().out
 
 
-def test_plan_from_stdin(tmp_path, capsys, monkeypatch, default_options):
-    plan = echo_plan(tmp_path, default_options=default_options)
+def test_plan_from_stdin(tmp_path, capsys, monkeypatch):
+    plan = echo_plan(tmp_path)
     monkeypatch.setattr(sys, "stdin", io.StringIO(plan.read_text(encoding="utf-8")))
     assert main(["-", "--module", "runner.flows", "--flow", "echo", "--log", str(tmp_path)]) == 0
     assert "result: 42" in capsys.readouterr().out
 
 
-def test_options_come_from_the_plan(tmp_path, capsys, default_options):
-    plan = echo_plan(
-        tmp_path, default_options=default_options, options={"max_workers": 3, "fixed_clock": True}
-    )
-    assert run_plan(plan, "echo", log=tmp_path) == 0
-    assert "flow echo: ok" in capsys.readouterr().out
+def test_plan_options_block_is_rejected_as_usage_error(tmp_path, capsys):
+    document = make_plan()
+    document["options"] = {"max_workers": 3}
+    plan = write_plan(tmp_path, document)
+    assert run_plan(plan, "echo", log=tmp_path) == 2
+    assert "unknown setting" in capsys.readouterr().err
 
 
 def test_list_flag_prints_flows(capsys):
@@ -182,17 +174,16 @@ def test_list_flag_prints_flows(capsys):
     assert "double" in out
 
 
-def test_failing_flow_exits_one(tmp_path, capsys, default_options):
-    plan = failing_plan(tmp_path, default_options=default_options)
+def test_failing_flow_exits_one(tmp_path, capsys):
+    plan = failing_plan(tmp_path)
     assert run_plan(plan, "failing", log=tmp_path) == 1
     captured = capsys.readouterr()
     assert "flow failing: error" in captured.out
     assert "boom" in captured.err
 
 
-def test_node_policy_from_the_plan(tmp_path, capsys, default_options):
-    document = plan_document(
-        default_options=default_options,
+def test_node_policy_from_the_plan(tmp_path, capsys):
+    document = make_plan(
         parameters=[param("value", 3, type="int", required=True)],
         nodes=[
             {
@@ -201,6 +192,7 @@ def test_node_policy_from_the_plan(tmp_path, capsys, default_options):
                 "kind": "node",
                 "path": ["echo"],
                 "instance": 1,
+                "auto_resolve": False,
                 "policy": {"retries": 2, "retry_delay_seconds": 0.0, "timeout": 5.0},
                 "params": [param("value", 3, type="int")],
             }
@@ -226,12 +218,10 @@ def test_invalid_json(tmp_path, capsys):
     assert "invalid JSON" in capsys.readouterr().err
 
 
-def test_wrong_schema(tmp_path, capsys, default_options):
-    plan = write_plan(
-        tmp_path, plan_document(default_options=default_options, schema="flow-plan/1")
-    )
+def test_wrong_schema(tmp_path, capsys):
+    plan = write_plan(tmp_path, make_plan(schema="flow-plan/1"))
     assert main([str(plan), "--module", "runner.flows"]) == 2
-    assert "expected schema 'flow-plan/2'" in capsys.readouterr().err
+    assert "expected schema 'flow-plan/3'" in capsys.readouterr().err
 
 
 def test_missing_plan_argument(tmp_path, capsys):
@@ -239,34 +229,33 @@ def test_missing_plan_argument(tmp_path, capsys):
     assert "no plan given" in capsys.readouterr().err
 
 
-def test_module_not_importable(tmp_path, capsys, default_options):
-    plan = echo_plan(tmp_path, default_options=default_options)
+def test_module_not_importable(tmp_path, capsys):
+    plan = echo_plan(tmp_path)
     assert main([str(plan), "--module", "no.such.module"]) == 2
     assert "cannot import module" in capsys.readouterr().err
 
 
-def test_no_flow_selected(tmp_path, capsys, default_options):
-    plan = echo_plan(tmp_path, default_options=default_options)
+def test_no_flow_selected(tmp_path, capsys):
+    plan = echo_plan(tmp_path)
     assert main([str(plan), "--module", "runner.flows"]) == 2
     err = capsys.readouterr().err
     assert "no flow selected" in err
     assert "echo" in err and "double" in err
 
 
-def test_unknown_flow_lists_alternatives(tmp_path, capsys, default_options):
-    plan = echo_plan(tmp_path, default_options=default_options)
+def test_unknown_flow_lists_alternatives(tmp_path, capsys):
+    plan = echo_plan(tmp_path)
     assert main([str(plan), "--module", "runner.flows", "--flow", "nope"]) == 2
     err = capsys.readouterr().err
     assert "no flow 'nope'" in err
     assert "echo" in err and "double" in err
 
 
-def test_missing_required_input(tmp_path, capsys, default_options):
+def test_missing_required_input(tmp_path, capsys):
     plan = write_plan(
         tmp_path,
-        plan_document(
-            default_options=default_options,
-            parameters=[param("value", None, type="int", required=True)],
+        make_plan(
+            parameters=[{"name": "value", "type": "int", "required": True, "default": None}],
             nodes=[],
         ),
     )
@@ -277,8 +266,8 @@ def test_missing_required_input(tmp_path, capsys, default_options):
 # --------------------------------------------------------------- #
 # python -m entry point
 # --------------------------------------------------------------- #
-def test_python_m_entry(tmp_path, default_options):
-    plan = echo_plan(tmp_path, default_options=default_options)
+def test_python_m_entry(tmp_path):
+    plan = echo_plan(tmp_path)
     env = {**os.environ, "PYTHONPATH": str(TESTS_DIR)}
     result = subprocess.run(
         [
@@ -304,7 +293,7 @@ def test_python_m_entry(tmp_path, default_options):
 
 
 # --------------------------------------------------------------- #
-# Options parameter and import-time failures
+# Reserved root parameters and import-time failures
 # --------------------------------------------------------------- #
 def _write_runner_module(tmp_path):
     (tmp_path / "optmod.py").write_text(
@@ -316,12 +305,12 @@ def _write_runner_module(tmp_path):
         "def pair(x, options, y=0):\n"
         "    return [x, options, y]\n"
         "@node\n"
-        "def kwonly(*, options):\n"
-        "    return options\n"
+        "def kwplan(*, plan):\n"
+        "    return plan\n"
     )
 
 
-def _write_runner_plan(tmp_path, flow, values=None, *, options):
+def _write_runner_plan(tmp_path, flow, values=None):
     parameters = [
         {"name": name, "type": "", "required": False, "default": None, "value": value}
         for name, value in (values or {}).items()
@@ -334,6 +323,7 @@ def _write_runner_plan(tmp_path, flow, values=None, *, options):
                 "kind": "node",
                 "path": [flow],
                 "instance": 1,
+                "auto_resolve": False,
                 "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None},
                 "params": parameters,
             }
@@ -342,22 +332,21 @@ def _write_runner_plan(tmp_path, flow, values=None, *, options):
         else []
     )
     document = {
-        "schema": "flow-plan/2",
+        "schema": "flow-plan/3",
         "parameters": parameters,
         "nodes": nodes,
         "edges": [],
-        "options": dict(options),
     }
     plan = tmp_path / "plan.json"
     plan.write_text(json.dumps(document), encoding="utf-8")
     return plan
 
 
-def test_runner_passes_an_options_parameter_positionally(tmp_path, default_options):
+def test_runner_passes_an_options_parameter_positionally(tmp_path):
     from sequence_extensions.flow_runner import main
 
     _write_runner_module(tmp_path)
-    plan = _write_runner_plan(tmp_path, "opt", {"options": 7}, options=default_options)
+    plan = _write_runner_plan(tmp_path, "opt", {"options": 7})
     sys.path.insert(0, str(tmp_path))
     try:
         assert main([str(plan), "--module", "optmod", "--flow", "opt", "--log", str(tmp_path)]) == 0
@@ -366,13 +355,11 @@ def test_runner_passes_an_options_parameter_positionally(tmp_path, default_optio
         sys.modules.pop("optmod", None)
 
 
-def test_runner_passes_options_after_other_positional_inputs(tmp_path, default_options):
+def test_runner_passes_options_after_other_positional_inputs(tmp_path):
     from sequence_extensions.flow_runner import main
 
     _write_runner_module(tmp_path)
-    plan = _write_runner_plan(
-        tmp_path, "pair", {"x": 1, "options": 2, "y": 3}, options=default_options
-    )
+    plan = _write_runner_plan(tmp_path, "pair", {"x": 1, "options": 2, "y": 3})
     sys.path.insert(0, str(tmp_path))
     try:
         assert (
@@ -383,24 +370,24 @@ def test_runner_passes_options_after_other_positional_inputs(tmp_path, default_o
         sys.modules.pop("optmod", None)
 
 
-def test_runner_rejects_keyword_only_options_as_usage_error(tmp_path, default_options):
+def test_runner_rejects_keyword_only_plan_as_usage_error(tmp_path):
     from sequence_extensions.flow_runner import main
 
     _write_runner_module(tmp_path)
-    plan = _write_runner_plan(tmp_path, "kwonly", {"options": 4}, options=default_options)
+    plan = _write_runner_plan(tmp_path, "kwplan", {"plan": 4})
     sys.path.insert(0, str(tmp_path))
     try:
-        assert main([str(plan), "--module", "optmod", "--flow", "kwonly"]) == 2
+        assert main([str(plan), "--module", "optmod", "--flow", "kwplan"]) == 2
     finally:
         sys.path.remove(str(tmp_path))
         sys.modules.pop("optmod", None)
 
 
-def test_runner_import_time_exception_is_a_usage_error(tmp_path, default_options):
+def test_runner_import_time_exception_is_a_usage_error(tmp_path):
     from sequence_extensions.flow_runner import main
 
     (tmp_path / "boommod.py").write_text("raise RuntimeError('import boom')\n")
-    plan = _write_runner_plan(tmp_path, "x", options=default_options)
+    plan = _write_runner_plan(tmp_path, "x")
     sys.path.insert(0, str(tmp_path))
     try:
         assert main([str(plan), "--module", "boommod", "--flow", "x"]) == 2

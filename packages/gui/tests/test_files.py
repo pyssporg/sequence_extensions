@@ -14,7 +14,7 @@ def root(tmp_path: Path) -> Path:
     project = tmp_path / "project"
     project.mkdir()
     (project / "flow.py").write_text("x = 1\n", encoding="utf-8")
-    (project / "plan.json").write_text('{"schema": "flow-plan/2"}\n', encoding="utf-8")
+    (project / "plan.json").write_text('{"schema": "flow-plan/3"}\n', encoding="utf-8")
     (project / "legacy.toml").write_text("value = 1\n", encoding="utf-8")
     return project
 
@@ -86,6 +86,6 @@ def test_read_rejects_non_text_and_directories(files: ProjectFiles, root: Path) 
 
 
 def test_json_plan_is_readable_and_writes_are_gone(files: ProjectFiles) -> None:
-    assert files.read("plan.json").content == '{"schema": "flow-plan/2"}\n'
+    assert files.read("plan.json").content == '{"schema": "flow-plan/3"}\n'
     assert files.read("plan.json").path == "plan.json"
     assert not hasattr(files, "write")

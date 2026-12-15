@@ -34,30 +34,14 @@ const ui = {
   dirtyHint: $("dirty-hint"),
   selectedNode: $("selected-node"),
   nodeEditor: $("node-editor"),
-  runOptions: $("run-options"),
   jobStatus: $("job-status"),
   resultBanner: $("result-banner"),
   log: $("log-console"),
   clearLog: $("clear-log"),
-  optMaxWorkers: $("opt-max-workers"),
-  optRetries: $("opt-retries"),
-  optRetryDelay: $("opt-retry-delay"),
-  optTimeout: $("opt-timeout"),
-  optSummary: $("opt-summary"),
-  optFixedClock: $("opt-fixed-clock"),
 };
 
-const PLAN_SCHEMA = "flow-plan/2";
+const SCHEMA_MARKER = "flow-plan/3";
 const PUT_METHOD = "PUT";
-
-const OPTION_DEFAULTS = {
-  max_workers: 16,
-  summary: false,
-  fixed_clock: false,
-  retries: 0,
-  retry_delay_seconds: 0.0,
-  timeout: null,
-};
 
 const state = {
   projectRoot: "",
@@ -67,6 +51,7 @@ const state = {
   errors: new Map(),
   flowFile: null,
   flowName: null,
+  schema: null,
   nodes: [],
   plan: null,
   preview: false,
@@ -138,6 +123,11 @@ async function boot() {
   } catch (error) {
     ui.health.textContent = `backend unreachable: ${error.message}`;
     ui.health.classList.add("bad");
+  }
+  try {
+    state.schema = await api("/api/schema");
+  } catch {
+    state.schema = null;
   }
   syncRootButton();
   await refreshTree();
@@ -448,8 +438,6 @@ function clearPlan() {
   ui.nodeEditor.replaceChildren(message("Select a node in the graph.", "muted"));
   ui.planStatus.textContent = "none";
   renderGraph(ui.graph, null);
-  syncOptions();
-  setOptionsEnabled(false);
 }
 
 function selectFlow(name) {
@@ -600,7 +588,7 @@ function markDirty() {
 function buildRootPreview(card) {
   const params = Array.isArray(card?.params) ? card.params : [];
   return {
-    schema: PLAN_SCHEMA,
+    schema: SCHEMA_MARKER,
     parameters: params.map((param) => ({
       name: param.name,
       type: param.type ?? "",
@@ -610,7 +598,6 @@ function buildRootPreview(card) {
     })),
     nodes: [],
     edges: [],
-    options: { ...OPTION_DEFAULTS },
   };
 }
 
@@ -624,8 +611,6 @@ function showPlanView(plan, { preview, status, emptyText }) {
   ui.exportPlan.disabled = preview;
   ui.planStatus.textContent = status;
   ui.graphEmpty.classList.add("hidden");
-  syncOptions();
-  setOptionsEnabled(true);
   renderGraph(ui.graph, plan, {
     onSelect: selectNode,
     selectedId: ROOT_NODE_ID,
@@ -643,42 +628,40 @@ function applyPreviewPlan(card) {
   });
 }
 
-// Convert a wire/imported plan into the pure engine document. Display-only
-// fields (`editable`, `note`) and wire aliases are stripped.
+// Convert a wire/imported plan into the pure engine document. Only the
+// GUI-only display fields (`editable`, `note`) are stripped; engine fields
+// such as `read_only`, `reason`, and `auto_resolve` stay intact.
 function planDocument(plan) {
   if (!plan) return null;
+  const cleanParam = (param) => {
+    const out = { ...param };
+    delete out.editable;
+    delete out.note;
+    return out;
+  };
   const cleanParams = (params) =>
-    (Array.isArray(params) ? params : []).map((param) => ({
-      name: param.name,
-      type: param.type ?? "",
-      required: Boolean(param.required),
-      default: param.default ?? null,
-      value: param.value ?? null,
-    }));
+    (Array.isArray(params) ? params : []).map(cleanParam);
   const parameters = cleanParams(plan.parameters);
   const nodes = (Array.isArray(plan.nodes) ? plan.nodes : []).map((node) => ({
+    ...node,
     id: node.id,
     name: node.name,
     kind: node.kind ?? "node",
     path: Array.isArray(node.path) ? node.path : [],
     instance: node.instance ?? 1,
-    policy: {
-      retries: node.policy?.retries ?? 0,
-      retry_delay_seconds: node.policy?.retry_delay_seconds ?? 0.0,
-      timeout: node.policy?.timeout ?? null,
-    },
+    auto_resolve: node.auto_resolve ?? false,
+    policy: { ...(node.policy || {}) },
     params: cleanParams(node.params),
   }));
-  const edges = (Array.isArray(plan.edges) ? plan.edges : []).map((edge) => ({
-    from: edge.from ?? edge.source,
-    to: edge.to ?? edge.target,
-  }));
-  const source = plan.options || {};
-  const options = {};
-  for (const [key, fallback] of Object.entries(OPTION_DEFAULTS)) {
-    options[key] = Object.prototype.hasOwnProperty.call(source, key) ? source[key] : fallback;
-  }
-  return { schema: PLAN_SCHEMA, parameters, nodes, edges, options };
+  const edges = (Array.isArray(plan.edges) ? plan.edges : []).map((edge) => {
+    const out = {
+      from: edge.from ?? edge.source,
+      to: edge.to ?? edge.target,
+    };
+    if (Object.prototype.hasOwnProperty.call(edge, "param")) out.param = edge.param;
+    return out;
+  });
+  return { schema: SCHEMA_MARKER, parameters, nodes, edges };
 }
 
 function buildPayload() {
@@ -692,7 +675,7 @@ function buildPayload() {
 function applyPlan(plan) {
   showPlanView(plan, {
     preview: false,
-    status: PLAN_SCHEMA,
+    status: SCHEMA_MARKER,
     emptyText: "Root flow — no child nodes.",
   });
 }
@@ -705,8 +688,8 @@ async function importPlanText(text, label) {
     showEvalError(`Cannot import ${label}: invalid JSON (${error.message})`);
     return;
   }
-  if (!document || document.schema !== PLAN_SCHEMA) {
-    showEvalError(`Cannot import ${label}: schema must be "${PLAN_SCHEMA}".`);
+  if (!document || document.schema !== SCHEMA_MARKER) {
+    showEvalError(`Cannot import ${label}: schema must be "${SCHEMA_MARKER}".`);
     return;
   }
   // Discovery may still be running; wait so the plan's root can be matched
@@ -844,7 +827,7 @@ function widgetKind(type) {
   return "text";
 }
 
-// Numeric coercion shared by the parameter, policy, and option fields.
+// Numeric coercion shared by the parameter and policy fields.
 function toNumber(text, integer) {
   const value = Number(text);
   if (!Number.isFinite(value)) return null;
@@ -989,15 +972,11 @@ function setNodeParamValue(node, name, value) {
   }
 }
 
-function setNodePolicyValue(node, key, value) {
+function setPolicyValue(node, key, value) {
   node.policy = { ...(node.policy || {}), [key]: value };
 }
 
 function renderNodeEditor() {
-  // Run options share the right column with node parameters: a concrete node
-  // replaces them, the flow root (or an empty view) shows them.
-  const nodeSelected = Boolean(state.plan) && state.selectedId !== ROOT_NODE_ID;
-  ui.runOptions.classList.toggle("hidden", nodeSelected);
   ui.nodeEditor.replaceChildren();
   if (!state.plan) {
     ui.selectedNode.textContent = "none";
@@ -1048,13 +1027,25 @@ function renderNodeEditor() {
   ui.nodeEditor.append(buildPolicyEditor(node));
 }
 
-function parsePolicyField(text, kind, allowEmpty) {
+function parsePolicyField(text, field) {
+  const kind = field.type === "integer" ? "int" : "float";
+  const allowEmpty = Boolean(field.nullable);
   if (text.trim() === "") {
     return allowEmpty ? { value: null } : { error: "enter a number" };
   }
   const number = toNumber(text, kind === "int");
-  if (number === null || number < 0) {
-    return { error: kind === "int" ? "not a non-negative integer" : "not a non-negative number" };
+  if (number === null) {
+    return { error: kind === "int" ? "not an integer" : "not a number" };
+  }
+  if (field.minimum !== null && field.minimum !== undefined && number < field.minimum) {
+    return { error: `not a ${field.minimum <= 0 ? "non-negative" : "value >= " + field.minimum} ${kind === "int" ? "integer" : "number"}` };
+  }
+  if (
+    field.exclusiveMinimum !== null &&
+    field.exclusiveMinimum !== undefined &&
+    number <= field.exclusiveMinimum
+  ) {
+    return { error: `must be > ${field.exclusiveMinimum}` };
   }
   return { value: number };
 }
@@ -1069,13 +1060,15 @@ function buildPolicyEditor(node) {
   const grid = document.createElement("div");
   grid.className = "policy-grid";
   const policy = node.policy || {};
-  const fields = [
-    ["retries", "int", false],
-    ["retry_delay_seconds", "float", false],
-    ["timeout", "float", true],
-  ];
+  const fields = Array.isArray(state.schema?.policy) ? state.schema.policy : [];
+  if (!fields.length) {
+    box.append(message("Policy schema is unavailable.", "muted"));
+    return box;
+  }
 
-  for (const [key, kind, allowEmpty] of fields) {
+  for (const field of fields) {
+    const key = field.name;
+    const kind = field.type === "integer" ? "int" : "float";
     const label = document.createElement("label");
     const inputId = nextId("policy");
     label.htmlFor = inputId;
@@ -1084,8 +1077,10 @@ function buildPolicyEditor(node) {
     input.type = "number";
     input.id = inputId;
     input.step = kind === "int" ? "1" : "any";
-    input.min = "0";
-    input.placeholder = allowEmpty ? "none" : "0";
+    if (field.minimum !== null && field.minimum !== undefined) {
+      input.min = String(field.minimum);
+    }
+    input.placeholder = field.nullable ? "none" : String(field.minimum ?? 0);
     input.value =
       policy[key] === null || policy[key] === undefined ? "" : String(policy[key]);
 
@@ -1094,14 +1089,14 @@ function buildPolicyEditor(node) {
     error.setAttribute("role", "alert");
 
     input.addEventListener("input", () => {
-      const parsed = parsePolicyField(input.value, kind, allowEmpty);
+      const parsed = parsePolicyField(input.value, field);
       if (parsed.error) {
         error.textContent = parsed.error;
         error.classList.remove("hidden");
         return;
       }
       error.classList.add("hidden");
-      setNodePolicyValue(node, key, parsed.value);
+      setPolicyValue(node, key, parsed.value);
       markDirty();
     });
 
@@ -1516,60 +1511,6 @@ async function cancelRun() {
   }
 }
 
-// ------------------------------------------------------------ run options ----
-
-const OPTION_INPUTS = [
-  ui.optMaxWorkers,
-  ui.optRetries,
-  ui.optRetryDelay,
-  ui.optTimeout,
-  ui.optSummary,
-  ui.optFixedClock,
-];
-
-function setOptionsEnabled(enabled) {
-  for (const input of OPTION_INPUTS) input.disabled = !enabled;
-}
-
-function syncOptions() {
-  const options = { ...OPTION_DEFAULTS, ...(state.plan?.options || {}) };
-  ui.optMaxWorkers.value = String(options.max_workers);
-  ui.optRetries.value = String(options.retries);
-  ui.optRetryDelay.value = String(options.retry_delay_seconds);
-  ui.optTimeout.value =
-    options.timeout === null || options.timeout === undefined ? "" : String(options.timeout);
-  ui.optSummary.value = options.summary ? "true" : "false";
-  ui.optFixedClock.value = options.fixed_clock ? "true" : "false";
-}
-
-function readOptions() {
-  if (!state.plan) return;
-  if (!state.plan.options) state.plan.options = { ...OPTION_DEFAULTS };
-  const options = state.plan.options;
-  const number = (input, integer, minimum) => {
-    const text = input.value.trim();
-    if (text === "") return null;
-    const value = toNumber(text, integer);
-    if (value === null || value < minimum) return null;
-    return value;
-  };
-  const maxWorkers = number(ui.optMaxWorkers, true, 1);
-  if (maxWorkers !== null) options.max_workers = maxWorkers;
-  const retries = number(ui.optRetries, true, 0);
-  if (retries !== null) options.retries = retries;
-  const retryDelay = number(ui.optRetryDelay, false, 0);
-  if (retryDelay !== null) options.retry_delay_seconds = retryDelay;
-  if (ui.optTimeout.value.trim() === "") {
-    options.timeout = null;
-  } else {
-    const timeout = number(ui.optTimeout, false, 0);
-    if (timeout !== null) options.timeout = timeout;
-  }
-  options.summary = ui.optSummary.value === "true";
-  options.fixed_clock = ui.optFixedClock.value === "true";
-  markDirty();
-}
-
 // ----------------------------------------------------------------- wiring ----
 
 ui.fileList.addEventListener("click", (event) => {
@@ -1613,14 +1554,7 @@ ui.planFile.addEventListener("change", () => {
     .catch((error) => showEvalError(`Cannot read ${file.name}: ${error.message}`));
 });
 
-for (const input of OPTION_INPUTS) {
-  input.addEventListener("input", readOptions);
-  input.addEventListener("change", readOptions);
-}
-
 renderNodeCards("Select a .py file to list nodes.");
-syncOptions();
-setOptionsEnabled(false);
 
 boot().catch((error) => {
   ui.health.textContent = `startup failed: ${error.message}`;

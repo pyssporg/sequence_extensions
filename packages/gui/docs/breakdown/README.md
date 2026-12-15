@@ -1,16 +1,16 @@
 # GUI breakdown — seq_ext_gui
 
-Current-state record for the local, offline web GUI that previews, edits, and executes a `flow-plan/2` document. The GUI ships as its own distribution, `sequence-extensions-gui`, and depends one way on the engine: it imports the public headless run API, and the engine never imports `seq_ext_gui`. For GUI authors and agents.
+Current-state record for the local, offline web GUI that previews, edits, and executes a `flow-plan/3` document. The GUI ships as its own distribution, `sequence-extensions-gui`, and depends one way on the engine: it imports the public headless run API, and the engine never imports `seq_ext_gui`. For GUI authors and agents.
 
 ## Purpose and scope
 
-One user runs the GUI on one machine. It previews a flow's plan as a graph, edits plan parameters and per-node policy, executes the plan, and streams the run log while the run continues. It edits only the `flow-plan/2` document: `.py` flow files stay read-only, and the GUI writes no project files. Scheduling, code editing, history, and multi-user service stay out of scope.
+One user runs the GUI on one machine. It previews a flow's plan as a graph, edits plan parameters and per-node policy, executes the plan, and streams the run log while the run continues. It edits only the `flow-plan/3` document: `.py` flow files stay read-only, and the GUI writes no project files. Scheduling, code editing, history, and multi-user service stay out of scope.
 
 ## Public interface
 
 - Import package `seq_ext_gui`; the `seq-ext-gui` console script starts the server on `127.0.0.1:8765` by default.
 - HTTP API: same-origin JSON endpoints for health, tree, file, evaluate, execute, and jobs, plus one SSE stream; the static front end is `index.html`, `app.js`, `graph.js`, and `styles.css`.
-- Wire contract: the engine's published `flow-plan/2` JSON Schema. The GUI keeps no document model of its own.
+- Wire contract: the engine's published `flow-plan/3` JSON Schema. The GUI keeps no document model of its own; parameter and policy form fields derive from that artifact.
 - Guides: [GUI guide](/packages/gui/docs/gui.md) for users and [GUI architecture](/packages/gui/docs/gui-architecture.md) for the wire contract.
 
 ## Intent and product
@@ -58,7 +58,7 @@ Source lives in `/packages/gui/src/seq_ext_gui/` and its static assets in `/pack
 
 ## Verification
 
-Tests live in `/packages/gui/tests/`; `pytest packages/gui/tests` collects 106 tests across eight modules. The suite proves the static assets, engine adapter, schema validation, API, and job lifecycle; the browser walkthrough stays manual.
+Tests live in `/packages/gui/tests/`; `pytest packages/gui/tests` collects 109 tests across eight modules. The suite proves the static assets, engine adapter, schema validation, API, and job lifecycle; the browser walkthrough stays manual.
 
 - **TEST-001** [What the test suite proves](/packages/gui/docs/breakdown/04-verification/what-the-test-suite-proves.md)
 - **TEST-002** [How a change is accepted end to end](/packages/gui/docs/breakdown/04-verification/how-a-change-is-accepted-end-to-end.md)

@@ -126,21 +126,20 @@ def test_unknown_flow_names_the_module_and_alternatives():
 # ---------------------------------------------------------------- #
 # The plan-schema gate
 # ---------------------------------------------------------------- #
-def test_require_plan_document_returns_the_same_object(default_options):
+def test_require_plan_document_returns_the_same_object():
     document = {
-        "schema": "flow-plan/2",
+        "schema": "flow-plan/3",
         "parameters": [],
         "nodes": [],
         "edges": [],
-        "options": dict(default_options),
     }
 
     assert require_plan_document(document) is document
 
 
 def test_require_plan_document_rejects_another_schema():
-    with pytest.raises(ValueError, match="expected schema 'flow-plan/2', got 'flow-plan/1'"):
-        require_plan_document({"schema": "flow-plan/1"})
+    with pytest.raises(ValueError, match="expected schema 'flow-plan/3', got 'flow-plan/2'"):
+        require_plan_document({"schema": "flow-plan/2"})
 
 
 # ---------------------------------------------------------------- #
@@ -156,7 +155,7 @@ def test_plan_only_returns_a_document_without_a_run(tmp_path):
     with pytest.raises(dataclasses.FrozenInstanceError):
         headless.flow_name = "other"
     assert headless.flow_name == "solo"
-    assert headless.document["schema"] == "flow-plan/2"
+    assert headless.document["schema"] == "flow-plan/3"
     assert headless.run is None
     assert not (tmp_path / "logs").exists()
     assert headless.to_dict() == {
@@ -182,14 +181,8 @@ def test_overrides_are_applied_in_order():
         flow_name="echo",
         document=fresh,
         overrides=[
-            {
-                "parameters": [{"name": "value", "value": 4}],
-                "options": {"max_workers": 2},
-            },
-            {
-                "parameters": [{"name": "value", "value": 5}],
-                "options": {"max_workers": 4},
-            },
+            {"parameters": [{"name": "value", "value": 4}]},
+            {"parameters": [{"name": "value", "value": 5}]},
         ],
         plan_only=True,
     ).document
@@ -197,10 +190,27 @@ def test_overrides_are_applied_in_order():
     root = {entry["name"]: entry["value"] for entry in edited["parameters"]}
 
     assert root["value"] == 5
-    assert edited["options"]["max_workers"] == 4
     # The supplied document was not mutated.
     original = {entry["name"]: entry["value"] for entry in fresh["parameters"]}
     assert original["value"] == 1
+
+
+def test_plan_overrides_reject_executor_options():
+    fresh = run_flow(
+        "runner.flows",
+        flow_name="echo",
+        seed={"value": 1, "factor": 2},
+        plan_only=True,
+    ).document
+
+    with pytest.raises(ValueError, match="unsupported override key"):
+        run_flow(
+            "runner.flows",
+            flow_name="echo",
+            document=fresh,
+            overrides=[{"options": {"max_workers": 4}}],
+            plan_only=True,
+        )
 
 
 # ---------------------------------------------------------------- #
@@ -264,7 +274,7 @@ def test_to_dict_projects_flow_plan_and_run(tmp_path):
     projected = headless.to_dict()
     assert set(projected) == {"flow_name", "plan", "run"}
     assert projected["flow_name"] == "echo"
-    assert projected["plan"]["schema"] == "flow-plan/2"
+    assert projected["plan"]["schema"] == "flow-plan/3"
 
     run = projected["run"]
     assert set(run) == {
@@ -288,7 +298,7 @@ def test_to_dict_projects_flow_plan_and_run(tmp_path):
     assert Path(run["log"]).exists()
 
 
-def test_result_is_projected_through_jsonable(tmp_path):
+def test_result_is_projected_through_the_json_safe_projection(tmp_path):
     module = write_module(
         tmp_path,
         "shapes.py",

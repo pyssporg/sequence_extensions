@@ -1,9 +1,9 @@
 # flow_runner — headless API and CLI
 
 The headless way to drive the [flow engine](../flow/README.md) from outside
-Python: run a `flow-plan/2` plan against a module and return a `HeadlessRun`,
+Python: run a `flow-plan/3` plan against a module and return a `HeadlessRun`,
 list a module's nodes, or embed the headless API in a host program. It consumes
-the `flow-plan/2` document and does not re-implement the engine.
+the `flow-plan/3` document and does not re-implement the engine.
 
 - Import path: `sequence_extensions.flow_runner`; entry point `flow-runner`.
 - Code: [`src/sequence_extensions/flow_runner/`](src/sequence_extensions/flow_runner/).
@@ -28,9 +28,9 @@ is equivalent because it puts the current directory on `sys.path`.
 
 ## Boundaries
 
-`flow-plan/2` is the one document that crosses the runner's border: the runner
+`flow-plan/3` is the one document that crosses the runner's border: the runner
 reads it, checks its schema, and runs it. Its shape is owned by the engine in
-[flow-plan/2 is the wire contract](/packages/flow/docs/breakdown/02-architecture/flow-plan-2-is-the-wire-contract.md).
+[flow-plan/3 is the graph contract](/packages/flow/docs/breakdown/02-architecture/flow-plan-2-is-the-wire-contract.md).
 
 ## Breakdown
 

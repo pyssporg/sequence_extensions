@@ -1,10 +1,10 @@
 # seq-ext-gui
 
 Local web GUI for the [`sequence_extensions`](../../../README.md)
-flow engine. Point it at a workflow module, import a `flow-plan/2` JSON plan
+flow engine. Point it at a workflow module, import a `flow-plan/3` JSON plan
 (or build one from the module), press **Evaluate** to see the dependency
-graph, edit parameters and run options, then press **Execute** and watch the
-run log stream in. The plan imports and exports as one JSON document and is
+graph, edit parameters and per-node policy, then press **Execute** and watch
+the run log stream in. The plan imports and exports as one JSON document and is
 the only runner configuration.
 
 Offline operation, subprocess isolation, and the process split are owned by the
@@ -47,18 +47,18 @@ restart; a running job must finish first.
 ## What it can and cannot change
 
 Root inputs and unbound node parameters can be edited in the plan; values the
-flow binds explicitly always win and are shown read-only. Per-node policy edits
-go into `plan.nodes[].policy` and reach the engine as
-`RunOptions.node_policies`; edits target one occurrence by identity
-(`name #instance`). The override semantics are owned by
+flow binds explicitly are marked `read_only` by the engine and shown read-only.
+Per-node policy edits go into `plan.nodes[].policy` and reach the engine through
+the plan document (`construct(..., plan=...)`) and `FlowExecutor.override`
+semantics; edits target one occurrence by identity (`name #instance`). The
+override semantics are owned by
 [how overrides reach the engine](/packages/gui/docs/breakdown/02-architecture/how-overrides-reach-the-engine.md)
 and [override an input for one node occurrence](/packages/flow/docs/breakdown/01-product/use-cases/planning/override-an-input-for-one-node-occurrence.md).
 
-Run options (`max_workers`, `summary`, `fixed_clock`, run-level
-`retries`/`retry_delay_seconds`/`timeout`) are bound directly to the plan's
-`options`; the log directory stays per run and is not part of the document.
-Flow selection is external: the node list chooses the root node and is never
-written into the plan.
+Executor settings (`max_workers`, `summary`, `fixed_clock`, ...) belong to the
+`FlowExecutor` in host code, not to the document; the log directory stays per
+run and is not part of the document either. Flow selection is external: the
+node list chooses the root node and is never written into the plan.
 
 See [`gui-architecture.md`](gui-architecture.md) for the wire contract and
 the subprocess protocol.

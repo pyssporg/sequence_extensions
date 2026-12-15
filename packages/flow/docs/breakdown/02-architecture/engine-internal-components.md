@@ -2,7 +2,7 @@
 id: INFO-054
 type: info
 title: Engine internal components
-summary: Private subpackage map of sequence_extensions.flow — configuration, planning, execution, recording, and the packaged plan schema
+summary: Private subpackage map of sequence_extensions.flow — configuration, graph/executor, planning, execution helpers, recording, and the packaged plan schema
 date: 2026-12-10
 status: current
 ---
@@ -15,18 +15,20 @@ The engineer changing the flow engine uses this node to see which private subpac
 
 ---
 
-The flow package is one public `__init__` over four private subpackages plus the packaged schema. The split follows the engine's work: configuration travels with the call, planning reads a flow without executing it, execution runs nodes, and recording writes the run log.
+The flow package is one public `__init__` over private modules plus the packaged schema. `_graph.py` holds the `FlowGraph`/`FlowNode` value; `_executor.py` holds `FlowExecutor`, `Run`, and execution orchestration over `GraphFuture`.
 
-| Subpackage | Owns |
+| Location | Owns |
 | --- | --- |
-| `_config` | Run options, node policy, `UNSET`, and the run `ContextVar` |
-| `_planning` | Construct-only DAG, plan document, and schema builder |
-| `_execution` | Node decorator, attempts, futures, gather, pools, settle, cancellation cause, run |
-| `_recording` | Run-log writer and reader, records, serialization, diff |
-| `schemas/` | The checked-in normative `flow-plan/2` JSON Schema |
+| `_graph.py` | `FlowGraph`, `FlowNode`, parameter specs, policy resolution, invalidation, blocked/children, pruning |
+| `_executor.py` | `FlowExecutor` operations, `Run`, graph execution on `GraphFuture`/`GraphPool`, attempt/log collection, cancellation, direct-call execution, plan load/export bridge |
+| `_config` | Internal `UNSET`, validation/signature helpers, and the `ContextVar` (run, path, node, attempt, tokens, frame scope, worker markers) |
+| `_planning` | `flow-plan/3` document build/validate/decode and schema builder |
+| `_execution/node.py` | `@node`, `NodeFunction`, `.submit()` |
+| `_execution/gather.py` | gather container planning/fill and shape preservation |
+| `_execution/process.py` | Process child entry, attempt record draft transport, process-worker restrictions |
+| `_execution/pickle.py` | Node-function pickle transport and per-module alias |
+| `_execution/cancellation.py` | Dependency-cause derivation on future chains |
+| `_recording` | `RunLog` writer/reader, records, serialization (`jsonable`, strict JSON), fixed-clock reference mode |
+| `schemas/` | Checked-in normative `flow-plan/3` JSON Schema |
 
-`_config` holds `RunOptions`, `NodePolicy`, and `UNSET`, plus `RunContext` in one `ContextVar` carrying the run, node path, attempt, worker state, and attempt tokens. `_planning` holds the construct-only DAG pass (a claim-only `GraphPool` bind, scope guards, node lookup, argument-name map), the `flow-plan/2` document interface (`plan_document`, `plan_manifest`, `apply_override`, `execute_plan`), and `plan_schema`, which builds a draft 2020-12 schema from plain data so the engine stays zero-dependency. `_execution` holds the node decorator (`@node`, `NodeFunction`), the iterative attempt loop (`_AttemptRunner`), deferred results (`FlowFuture`, `FlowOutcome`, `NodeTimeoutError`), `gather`, pickle transport, `ProcessGraphPool`, the settle phase, the cancellation-cause derivation, the run boundary (`execute_flow`, `Run`), and the shared timeout helper. `_recording` holds the run-log writer and reader (`RunLog`, schema 2, the reading toolkit, fixed-clock reference mode, abandon), record construction, serialization policy (`jsonable`, strict JSON, deterministic sets and nested keys), and diff. `schemas/flow-plan-2.schema.json` is the checked-in normative artifact, and `plan_schema` is its generator.
-
-## Seams
-
-`ProcessGraphPool` subclasses `GraphPool` through the futures library's pool-extension hook, so process dispatch changes only where a node is submitted; the run's execution model is unchanged and is owned by (Flow engine — one node primitive over the futures library) `INFO-011`. A process worker buffers its attempt records and the parent replays them at settle time, so the run thread remains the only log writer. The plan document and schema are the contract owned by (Flow-plan/2 is the wire contract) `INFO-049`.
+`_execution/node.py` and `_graph.py` share submission through the active `RunContext`; `_executor.py` builds a `GraphFuture` per node occurrence with the resolved policy and process flag, passes a generic guard hook, and collects attempt records from `on_attempt` (or process child replay). `_recording` stays free of execution imports except the `GraphFuture` type in serialization. The plan document and schema are the contract owned by (Flow-plan/3 is the wire contract) `INFO-049`.

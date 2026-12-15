@@ -15,7 +15,7 @@ A flow runs on one machine: its own bounded thread pool, its run log on that mac
 
 - Default pool: 16 workers; `max_workers=` sizes it (`CP-021`).
 - Plain calls run inline in the caller's thread; `.submit()` schedules on the pool.
-- CPU-bound tasks: a `ProcessGraphPool` swaps threads for processes — picklable tasks parallelize past the GIL (`CP-022`).
+- CPU-bound tasks: `FlowExecutor(process_workers=N)` swaps threads for processes — picklable tasks parallelize past the GIL (`CP-022`).
 
 ## At HPC
 

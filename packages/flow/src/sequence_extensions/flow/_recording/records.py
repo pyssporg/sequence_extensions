@@ -58,10 +58,10 @@ def arguments_fields(args, kwargs, *, summary: bool) -> dict:
 def identity_fields(identity) -> dict:
     """The canonical identity of one node occurrence, as JSON fields.
 
-    ``instance`` is the existing :class:`NodeIdentity` notion: the 1-based
-    occurrence among submissions sharing ``(name, path)`` in submission
-    order.  A dependency reference uses the same shape, so a reader can join
-    it to a node record without a second identity scheme.
+    ``instance`` is the 1-based occurrence among submissions sharing
+    ``(name, path)`` in submission order.  A dependency reference uses the same
+    shape, so a reader can join it to a node record without a second identity
+    scheme.
     """
     return {
         "node": identity.name,
@@ -85,8 +85,8 @@ def policy_fields(*, retries, retry_delay_seconds, timeout, sources) -> dict:
     """The effective node policy of one attempt and where each field came from.
 
     ``sources`` maps ``retries`` / ``retry_delay_seconds`` / ``timeout`` to
-    ``node`` (explicit ``@node`` keyword), ``flow`` (``RunOptions.node_defaults``),
-    ``plan`` (``RunOptions.node_policies`` override), or ``builtin``.
+    ``code`` (override), ``plan``, ``node`` (explicit ``@node`` keyword), or
+    ``builtin``.
     """
     return {
         "retries": int(retries),
@@ -135,7 +135,7 @@ def run_end_record(
         record["failed_nodes"] = [list(path) for path in failed_nodes]
     if status == "ok":
         record["result"] = jsonable(result, summary=summary)
-    else:
+    elif error is not None:
         record["error"] = error_field(error)
     return record
 
@@ -186,7 +186,7 @@ def node_record(
     }
     if status == "ok":
         record["result"] = jsonable(value, summary=summary)
-    else:
+    elif error is not None:
         record["error"] = error_field(error)
     return record
 

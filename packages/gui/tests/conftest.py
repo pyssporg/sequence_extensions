@@ -84,11 +84,11 @@ def typed(n: int = 1, ratio: float = 1.5, flag: bool = False, label: str = "x") 
     return f"{n}:{ratio}:{flag}:{label}"
 '''
 
-#: A hand-written ``flow-plan/2`` seed: the node values a user edited, keyed
+#: A hand-written ``flow-plan/3`` seed: the node values a user edited, keyed
 #: by identity.  The GUI imports a document like this, and ``engine.plan``
 #: folds it onto fresh code.
 SAMPLE_PLAN: dict[str, Any] = {
-    "schema": "flow-plan/2",
+    "schema": "flow-plan/3",
     "parameters": [{"name": "n", "type": "int", "required": False, "default": 2, "value": 3}],
     "nodes": [
         {
@@ -103,7 +103,6 @@ SAMPLE_PLAN: dict[str, Any] = {
         for instance in (1, 2, 3)
     ],
     "edges": [],
-    "options": {"max_workers": 2},
 }
 
 
@@ -207,7 +206,7 @@ def sample_project(tmp_path: Path) -> SampleProject:
 
 @pytest.fixture
 def sample_plan(sample_project: SampleProject) -> dict[str, Any]:
-    """A full ``flow-plan/2`` document generated from the hand-written seed."""
+    """A full ``flow-plan/3`` document generated from the hand-written seed."""
     from seq_ext_gui.contracts import WorkerRequest, to_document
     from seq_ext_gui.engine import plan
 

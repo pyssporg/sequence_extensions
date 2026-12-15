@@ -1,137 +1,154 @@
 {
-  "schema": "flow-plan/2",
-  "parameters": [
+  "edges": [
     {
-      "name": "raw_path",
-      "type": "Path",
-      "required": false,
-      "default": "data/raw_measurements.csv",
-      "value": {
-        "path": "data/raw_measurements.csv",
-        "sha256": "db49b63bd8481b1133f46650223337846f21859869668504879113885aafafa6"
-      }
+      "from": 0,
+      "param": "prepared_path",
+      "to": 1
     },
     {
-      "name": "out_dir",
-      "type": "Path",
-      "required": false,
-      "default": "_out",
-      "value": {
-        "path": "_out",
-        "sha256": null
-      }
+      "from": 1,
+      "param": "sim_path",
+      "to": 2
     }
   ],
   "nodes": [
     {
+      "auto_resolve": false,
       "id": 0,
-      "name": "prepare_data",
-      "kind": "node",
-      "path": [
-        "pipeline",
-        "prepare_data"
-      ],
       "instance": 1,
-      "policy": {
-        "retries": 0,
-        "retry_delay_seconds": 0.0,
-        "timeout": null
-      },
+      "kind": "node",
+      "name": "prepare_data",
       "params": [
         {
-          "name": "raw_path",
-          "type": "Path",
-          "required": true,
           "default": null,
+          "name": "raw_path",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
+          "required": true,
+          "type": "Path",
           "value": {
             "path": "data/raw_measurements.csv",
             "sha256": "db49b63bd8481b1133f46650223337846f21859869668504879113885aafafa6"
           }
         },
         {
-          "name": "out_dir",
-          "type": "Path",
-          "required": true,
           "default": null,
+          "name": "out_dir",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
+          "required": true,
+          "type": "Path",
           "value": {
             "path": "_out",
             "sha256": null
           }
         }
-      ]
+      ],
+      "path": [
+        "pipeline",
+        "prepare_data"
+      ],
+      "policy": {
+        "retries": 0,
+        "retry_delay_seconds": 0.0,
+        "timeout": null
+      }
     },
     {
+      "auto_resolve": false,
       "id": 1,
-      "name": "simulate",
+      "instance": 1,
       "kind": "node",
+      "name": "simulate",
+      "params": [
+        {
+          "default": null,
+          "name": "prepared_path",
+          "read_only": true,
+          "reason": "supplied by another step",
+          "required": false,
+          "type": "Path"
+        },
+        {
+          "default": 0.8,
+          "name": "gain",
+          "required": false,
+          "type": "float",
+          "value": 0.8
+        },
+        {
+          "default": 0.8,
+          "name": "damping",
+          "required": false,
+          "type": "float",
+          "value": 0.8
+        }
+      ],
       "path": [
         "pipeline",
         "simulate"
       ],
-      "instance": 1,
       "policy": {
         "retries": 0,
         "retry_delay_seconds": 0.0,
         "timeout": null
-      },
-      "params": [
-        {
-          "name": "gain",
-          "type": "float",
-          "required": false,
-          "default": 0.8,
-          "value": 0.8
-        },
-        {
-          "name": "damping",
-          "type": "float",
-          "required": false,
-          "default": 0.8,
-          "value": 0.8
-        }
-      ]
+      }
     },
     {
+      "auto_resolve": false,
       "id": 2,
-      "name": "postprocess",
+      "instance": 1,
       "kind": "node",
+      "name": "postprocess",
+      "params": [
+        {
+          "default": null,
+          "name": "sim_path",
+          "read_only": true,
+          "reason": "supplied by another step",
+          "required": false,
+          "type": "Path"
+        },
+        {
+          "default": 0.1,
+          "name": "threshold",
+          "required": false,
+          "type": "float",
+          "value": 0.1
+        }
+      ],
       "path": [
         "pipeline",
         "postprocess"
       ],
-      "instance": 1,
       "policy": {
         "retries": 0,
         "retry_delay_seconds": 0.0,
         "timeout": null
-      },
-      "params": [
-        {
-          "name": "threshold",
-          "type": "float",
-          "required": false,
-          "default": 0.1,
-          "value": 0.1
-        }
-      ]
+      }
     }
   ],
-  "edges": [
+  "parameters": [
     {
-      "from": 1,
-      "to": 0
+      "default": "data/raw_measurements.csv",
+      "name": "raw_path",
+      "required": false,
+      "type": "Path",
+      "value": {
+        "path": "data/raw_measurements.csv",
+        "sha256": "db49b63bd8481b1133f46650223337846f21859869668504879113885aafafa6"
+      }
     },
     {
-      "from": 2,
-      "to": 1
+      "default": "_out",
+      "name": "out_dir",
+      "required": false,
+      "type": "Path",
+      "value": {
+        "path": "_out",
+        "sha256": null
+      }
     }
   ],
-  "options": {
-    "max_workers": 16,
-    "summary": false,
-    "fixed_clock": false,
-    "retries": 0,
-    "retry_delay_seconds": 0.0,
-    "timeout": null
-  }
+  "schema": "flow-plan/3"
 }

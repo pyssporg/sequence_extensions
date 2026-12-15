@@ -3,22 +3,23 @@
     flow-runner PLAN.json --module MODULE [--flow NAME] [--log DIR]
     flow-runner --module MODULE --list
 
-One ``flow-plan/2`` JSON document carries everything the run needs: the root
-callable's bound parameters, every node's parameters and effective policy,
-the edges, and the run options.  The module is named on the command line and
-imported like any other; the root node is external state, selected with
-``--flow`` (or auto-selected when the module defines exactly one node).
+One ``flow-plan/3`` JSON document carries everything the run needs: the root
+callable's bound parameters, every node's parameters, policy, and
+``auto_resolve`` flag, and the edges.  Executor settings (worker count, log
+location) belong to the caller, not to the document.  The module is named on
+the command line and imported like any other; the root node is external state,
+selected with ``--flow`` (or auto-selected when the module defines exactly one
+node).
 
-``PLAN`` is ``-`` for stdin.  ``--log DIR`` overrides the plan's log
-location (the plan itself never stores it).  ``--list`` prints the module's
-nodes and exits without reading a plan.
+``PLAN`` is ``-`` for stdin.  ``--log DIR`` overrides the log directory.
+``--list`` prints the module's nodes and exits without reading a plan.
 
 Exit codes: ``0`` the run succeeded; ``1`` the run raised; ``2`` usage or
 configuration error (bad plan JSON/schema, missing or unknown flow, an
 import-time failure, or a plan that does not fit the flow).
 
 Nodes needing non-JSON inputs (open connections, custom objects) belong in a
-small ``main.py`` that calls ``execute_flow`` directly — the runner is a
+small ``main.py`` that conﬁgures a ``FlowExecutor`` directly — the runner is a
 convenience, not a requirement.  A plan file names a module to import, so
 treat it as trusted code.  Process pools are constructed in code; the runner
 drives thread-mode runs.
@@ -36,8 +37,6 @@ import json
 import sys
 import traceback
 from pathlib import Path
-
-from sequence_extensions.flow import jsonable
 
 from ._discovery import find_nodes
 from .headless import (
@@ -101,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     """Run the flow a plan document describes.  Returns the process exit code."""
     parser = argparse.ArgumentParser(
         prog="flow-runner",
-        description="Run a flow from a flow-plan/2 JSON document.",
+        description="Run a flow from a flow-plan/3 JSON document.",
     )
     parser.add_argument(
         "plan",
@@ -124,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
         "--log",
         type=Path,
         metavar="DIR",
-        help="override the plan's log directory",
+        help="run-log directory (defaults to the executor default)",
     )
     parser.add_argument(
         "--list",
@@ -173,8 +172,8 @@ def main(argv: list[str] | None = None) -> int:
 
     _report_run(headless.run, headless.flow_name)
     try:
-        shown = json.dumps(jsonable(headless.run.result), default=str)
-    except Exception:  # pragma: no cover - jsonable's own fallbacks cover exotic types
+        shown = json.dumps(headless.to_dict()["run"]["result"], default=str)
+    except Exception:  # pragma: no cover - the projection already normalises results
         shown = repr(headless.run.result)
     print(f"result: {shown}")
     return EXIT_OK

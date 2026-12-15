@@ -12,7 +12,7 @@ Why the package exists as the core run API beside its adapters, and what it refu
 
 ## Package contract
 
-The runner drives a `flow-plan/2` run from outside the flow code. It owns the
+The runner drives a `flow-plan/3` run from outside the flow code. It owns the
 host-side steps around the engine: load the module, select the root node, gate
 the plan document, execute, and project the result. It depends on
 `sequence-extensions-engine`; the one-way layer order is
@@ -26,7 +26,7 @@ The package is `sequence_extensions.flow_runner`; the reusable API is
 - `HeadlessRun` carries the selected flow, plan, and run.
 - `load_flow_module` imports a module and finds its `@node` functions.
 - `select_flow` resolves the root node from a name or the module's only node.
-- `require_plan_document` checks a `flow-plan/2` document before execution.
+- `require_plan_document` checks a `flow-plan/3` document before execution.
 - `run_flow` runs one flow and returns a `HeadlessRun`.
 - `find_nodes` lists a module's nodes.
 - `main` is the CLI entry point behind the `flow-runner` script.
@@ -37,7 +37,7 @@ walkthrough is [`hpc-recipes.md`](/packages/runner/docs/hpc-recipes.md).
 
 ### Architecture
 
-The runner is a thin adapter over `sequence_extensions.flow`. The CLI parses
+The runner is a thin adapter over `sequence_extensions.flow` (`FlowExecutor`, `FlowGraph`, `Run`, `RunLog`). The CLI parses
 arguments, reads the plan, words the output, and maps exit codes, then calls
 the headless API. No engine logic is copied here: the plan
 schema, execution, node policy, and run log stay in the engine.

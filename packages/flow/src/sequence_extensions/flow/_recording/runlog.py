@@ -8,7 +8,7 @@ paths are logged as path plus content hash.
 
 Record kinds (all get ``seq`` and ``schema`` added on write):
 
-* ``run_start`` — written by ``execute_flow`` at entry (identity, args).
+* ``run_start`` — written by ``FlowExecutor.run`` at entry (identity, args).
 * ``node`` — one record per node attempt: ``status`` is ``ok`` (with
   ``result``), ``error``, ``timeout``, or ``skipped`` (``attempt`` 0 —
   the node never executed because a dependency failed or the run failed
@@ -24,11 +24,6 @@ Record kinds (all get ``seq`` and ``schema`` added on write):
 Reading side: :meth:`RunLog.records` reads a log back whole;
 :meth:`RunLog.filter` selects records; :meth:`RunLog.summarize`
 condenses one run to its per-node account and verdict; and
-:meth:`RunLog.diff` compares two runs semantically — the determinism
-check.  Comparison identifies records by what ran, never by position,
-and drops wall-clock and worker fields by default
-(:data:`DIFF_EXCLUDE`): wall time is not an execution fact.
-
 Reference mode (``RunLog(..., fixed_clock=True)``) serves the other
 kind of determinism: identical runs produce byte-identical files, for
 storing logs as reference artifacts (golden files in git).  Records
@@ -44,7 +39,6 @@ import os
 import threading
 from pathlib import Path
 
-from .diff import _diff_records, _path_of
 from .serialize import _canon, _json_bytes, _sort_nested, jsonable
 
 try:  # POSIX advisory locks for fixed-clock reference files
@@ -56,7 +50,6 @@ except ImportError:  # pragma: no cover - Windows
 SCHEMA_VERSION = 3
 
 __all__ = [
-    "DIFF_EXCLUDE",
     "FIXED_CLOCK",
     "FIXED_WORKER",
     "SCHEMA_VERSION",
@@ -89,23 +82,6 @@ def _release_fixed_log_lock(key: str | None) -> None:
     with _FIXED_LOG_LOCKS_GUARD:
         _FIXED_LOG_LOCKS.pop(key, None)
 
-
-#: Fields :meth:`RunLog.diff` drops before comparing: record order
-#: (``seq``), run identity (``run_id``), and wall-clock / worker timing —
-#: none of them are determinism claims.  Pass a replacement set to
-#: ``exclude=`` to compare more (or less).
-DIFF_EXCLUDE = frozenset(
-    {
-        "seq",
-        "run_id",
-        "start",
-        "end",
-        "started",
-        "ended",
-        "duration_ms",
-        "worker",
-    }
-)
 
 #: The instant ``fixed_clock`` mode stamps on every engine-written
 #: timing field (the epoch — obvious, and never a real reading).
@@ -172,6 +148,15 @@ def _canonical_order(item) -> tuple:
         _canon(rec.get("kwargs")),
         arrival,
     )
+
+
+def _path_of(rec) -> tuple:
+    """The node-name path of a record, as a hashable tuple."""
+    path = rec.get("path")
+    if isinstance(path, (list, tuple)) and path:
+        return tuple(str(item) for item in path)
+    node = rec.get("node")
+    return (str(node),) if node is not None else ()
 
 
 def _as_records(source) -> list:
@@ -396,26 +381,3 @@ class RunLog:
         for detail in nodes.values():
             detail["status"] = detail["statuses"][-1]
         return {**run, "nodes": list(nodes.values())}
-
-    @staticmethod
-    def diff(left, right, *, exclude=DIFF_EXCLUDE) -> dict:
-        """Compare two runs semantically — the determinism check.
-
-        Records are identified by what ran — node path, parent attempt,
-        attempt, instance, inputs (run records by kind) — never by position
-        (``seq``).  Repeated executions with the same identity are compared as
-        a multiset: the nth copy carries ``"occurrence": n`` (the first copy
-        omits it), so a changed fan-out count is visible.  Fields named in
-        ``exclude`` (default :data:`DIFF_EXCLUDE`: record order, run identity,
-        wall-clock and worker fields) are dropped before comparing, and a
-        future argument's ``done`` snapshot is ignored — wall time is not an
-        execution fact.
-
-        Returns a jsonable report, stably ordered: ``equal``; records
-        ``only_left`` / ``only_right``; one ``changed`` entry per shared
-        identity that differs, carrying each differing field with its
-        left and right values.
-        """
-        left_recs = _as_records(left)
-        right_recs = _as_records(right)
-        return _diff_records(left_recs, right_recs, exclude)

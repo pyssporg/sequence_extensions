@@ -6,7 +6,7 @@ the examples cannot drift from the library.
 
 ## `flow_runner/` — run from a plan file
 
-One module of nodes plus a `flow-plan/2` JSON document; no driver script.
+One module of nodes plus a `flow-plan/3` JSON document; no driver script.
 
 ```bash
 cd packages/runner/examples/flow_runner
@@ -34,8 +34,8 @@ attempts add about a second because each case sleeps before its first failure.
 
 Worth noticing:
 
-- `plan.json` carries the root inputs, every node's effective policy, the
-  edges, and the run options. `--module` names the code; `--flow` selects
+- `plan.json` carries the root inputs, every node's effective policy and
+  `auto_resolve` flag, and the edges. `--module` names the code; `--flow` selects
   the root when the module has more than one node (it is not stored in the
   plan).
 - `--log DIR` overrides the log location; `-` reads the plan from stdin.
@@ -44,8 +44,8 @@ Worth noticing:
 - `--list` discovers `@node` functions by the marker the decorator stamps.
 - Exit codes are cron/CI/SLURM friendly: `0` ok, `1` the run raised, `2`
   usage or config error.
-- Set `fixed_clock` in the plan's `options` to make an identical run produce
-  a byte-identical log, so a committed log stays clean in git.
+- Executor settings (`max_workers`, `fixed_clock`, `log`, ...) belong to the
+  caller's `FlowExecutor`, not the plan document.
 
 See also the [runner reference](../docs/reference.md) for the CLI and headless
 API, and [HPC recipes](../docs/hpc-recipes.md) for shell, CI, and embedding.

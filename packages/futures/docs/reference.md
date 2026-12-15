@@ -15,7 +15,7 @@ verification lives in `packages/futures/tests/`.
 
 `class GraphFuture` — one node in the dependency graph.
 
-`GraphFuture` is future-like, not a `concurrent.futures.Future`: `isinstance` is false and `concurrent.futures.wait`/`as_completed` reject it. It implements `result`, `exception`, `done`, `cancelled`, and `add_done_callback`; the wait parameter is named `wait_timeout`, and `add_done_callback` passes the node's underlying `concurrent.futures.Future` to the callback, not the node.
+`GraphFuture` is future-like, not a `concurrent.futures.Future`: `isinstance` is false and `concurrent.futures.wait`/`as_completed` reject it. It implements `result`, `exception`, `done`, `cancelled`, `cancel`, and `add_done_callback`; the wait parameter is named `wait_timeout`, and `add_done_callback` passes the node's underlying `concurrent.futures.Future` to the callback, not the node.
 
 `function`, `arguments`, and `dependencies` are read-only once a pool binds the node. `name` is settable through `set_name`; `future` is the underlying settlement handle used by a dispatch hook.
 
@@ -26,13 +26,29 @@ verification lives in `packages/futures/tests/`.
 ### `__init__`
 
 ```python
-def __init__(self, *args, **kwargs)
+def __init__(
+    self,
+    *args,
+    process=False,
+    timeout=None,
+    retries=0,
+    retry_delay=0.0,
+    on_attempt=None,
+    guard=None,
+    **kwargs,
+)
 ```
 
-- **Parameters:** the function is normally the first positional argument. The keyword form `GraphFuture(function=fn, args=(...))` is also accepted. `*args` / `**kwargs` are arguments for `function`; any `GraphFuture` or `concurrent.futures.Future` values among them become **dependencies** (their results are substituted in before execution). When a positional function is present, a keyword named `function` or `args` is an ordinary node argument, not a constructor keyword.
+- **Parameters:** the function is normally the first positional argument. The keyword form `GraphFuture(function=fn, args=(...))` is also accepted. `*args` / `**kwargs` are arguments for `function`; any `GraphFuture` or `concurrent.futures.Future` values among them become **dependencies** (their results are substituted in before execution). When a positional function is present, a keyword named `function` or `args` is an ordinary node argument, not a constructor keyword. The attempt options are reserved keyword-only names, so a function argument with one of those names is not supported:
+  - `process` (`bool`, default `False`) — run the body in the pool thread, or with `True` in a child process through `ProcessFuture` after dependencies resolve. A returned future is not supported in process mode and settles a `TypeError`.
+  - `timeout` (`float | None`, default `None`) — seconds one attempt may run; in thread mode the attempt runs through `run_with_timeout` and a timed-out attempt cannot be stopped; in process mode the child is killed.
+  - `retries` (`int`, default `0`) — extra attempts after the first; `0` means one attempt.
+  - `retry_delay` (`float`, default `0.0`) — seconds to wait between attempts; the wait wakes on `cancel()`.
+  - `on_attempt` (`Callable | None`, default `None`) — called once per attempt in both modes as `on_attempt(attempt, status, error, duration)`; `attempt` is 1-based, `status` is `"ok"`, `"error"`, `"timeout"`, or `"cancelled"`, `error` is the failure or `None`, and `duration` is monotonic seconds. An exception raised by the callback is swallowed.
+  - `guard` (`Callable | None`, default `None`) — invoked as `guard(future)` before `result()` blocks on a not-yet-done node; it may raise to reject the wait (the flow layer uses this for its in-body deadlock guard).
 - **Returns:** nothing (constructor).
-- **Raises:** `TypeError` when no function is supplied.
-- **Description:** Create a node; `GraphFuture` values among the arguments become dependencies.
+- **Raises:** `TypeError` when no function is supplied or `on_attempt`/`guard` is not callable; `ValueError` for a non-positive or non-finite `timeout`, a negative `retries`, or a negative or non-finite `retry_delay`.
+- **Description:** Create a node; `GraphFuture` values among the arguments become dependencies. With all attempt options at their defaults the node runs the direct single-attempt path as before.
 
 ### `result`
 
@@ -99,6 +115,17 @@ def add_done_callback(self, fn) -> None
 - **Returns:** `None`.
 - **Raises:** nothing.
 - **Description:** Attach a done callback (passthrough to `self.future.add_done_callback`).
+
+### `cancel`
+
+```python
+def cancel(self) -> bool
+```
+
+- **Parameters:** none.
+- **Returns:** `bool` — `True` when the node was cancelled by this call, `False` when it was already done (including already cancelled).
+- **Raises:** nothing.
+- **Description:** Cancel this node; idempotent. A pending node is cancelled before dispatch and never runs. A running node ends cancelled immediately: in process mode the running `ProcessFuture` is cancelled and its child killed; in thread mode a per-node cancel flag is set, no further retries run, a `retry_delay` wait wakes, and a late attempt result is discarded while the worker stays occupied until the body returns. Dependents cancel through the dependency cascade; upstream nodes are untouched. After the node is done it has no effect.
 
 ### `set_name`
 
@@ -312,12 +339,12 @@ def settle_exception(future, exc) -> None
 ### `ProcessFuture`
 
 ```python
-ProcessFuture(fn, *args, timeout=None, retries=0, retry_delay=0.0, **kwargs)
+ProcessFuture(fn, *args, timeout=None, retries=0, retry_delay=0.0, on_attempt=None, **kwargs)
 ```
 
-- **Parameters:** `fn` — the callable to run in the child process; `*args`, `**kwargs` — its arguments (the policy names are reserved, so a callable cannot also receive `timeout`, `retries`, or `retry_delay` as keywords); `timeout` — seconds one attempt may run before its child is killed, `None` for no limit; `retries` — extra attempts after the first, `0` for a single attempt; `retry_delay` — seconds to wait between attempts.
+- **Parameters:** `fn` — the callable to run in the child process; `*args`, `**kwargs` — its arguments (the policy names are reserved, so a callable cannot also receive `timeout`, `retries`, `retry_delay`, or `on_attempt` as keywords); `timeout` — seconds one attempt may run before its child is killed, `None` for no limit; `retries` — extra attempts after the first, `0` for a single attempt; `retry_delay` — seconds to wait between attempts; `on_attempt` — optional callback invoked once per attempt as `on_attempt(attempt, status, error, duration)` with `status` in `{"ok", "error", "timeout", "cancelled"}`, `error` the failure or `None`, and `duration` in monotonic seconds; a callback exception is swallowed.
 - **Returns:** a `concurrent.futures.Future` subclass; `result()` gives the callable's return value, and `attempts` is the number of attempts started.
-- **Raises:** at construction, `TypeError` for a non-callable `fn`, and `ValueError` for a non-positive or non-finite `timeout`, a negative `retries`, or a negative or non-finite `retry_delay`. From `result()`: the callable's own exception; `TimeoutError("attempt N exceeded T s; child killed")` when the last attempt timed out; `TimeoutError()` with no message when the caller's own `result(timeout=...)` wait expires; `pickle.PicklingError` when the result or the raised exception cannot cross the process boundary; `ChildProcessError` when a child exits without sending a result; the pickling failure of `fn` or its arguments (terminal, never retried); and `concurrent.futures.CancelledError` after `cancel()` or `kill()`.
+- **Raises:** at construction, `TypeError` for a non-callable `fn` or `on_attempt`, and `ValueError` for a non-positive or non-finite `timeout`, a negative `retries`, or a negative or non-finite `retry_delay`. From `result()`: the callable's own exception; `TimeoutError("attempt N exceeded T s; child killed")` when the last attempt timed out; `TimeoutError()` with no message when the caller's own `result(timeout=...)` wait expires; `pickle.PicklingError` when the result or the raised exception cannot cross the process boundary; `ChildProcessError` when a child exits without sending a result; the pickling failure of `fn` or its arguments (terminal, never retried); and `concurrent.futures.CancelledError` after `cancel()` or `kill()`.
 - **Description:** Run the callable in a fresh `spawn` child, one child per attempt. Every attempt failure is retried until the attempts are exhausted, and the last failure is what `result()` raises; a callable or argument that cannot be pickled is terminal because no attempt could succeed. `result(timeout=...)` only bounds the caller's wait, as in the standard library, and does not kill; `cancel()` and `kill()` stop the child and end the future cancelled. Done-callbacks run on the supervisor thread, and live children are killed at interpreter exit. Why it lives in this package is owned by [Futures public interface](/packages/futures/docs/breakdown/02-architecture/public-interface.md).
 
 ## Module: `mechanics`
@@ -325,11 +352,24 @@ ProcessFuture(fn, *args, timeout=None, retries=0, retry_delay=0.0, **kwargs)
 `sequence_extensions.futures.mechanics` is the third module path: the generic
 mechanics of working with `concurrent.futures.Future`, with no policy, run log,
 or run identity. It imports the standard library plus this package's settlement
-rule, and nothing from `sequence_extensions.flow`. Its seven names are
-module-level only; they are not in the facade `__all__`, the package root, or
-the umbrella. `settle_exception` is reused, not re-exported, and
-`settle_result` stays here rather than in the facade because its receiver is a
-plain `concurrent.futures.Future`.
+rule, and nothing from `sequence_extensions.flow`. Its nine names are
+module-level only and listed in `mechanics.__all__`; they are not in the facade
+`__all__` (which stays at eleven names), the package root, or the umbrella.
+`settle_exception` is reused, not re-exported, and `settle_result` stays here
+rather than in the facade because its receiver is a plain
+`concurrent.futures.Future`.
+
+### `ErrorValue`
+
+```python
+@dataclass(frozen=True)
+class ErrorValue
+```
+
+- **Fields:** `type` (`str`) — the exception class name; `message` (`str`) — `str(exc)`.
+- **Returns:** nothing (data type).
+- **Raises:** nothing.
+- **Description:** A small frozen, picklable value representing a converted `Exception`, returned by `errors_as_values` when no `on_error` is given.
 
 ### `TimedRun`
 
@@ -353,6 +393,17 @@ def run_with_timeout(target, timeout, *, thread_name="futures-timeout") -> Timed
 - **Returns:** `TimedRun` — `value` when the body returned, `error` when it raised, `timed_out` when it outlived the budget; the fields not in play stay `None`/`False`.
 - **Raises:** nothing from the call itself; an error is reported in `TimedRun.error`.
 - **Description:** Run `target` on a daemon thread and join it with `timeout`. A timed-out body is not stopped — a thread cannot be preempted, so it may still land its side effects after the verdict; that limitation is why `ProcessFuture` exists, because a child process is what a deadline can really kill.
+
+### `errors_as_values`
+
+```python
+def errors_as_values(fn, *, on_error=None)
+```
+
+- **Parameters:** `fn` — the callable to wrap; `on_error` (keyword-only, optional) — callable mapping a caught `Exception` to the returned value.
+- **Returns:** a callable with `fn`'s visible metadata that returns `fn`'s result on success; on a raised `Exception` it returns `on_error(exc)` when given, otherwise `ErrorValue(type=type(exc).__name__, message=str(exc))`.
+- **Raises:** `TypeError` at construction when `fn` or `on_error` is not callable; a `BaseException` that is not an `Exception` (for example `SystemExit` or `KeyboardInterrupt`) propagates, matching the library's normalisation rule; an exception raised by `on_error` propagates.
+- **Description:** Convert a raised `Exception` into a returned value. Module-level only, exported from `mechanics.__all__` and not from the facade.
 
 ### `settle_result`
 

@@ -96,14 +96,16 @@ def test_module_script_runs_after_dom() -> None:
     assert html.rindex("/static/app.js") > html.rindex("</main>")
 
 
-def test_plan_document_emits_only_the_engine_fields() -> None:
+def test_plan_emits_only_the_engine_fields() -> None:
     source = read("app.js")
     body = function_body(source, "planDocument")
-    for field in ("schema", "parameters", "nodes", "edges", "options"):
+    for field in ("schema", "parameters", "nodes", "edges"):
         assert re.search(rf"\b{field}\b", body), f"planDocument omits {field}"
-    assert "flow-plan/2" in source
-    assert not re.search(r"\beditable\b", body), "planDocument leaks editable"
-    assert not re.search(r"\bnote\b", body), "planDocument leaks note"
+    assert "options" not in body, "flow-plan/3 has no options block"
+    assert "flow-plan/3" in source
+    assert "auto_resolve" in body, "planDocument drops auto_resolve"
+    assert "delete out.editable" in body, "planDocument keeps editable"
+    assert "delete out.note" in body, "planDocument keeps note"
     assert re.search(r"\bpath:\s*Array\.isArray\(node\.path\)", body), "path identity lost"
     assert re.search(r"\binstance:\s*node\.instance\s*\?\?\s*1", body), "instance identity lost"
     assert re.search(r"\bfrom:\s*edge\.from\s*\?\?\s*edge\.source", body)
@@ -254,8 +256,8 @@ def test_plan_import_export_controls() -> None:
     assert "plan-actions" not in html
 
     assert "function importPlanText" in source
-    assert "document.schema !== PLAN_SCHEMA" in source
-    assert "flow-plan/2" in source
+    assert "document.schema !== SCHEMA_MARKER" in source
+    assert "flow-plan/3" in source
     assert "function exportPlan" in source
     assert "JSON.stringify(planDocument(state.plan), null, 2)" in source
     assert '"plan.json"' in source
@@ -379,31 +381,20 @@ def test_root_preview_and_required_inputs() -> None:
     assert "Fill required inputs, then Evaluate." in source
 
 
-def test_run_options_mutate_the_plan() -> None:
+def test_plan_has_no_run_options_surface() -> None:
     source = read("app.js")
-    body = function_body(source, "readOptions")
-    assert "state.plan.options" in body
-    assert "markDirty()" in body
-    for key in (
-        "max_workers",
-        "summary",
-        "fixed_clock",
-        "retries",
-        "retry_delay_seconds",
-        "timeout",
-    ):
-        assert key in source, f"run option {key} is missing"
-
     layout = read("index.html")
-    editor = layout[layout.index('class="panel editor-panel"') :]
-    assert editor.index('id="run-options"') < editor.index("</aside>"), (
-        "run options belong in the right-hand editor column"
-    )
-    left = layout[layout.index('id="left-panel"') : layout.index('class="right"')]
-    assert 'id="run-options"' not in left, "run options must not stay in the left panel"
-    editor_body = function_body(source, "renderNodeEditor")
-    assert 'ui.runOptions.classList.toggle("hidden", nodeSelected)' in editor_body
-    assert "state.selectedId !== ROOT_NODE_ID" in editor_body
+    for removed in (
+        "OPTION_DEFAULTS",
+        "state.plan.options",
+        "function syncOptions",
+        "function readOptions",
+        "run-options",
+    ):
+        assert removed not in source, f"flow-plan/3 has no options surface: {removed}"
+    for removed_id in ("run-options", "opt-max-workers", "opt-retries", "opt-timeout"):
+        assert f'id="{removed_id}"' not in layout, f"removed option control remains: {removed_id}"
+    assert "flow-plan/3" in source
 
 
 def test_parameter_edits_use_the_plan_not_overrides() -> None:
@@ -421,7 +412,7 @@ def test_node_edits_target_one_occurrence() -> None:
     assert "edits apply to all of them" not in source
     assert "candidate.name !== node.name" not in source
     assert "setNodeParamValue(node, param.name, value)" in source
-    assert "setNodePolicyValue(node, key, parsed.value)" in source
+    assert "setPolicyValue(node, key, parsed.value)" in source
 
 
 def test_edit_one_instance_leaves_sibling_unchanged(tmp_path: Path) -> None:
@@ -433,8 +424,8 @@ def test_edit_one_instance_leaves_sibling_unchanged(tmp_path: Path) -> None:
     script.write_text(
         "function setNodeParamValue(node, name, value) {\n"
         + function_body(source, "setNodeParamValue")
-        + "\n}\nfunction setNodePolicyValue(node, key, value) {\n"
-        + function_body(source, "setNodePolicyValue")
+        + "\n}\nfunction setPolicyValue(node, key, value) {\n"
+        + function_body(source, "setPolicyValue")
         + "\n}\n"
         + """
 const first = {
@@ -453,7 +444,7 @@ const second = {
 };
 const plan = { nodes: [first, second] };
 setNodeParamValue(plan.nodes[0], "factor", 10);
-setNodePolicyValue(plan.nodes[0], "retries", 2);
+setPolicyValue(plan.nodes[0], "retries", 2);
 if (first.params[0].value !== 10) throw new Error("selected param not updated");
 if (first.policy.retries !== 2) throw new Error("selected policy not updated");
 if (second.params[0].value !== 1) throw new Error("sibling param changed");

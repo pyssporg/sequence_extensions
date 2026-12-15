@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from packages.flow.tests.e2e.flows import campaign, failing_campaign
-from sequence_extensions.flow import RunOptions, execute_flow, node
+from sequence_extensions.flow import FlowExecutor, node
 
 #: The e2e fixtures; absolute on purpose (no run log is written here, and the
 #: test must not depend on the invocation directory).
@@ -37,7 +37,8 @@ def _wrapped_failing_campaign(cases_dir: Path, out_dir: Path):
 def _outcome(flow, out_dir: Path, *extra):
     """Execute ``flow`` into ``out_dir`` and describe what it did."""
     try:
-        run = execute_flow(flow, CASES, *extra, out_dir, options=RunOptions(log=None))
+        with FlowExecutor(log=None) as executor:
+            run = executor.run(executor.construct(flow, CASES, *extra, out_dir))
     except Exception as exc:  # the failure path raises on purpose
         return "error", type(exc).__name__, str(exc)
     return "ok", run.status, Path(run.result).name

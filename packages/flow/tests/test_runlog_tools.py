@@ -1,4 +1,4 @@
-"""Tests for the run-log reading toolkit: filter, summarize, diff."""
+"""Tests for the run-log reading toolkit: filter and summarize."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from sequence_extensions.flow import RunLog
-from sequence_extensions.flow._recording.runlog import DIFF_EXCLUDE, SCHEMA_VERSION
+from sequence_extensions.flow._recording.runlog import SCHEMA_VERSION
 
 _UNSET = object()
 
@@ -288,281 +288,10 @@ def test_summarize_output_is_jsonable():
 
 
 # ---------------------------------------------------------------- #
-# diff — the determinism check (synthetic logs)
-# ---------------------------------------------------------------- #
-def test_diff_timing_and_identity_never_count():
-    report = RunLog.diff(_campaign_log("run-a"), _retime(_campaign_log("run-a")))
-    assert report == {"equal": True, "only_left": [], "only_right": [], "changed": []}
-
-
-def test_diff_changed_outcome_is_pinpointed():
-    left = _campaign_log("run-a")
-    right = [
-        _run_start("run-b"),
-        _node(
-            "run-b",
-            "simulate",
-            1,
-            "ok",
-            seq=2,
-            path=["campaign", "simulate"],
-            parent_attempt=1,
-            result={"score": 1.0},
-        ),
-        _node(
-            "run-b",
-            "evaluate",
-            1,
-            "ok",
-            seq=3,
-            path=["campaign", "evaluate"],
-            parent_attempt=1,
-            result={"passed": True},
-        ),
-        _skip("run-b", "report", seq=4, path=["campaign", "report"], parent_attempt=1),
-        _node(
-            "run-b",
-            "campaign",
-            1,
-            "ok",
-            seq=5,
-            path=["campaign"],
-            result={"passed": True},
-        ),
-        _run_end("run-b", seq=6, result={"passed": True}),
-    ]
-    report = RunLog.diff(left, right)
-    assert report["equal"] is False
-    assert report["only_left"] == [
-        {
-            "record": "node",
-            "node": "simulate",
-            "path": ["campaign", "simulate"],
-            "parent_attempt": 1,
-            "attempt": 2,
-            "instance": 1,
-            "args": ["a.csv"],
-            "kwargs": {},
-        }
-    ]
-    assert report["only_right"] == []
-    assert len(report["changed"]) == 1
-    changed = report["changed"][0]
-    assert changed["node"] == "simulate" and changed["attempt"] == 1
-    assert changed["fields"]["status"] == {"left": "error", "right": "ok"}
-    assert changed["fields"]["result"] == {"left": None, "right": {"score": 1.0}}
-    assert changed["fields"]["error"] == {
-        "left": {"type": "RuntimeError", "message": "solver crashed"},
-        "right": None,
-    }
-
-
-def test_diff_extra_work_is_listed():
-    right = _campaign_log("run-b")
-    right.append(
-        _node(
-            "run-b",
-            "evaluate",
-            1,
-            "ok",
-            seq=50,
-            path=["campaign", "evaluate"],
-            parent_attempt=1,
-            args=("b.csv",),
-            result={"passed": False},
-        )
-    )
-    right.insert(3, _skip("run-b", "late", seq=51, path=["campaign", "late"], parent_attempt=1))
-    report = RunLog.diff(_campaign_log("run-a"), right)
-    assert report["equal"] is False
-    assert report["only_left"] == []
-    assert len(report["only_right"]) == 2
-
-
-def test_diff_run_level_change_is_flagged():
-    report = RunLog.diff(_campaign_log("run-a"), _campaign_log("run-b", args=("other-cases/",)))
-    assert report["only_left"] == [] and report["only_right"] == []
-    assert report["changed"] == [
-        {
-            "record": "run_start",
-            "fields": {"args": {"left": ["cases/"], "right": ["other-cases/"]}},
-        }
-    ]
-
-
-def test_diff_interrupted_run_lists_missing_verdict():
-    report = RunLog.diff(_campaign_log("run-a"), _campaign_log("run-b")[:-1])
-    assert report["only_left"] == [{"record": "run_end"}]
-    assert report["equal"] is False
-
-
-def test_diff_exclude_override_brings_timing_back():
-    report = RunLog.diff(
-        _campaign_log("run-a"),
-        _retime(_campaign_log("run-a")),
-        exclude=DIFF_EXCLUDE - {"duration_ms"},
-    )
-    assert len(report["changed"]) == 5
-    assert all("duration_ms" in c["fields"] for c in report["changed"])
-
-
-def _instance_log(run_id, results, *, seqs):
-    """Two fan-out siblings sharing path/attempt/inputs, distinguished by instance."""
-    return [
-        _run_start(run_id),
-        *[
-            _node(
-                run_id,
-                "simulate",
-                1,
-                "ok",
-                seq=seq,
-                path=["campaign", "simulate"],
-                instance=instance,
-                result=result,
-            )
-            for instance, result, seq in zip((1, 2), results, seqs, strict=True)
-        ],
-        _run_end(run_id, result=list(results)),
-    ]
-
-
-def test_diff_matches_fanout_by_instance_not_occurrence_order():
-    """Two occurrences with the same path/attempt/inputs are distinct by instance."""
-    # Same instance -> result pairing, records written in a different order.
-    left = _instance_log("run-a", (1, 2), seqs=(2, 3))
-    reordered = _instance_log("run-b", (1, 2), seqs=(3, 2))
-    assert RunLog.diff(left, reordered) == {
-        "equal": True,
-        "only_left": [],
-        "only_right": [],
-        "changed": [],
-    }
-
-    # Same multiset of results, but swapped between instances: occurrence
-    # order alone would call this equal; identity must catch it.
-    swapped = _instance_log("run-b", (2, 1), seqs=(2, 3))
-    report = RunLog.diff(left, swapped)
-    assert report["equal"] is False
-    assert report["only_left"] == [] and report["only_right"] == []
-    assert [entry["instance"] for entry in report["changed"] if entry["record"] == "node"] == [1, 2]
-
-
-def test_diff_duplicate_identity_is_not_collapsed():
-    left = [
-        _run_start("run-a"),
-        _node(
-            "run-a",
-            "simulate",
-            1,
-            "error",
-            seq=2,
-            path=["campaign", "simulate"],
-            parent_attempt=1,
-            error={"type": "E", "message": "one"},
-        ),
-        _node(
-            "run-a",
-            "simulate",
-            1,
-            "ok",
-            seq=3,
-            path=["campaign", "simulate"],
-            parent_attempt=1,
-            result={"score": 1.0},
-        ),
-        _run_end("run-a"),
-    ]
-    right = [
-        _run_start("run-b"),
-        _node(
-            "run-b",
-            "simulate",
-            1,
-            "ok",
-            seq=2,
-            path=["campaign", "simulate"],
-            parent_attempt=1,
-            result={"score": 1.0},
-        ),
-        _run_end("run-b"),
-    ]
-    report = RunLog.diff(left, right)
-    assert report["equal"] is False
-    # The extra execution is an occurrence, not a position: the first copy
-    # keeps the historical shape and the repeat carries occurrence=1.
-    assert any(item.get("occurrence") == 1 for item in report["only_left"])
-    assert report["only_right"] == []
-    assert len(report["changed"]) == 1
-    assert report["changed"][0]["fields"]["status"] == {"left": "error", "right": "ok"}
-
-
-def test_diff_future_done_snapshot_is_ignored():
-    left = [
-        _run_start("run-a"),
-        _node(
-            "run-a",
-            "evaluate",
-            1,
-            "ok",
-            seq=2,
-            path=["campaign", "evaluate"],
-            parent_attempt=1,
-            args=({"node": "simulate", "done": False},),
-            result=1,
-        ),
-        _run_end("run-a"),
-    ]
-    right = [
-        _run_start("run-b"),
-        _node(
-            "run-b",
-            "evaluate",
-            1,
-            "ok",
-            seq=2,
-            path=["campaign", "evaluate"],
-            parent_attempt=1,
-            args=({"node": "simulate", "done": True},),
-            result=1,
-        ),
-        _run_end("run-b"),
-    ]
-    assert RunLog.diff(left, right)["equal"] is True
-
-
-def test_diff_output_is_jsonable_and_stably_ordered():
-    right = _campaign_log("run-b")
-    right[1] = _node(
-        "run-b",
-        "simulate",
-        1,
-        "ok",
-        seq=2,
-        path=["campaign", "simulate"],
-        parent_attempt=1,
-        result={"score": 2.0},
-    )
-    right.pop(2)
-    report = RunLog.diff(_campaign_log("run-a"), right)
-    assert json.loads(json.dumps(report)) == report
-    fields = list(report["changed"][0]["fields"])
-    assert fields == sorted(fields)
-
-
-def test_diff_accepts_paths_and_record_lists(tmp_path):
-    left = _write_log(tmp_path, "a", _campaign_log("run-a"))
-    right = _write_log(tmp_path, "b", _campaign_log("run-b"))
-    via_paths = RunLog.diff(left, right)
-    via_lists = RunLog.diff(RunLog.records(left), RunLog.records(right))
-    assert via_paths == via_lists
-
-
-# ---------------------------------------------------------------- #
 # Real runs: the toolkit over logs the engine actually wrote
 # ---------------------------------------------------------------- #
 def _run_campaign(runs_dir, *, fail_first=False):
-    from sequence_extensions.flow import RunOptions, execute_flow, gather, node
+    from sequence_extensions.flow import FlowExecutor, gather, node
 
     seen = {}
 
@@ -583,55 +312,35 @@ def _run_campaign(runs_dir, *, fail_first=False):
         firsts = [stage.submit(x) for x in items]
         return gather([combine.submit(f, 10) for f in firsts])
 
-    run = execute_flow(mini, [1, 2, 3], options=RunOptions(log=str(runs_dir), name="mini"))
+    with FlowExecutor(log=str(runs_dir), name="mini") as flow:
+        run = flow.run(flow.construct(mini, [1, 2, 3]))
     logs = list(Path(runs_dir).glob("*.jsonl"))
     assert len(logs) == 1
     return logs[0], run.result
 
 
-def test_two_real_runs_diff_equal(tmp_path):
+def test_two_real_runs_summarize_and_filter(tmp_path):
     log_a, result_a = _run_campaign(tmp_path / "a")
     log_b, result_b = _run_campaign(tmp_path / "b")
     assert result_a == result_b == [12, 13, 14]
-    assert RunLog.diff(log_a, log_b) == {
-        "equal": True,
-        "only_left": [],
-        "only_right": [],
-        "changed": [],
-    }
-
-
-def test_real_run_with_a_flaky_difference_is_pinpointed(tmp_path):
-    log_a, _ = _run_campaign(tmp_path / "a", fail_first=True)
-    log_b, _ = _run_campaign(tmp_path / "b")
-    report = RunLog.diff(log_a, log_b)
-    assert report["equal"] is False
-    assert len(report["only_left"]) == 1
-    assert report["only_left"][0]["node"] == "stage"
-    assert report["only_left"][0]["attempt"] == 2
-    assert report["only_left"][0]["args"] == [1]
-    assert len(report["changed"]) == 1
-    assert report["changed"][0]["node"] == "stage"
-    assert report["changed"][0]["attempt"] == 1
-    assert report["changed"][0]["fields"]["status"] == {"left": "error", "right": "ok"}
-
-
-def test_real_run_summarizes(tmp_path):
-    log_a, _ = _run_campaign(tmp_path / "a")
     out = RunLog.summarize(log_a)
-    assert out["node"] == "mini"
-    assert out["status"] == "ok"
+    assert out["node"] == "mini" and out["status"] == "ok"
     assert [n["node"] for n in out["nodes"]] == ["stage", "combine", "mini"]
     assert out["nodes"][0]["attempts"] == 3
     assert out["nodes"][0]["statuses"] == ["ok"] * 3
-    assert out["nodes"][1]["attempts"] == 3
     assert json.loads(json.dumps(out)) == out
-
-
-def test_real_run_filters(tmp_path):
-    log_a, _ = _run_campaign(tmp_path / "a")
     errors = RunLog.filter(log_a, status="error")
     assert errors == []
     attempts = RunLog.filter(log_a, record="node", attempt=1)
-    assert len(attempts) == 7  # 3 stage + 3 combine + the root
+    assert len(attempts) == 7
     assert all(r["node"] in ("stage", "combine", "mini") for r in attempts)
+
+
+def test_real_run_with_a_retry_is_visible_in_summary(tmp_path):
+    log_a, _ = _run_campaign(tmp_path / "a", fail_first=True)
+    out = RunLog.summarize(log_a)
+    stage = next(n for n in out["nodes"] if n["node"] == "stage")
+    assert stage["attempts"] == 4
+    assert stage["statuses"].count("error") == 1
+    errors = RunLog.filter(log_a, record="node", status="error")
+    assert len(errors) == 1 and errors[0]["node"] == "stage"

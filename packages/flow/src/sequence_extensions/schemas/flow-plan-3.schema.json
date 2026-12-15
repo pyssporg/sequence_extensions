@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/pyssporg/sequence_extensions/schemas/flow-plan-3.schema.json",
+  "title": "sequence_extensions flow-plan/3",
+  "description": "Strict flow-plan/3 graph document produced by FlowExecutor.export().",
+  "type": "object",
+  "required": [
+    "schema",
+    "parameters",
+    "nodes",
+    "edges"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "flow-plan/3"
+    },
+    "parameters": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/param"
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/edge"
+      }
+    }
+  },
+  "$defs": {
+    "param": {
+      "type": "object",
+      "description": "One root or node parameter.",
+      "required": [
+        "name",
+        "type",
+        "required",
+        "default"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "default": {},
+        "value": {},
+        "read_only": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "node": {
+      "type": "object",
+      "description": "One node occurrence in the graph document.",
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "path",
+        "instance",
+        "auto_resolve",
+        "policy",
+        "params"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "node",
+            "gather"
+          ]
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "instance": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "auto_resolve": {
+          "type": "boolean"
+        },
+        "policy": {
+          "$ref": "#/$defs/policy"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/param"
+          }
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "description": "Concrete retry/backoff/timeout policy for one node.",
+      "required": [
+        "retries",
+        "retry_delay_seconds",
+        "timeout"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "retries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retry_delay_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "timeout": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "description": "A dependency edge from one node id to another.",
+      "required": [
+        "from",
+        "to"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "to": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "param": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

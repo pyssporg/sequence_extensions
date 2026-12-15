@@ -1,53 +1,41 @@
-"""Machine-readable JSON Schema for the fully-emitted ``flow-plan/2`` document.
-
-The schema is the normative description of the strict document that
-:func:`sequence_extensions.flow.plan_document` produces.  It is built from
-plain Python data so the engine keeps its zero-runtime-dependency promise; the
-checked-in artifact under ``sequence_extensions.schemas`` is generated from
-this function.
-"""
+"""Machine-readable JSON Schema for the ``flow-plan/3`` graph document."""
 
 from __future__ import annotations
 
-from .document import PLAN_SCHEMA
-
-__all__ = ["plan_schema"]
-
-_SCHEMA_ID = "https://github.com/pyssporg/sequence_extensions/schemas/flow-plan-2.schema.json"
+SCHEMA = "flow-plan/3"
+PLAN_KEYS = ("schema", "parameters", "nodes", "edges")
+PARAM_REQUIRED = ("name", "type", "required", "default")
+PARAM_KEYS = (*PARAM_REQUIRED, "value", "read_only", "reason")
+POLICY_KEYS = ("retries", "retry_delay_seconds", "timeout")
+NODE_KEYS = (
+    "id",
+    "name",
+    "kind",
+    "path",
+    "instance",
+    "auto_resolve",
+    "policy",
+    "params",
+)
+EDGE_REQUIRED = ("from", "to")
+EDGE_KEYS = (*EDGE_REQUIRED, "param")
+_SCHEMA_ID = "https://github.com/pyssporg/sequence_extensions/schemas/flow-plan-3.schema.json"
 
 
 def _param_schema() -> dict:
     return {
         "type": "object",
-        "description": (
-            "One root or node parameter: its annotation, whether a caller must "
-            "supply it, its signature default, and (in the plan document) the "
-            "bound value.  The manifest projection omits 'value'."
-        ),
-        "required": ["name", "type", "required", "default"],
+        "description": "One root or node parameter.",
+        "required": list(PARAM_REQUIRED),
         "additionalProperties": False,
         "properties": {
-            "name": {"type": "string", "description": "Parameter name."},
-            "type": {
-                "type": "string",
-                "description": "Annotation name, empty when unannotated.",
-            },
-            "required": {
-                "type": "boolean",
-                "description": "True when the signature has no default.",
-            },
-            "default": {
-                "description": (
-                    "Signature default, or null when the parameter is required. "
-                    "Unconstrained because jsonable may emit marker objects."
-                )
-            },
-            "value": {
-                "description": (
-                    "Bound value; absent in the manifest projection. "
-                    "Unconstrained because jsonable may emit marker objects."
-                )
-            },
+            "name": {"type": "string"},
+            "type": {"type": "string"},
+            "required": {"type": "boolean"},
+            "default": {},
+            "value": {},
+            "read_only": {"type": "boolean"},
+            "reason": {"type": "string"},
         },
     }
 
@@ -56,24 +44,12 @@ def _policy_schema() -> dict:
     return {
         "type": "object",
         "description": "Concrete retry/backoff/timeout policy for one node.",
-        "required": ["retries", "retry_delay_seconds", "timeout"],
+        "required": list(POLICY_KEYS),
         "additionalProperties": False,
         "properties": {
-            "retries": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "Additional attempts after a failed one.",
-            },
-            "retry_delay_seconds": {
-                "type": "number",
-                "minimum": 0,
-                "description": "Backoff delay between attempts, in seconds.",
-            },
-            "timeout": {
-                "type": ["number", "null"],
-                "exclusiveMinimum": 0,
-                "description": "Per-attempt wall budget in seconds, or null.",
-            },
+            "retries": {"type": "integer", "minimum": 0},
+            "retry_delay_seconds": {"type": "number", "minimum": 0},
+            "timeout": {"type": ["number", "null"], "exclusiveMinimum": 0},
         },
     }
 
@@ -81,40 +57,18 @@ def _policy_schema() -> dict:
 def _node_schema() -> dict:
     return {
         "type": "object",
-        "description": (
-            "One emitted node: a submitted node or a gather hub, with its "
-            "canonical identity, policy, and settable parameters."
-        ),
-        "required": ["id", "name", "kind", "path", "instance", "policy", "params"],
+        "description": "One node occurrence in the graph document.",
+        "required": list(NODE_KEYS),
         "additionalProperties": False,
         "properties": {
-            "id": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "Document-local node id used by edges.",
-            },
-            "name": {"type": "string", "description": "Node name."},
-            "kind": {
-                "type": "string",
-                "enum": ["node", "gather"],
-                "description": "Submitted node or gather hub.",
-            },
-            "path": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Node-name chain from the run root, inclusive.",
-            },
-            "instance": {
-                "type": "integer",
-                "minimum": 1,
-                "description": ("1-based occurrence among submissions sharing (name, path)."),
-            },
+            "id": {"type": "integer", "minimum": 0},
+            "name": {"type": "string"},
+            "kind": {"type": "string", "enum": ["node", "gather"]},
+            "path": {"type": "array", "items": {"type": "string"}},
+            "instance": {"type": "integer", "minimum": 1},
+            "auto_resolve": {"type": "boolean"},
             "policy": {"$ref": "#/$defs/policy"},
-            "params": {
-                "type": "array",
-                "items": {"$ref": "#/$defs/param"},
-                "description": "Settable parameters; dependency edges are excluded.",
-            },
+            "params": {"type": "array", "items": {"$ref": "#/$defs/param"}},
         },
     }
 
@@ -123,110 +77,44 @@ def _edge_schema() -> dict:
     return {
         "type": "object",
         "description": "A dependency edge from one node id to another.",
-        "required": ["from", "to"],
+        "required": list(EDGE_REQUIRED),
         "additionalProperties": False,
         "properties": {
-            "from": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "Dependency node id.",
-            },
-            "to": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "Dependent node id.",
-            },
-        },
-    }
-
-
-def _options_schema() -> dict:
-    return {
-        "type": "object",
-        "description": "The six concrete, document-visible run options.",
-        "required": [
-            "max_workers",
-            "summary",
-            "fixed_clock",
-            "retries",
-            "retry_delay_seconds",
-            "timeout",
-        ],
-        "additionalProperties": False,
-        "properties": {
-            "max_workers": {
-                "type": "integer",
-                "minimum": 1,
-                "description": "Bounded worker count for the run pool.",
-            },
-            "summary": {
-                "type": "boolean",
-                "description": "Log container counts instead of items.",
-            },
-            "fixed_clock": {
-                "type": "boolean",
-                "description": "Reference mode for byte-identical logs.",
-            },
-            "retries": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "Run-level retries after a failed attempt.",
-            },
-            "retry_delay_seconds": {
-                "type": "number",
-                "minimum": 0,
-                "description": "Backoff between run attempts, in seconds.",
-            },
-            "timeout": {
-                "type": ["number", "null"],
-                "exclusiveMinimum": 0,
-                "description": "Whole-attempt wall budget in seconds, or null.",
-            },
+            "from": {"type": "integer", "minimum": 0},
+            "to": {"type": "integer", "minimum": 0},
+            "param": {"type": ["string", "null"]},
         },
     }
 
 
 def plan_schema() -> dict:
-    """Return the JSON Schema (draft 2020-12) for a fully-emitted plan document."""
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": _SCHEMA_ID,
-        "title": "sequence_extensions flow-plan/2",
-        "description": (
-            "Strict, fully-emitted flow-plan/2 plan document produced by "
-            "plan_document().  The manifest projection is the same shape with "
-            "every parameter 'value' absent."
-        ),
+        "title": "sequence_extensions flow-plan/3",
+        "description": "Strict flow-plan/3 graph document produced by FlowExecutor.export().",
         "type": "object",
-        "required": ["schema", "parameters", "nodes", "edges", "options"],
+        "required": list(PLAN_KEYS),
         "additionalProperties": False,
         "properties": {
-            "schema": {
-                "const": PLAN_SCHEMA,
-                "description": "Document schema marker.",
-            },
+            "schema": {"const": SCHEMA},
             "parameters": {
                 "type": "array",
                 "items": {"$ref": "#/$defs/param"},
-                "description": "Root callable parameters with bound values.",
             },
             "nodes": {
                 "type": "array",
                 "items": {"$ref": "#/$defs/node"},
-                "description": "Every emitted node, in post-order.",
             },
             "edges": {
                 "type": "array",
                 "items": {"$ref": "#/$defs/edge"},
-                "description": "Dependency edges as node-id pairs.",
             },
-            "options": {"$ref": "#/$defs/options"},
         },
         "$defs": {
             "param": _param_schema(),
             "node": _node_schema(),
             "policy": _policy_schema(),
             "edge": _edge_schema(),
-            "options": _options_schema(),
         },
     }

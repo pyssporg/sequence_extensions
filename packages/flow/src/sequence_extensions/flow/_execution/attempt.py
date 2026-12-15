@@ -1,466 +1,249 @@
-"""One node's attempt loop: retry, timeout, logging, and settlement.
-
-The loop is iterative: a zero-delay retry returns a signal to ``_start``
-instead of nesting another attempt, so a large retry count cannot exhaust
-the interpreter stack.  Every attempt settles its outcome, including on a
-failed log write; drain therefore cannot wait on an orphaned future.
-"""
+"""Attempt state, unwrap helpers, and node-record assembly shared by run paths."""
 
 from __future__ import annotations
 
-import concurrent.futures
 import threading
 import time
-from dataclasses import dataclass
 
-from sequence_extensions.futures.graph_future import (
-    GraphFuture,
-    is_dependency,
-    normalise_exception,
-    settle_exception,
-)
-from sequence_extensions.futures.mechanics import cancel_pending, run_with_timeout
-from sequence_extensions.futures.mechanics import settle_result as settle_future
+from sequence_extensions.futures import normalise_exception
 
-from .._config.context import (
-    AttemptToken,
-    RunContext,
-    current_node_attempt,
-    current_node_path,
-    execution_scope,
-    in_process_worker,
-    in_worker,
-)
-from .._recording.records import node_record, policy_fields, utcnow
-from .cancellation import dependency_failure
-from .futures import FlowOutcome, NodeTimeoutError
-from .gather import _contains_future
+from .._config.context import execution_scope, frame_scope, in_node_body
+from .._graph import FlowNode
+from .._recording.attempts import attempt_record
+from .._recording.records import utcnow
+from .gather import _fill
+from .process import _unwrap_child as _unwrap
 
 
-@dataclass
 class _AttemptState:
-    attempt: int = 0
-    finished: int = 0
-    done: bool = False
-    timer: threading.Timer | None = None
-    inner: object = None
+    __slots__ = (
+        "attempt",
+        "started",
+        "clock",
+        "ended",
+        "clock_end",
+        "worker",
+        "args",
+        "kwargs",
+        "raw_result",
+        "returned",
+        "timer",
+        "timed_out",
+        "timeout_value",
+    )
 
-
-class _AttemptRunner:
-    """One node's attempt loop: retry, timeout, logging, and settlement."""
-
-    def __init__(
-        self,
-        node,
-        args,
-        kwargs,
-        ctx: RunContext | None,
-        *,
-        parent_token: AttemptToken | None,
-        run_attempt_token: AttemptToken | None,
-        retries: int,
-        delay: float,
-        timeout: float | None,
-        identity=None,
-        dependencies=(),
-        policy_sources=None,
-    ):
-        self.node = node
+    def __init__(self, attempt, args, kwargs):
+        self.attempt = attempt
+        self.started = utcnow()
+        self.clock = time.perf_counter()
+        self.ended = None
+        self.clock_end = None
+        self.worker = threading.current_thread().name
         self.args = args
         self.kwargs = kwargs
-        self.ctx = ctx
-        self.parent_token = parent_token
-        self.run_attempt_token = run_attempt_token
-        self.retries = retries
-        self.delay = delay
-        self.timeout = timeout
-        self.max_attempts = retries + 1
-        self.instance = 1 if identity is None else int(identity.instance)
-        self.dependencies = dependencies
-        self.policy_sources = policy_sources or {}
-        self.path = tuple(current_node_path()) + (node.name,)
-        self.parent_attempt = current_node_attempt()
-        self.worker_name = threading.current_thread().name
-        self.base_worker = in_worker()
-        self.base_process = in_process_worker()
-        self.lock = threading.Lock()
-        self.state = _AttemptState()
-        self.outcome = FlowOutcome()
-        # Per-thread "inside the attempt loop" marker.  A done-callback that
-        # runs synchronously (the returned future was already settled) must
-        # hand its retry back to the loop instead of nesting another attempt.
-        self._local = threading.local()
-        self._pending_retry = False
-        if ctx is not None:
-            ctx.outcomes.append(self.outcome)
+        self.raw_result = None
+        self.returned = None
+        self.timer = None
+        self.timed_out = False
+        self.timeout_value = None
 
-    def run(self) -> FlowOutcome:
-        self._start(1)
-        return self.outcome
+    def mark_ended(self):
+        self.ended = utcnow()
+        self.clock_end = time.perf_counter()
 
-    def _log_attempt(self, attempt, status, value, error, token, started_at, duration_ms) -> None:
-        """Write one attempt record unless its attempt subtree is abandoned.
 
-        Abandoned attempts (timeout, run-level timeout, cancelled run) still
-        describe work that ran; their records are dropped so ``run_end``
-        stays the last line.  A timed-out attempt is recorded for the audit
-        trail, then abandoned.
-        """
-        if token.parent is not None and token.parent.abandoned_in_chain():
+def _new_state(args, kwargs, states):
+    state = _AttemptState(len(states) + 1, args, kwargs)
+    states.append(state)
+    return state
+
+
+def _deadlock_guard(future):
+    if in_node_body() and not future.future.done():
+        raise RuntimeError(
+            "blocked on an incomplete future inside a node body; return the future "
+            "instead (or submit a dependent node)"
+        )
+
+
+def _run_body(ctx, node, state, args, kwargs, *, process_worker, before=None):
+    node._runtime_param_values = node._runtime_args_map(args, kwargs)
+    try:
+        with frame_scope():
+            if ctx is not None:
+                with execution_scope(
+                    ctx=ctx,
+                    path=node.path,
+                    node=node,
+                    attempt=state.attempt,
+                    process_worker=process_worker,
+                    in_body=True,
+                ):
+                    if before is not None:
+                        before()
+                    result = node._function.fn(*args, **kwargs)
+            else:
+                if before is not None:
+                    before()
+                result = node._function.fn(*args, **kwargs)
+    except BaseException:
+        state.mark_ended()
+        raise
+    state.mark_ended()
+    state.raw_result = result
+    return result
+
+
+def _unwrap_args(args, kwargs):
+    return tuple(_unwrap(a) for a in args), {k: _unwrap(v) for k, v in kwargs.items()}
+
+
+def _collect_unwrapped(template, *values):
+    return _fill(template, tuple(_unwrap(v) for v in values))
+
+
+def _dependency_identities_for_log(node):
+    found = []
+    seen = set()
+
+    def visit(dep):
+        if not isinstance(dep, FlowNode):
             return
-        if token.abandoned.is_set() and status != "timeout":
+        marker = id(dep)
+        if marker in seen:
             return
-        if self.run_attempt_token is not None and self.run_attempt_token.abandoned.is_set():
+        seen.add(marker)
+        if dep._kind == "gather":
+            for child in dep._argument_deps():
+                visit(child)
             return
-        self.ctx.runlog.write(
-            node_record(
-                run_id=self.ctx.run_id,
-                node=self.node.name,
-                path=self.path,
-                instance=self.instance,
-                attempt=attempt,
-                parent_attempt=self.parent_attempt,
-                status=status,
-                dependencies=self.dependencies,
-                policy=policy_fields(
-                    retries=self.retries,
-                    retry_delay_seconds=self.delay,
-                    timeout=self.timeout,
-                    sources=self.policy_sources,
-                ),
-                args=self.args,
-                kwargs=self.kwargs,
-                started=started_at,
-                ended=utcnow(),
-                duration_ms=duration_ms,
-                worker=self.worker_name,
-                value=value,
-                error=error,
-                summary=self.ctx.runlog.summary,
-            )
+        found.append(dep)
+
+    for dep in node._argument_deps():
+        visit(dep)
+    unique = {(tuple(d.path), d.instance): d for d in found}
+    return tuple(unique[key] for key in sorted(unique))
+
+
+def _patch_child_record(record, node, attempt):
+    out = dict(record)
+    out["attempt"] = attempt
+    if out.get("record") == "node":
+        path = tuple(out.get("path") or ())
+        if path[: len(node.path)] == node.path and out.get("parent_attempt") == 1:
+            out["parent_attempt"] = attempt
+        elif out.get("node") == node.name and path == node.path:
+            out["parent_attempt"] = node._parent_attempt
+    return out
+
+
+def _make_node_record(
+    ctx,
+    node,
+    *,
+    attempt,
+    status,
+    value,
+    error,
+    started,
+    ended,
+    duration_ms,
+    worker,
+    args,
+    kwargs,
+):
+    policy, sources = node._resolve_policy()
+    summary = bool(ctx.runlog is not None and getattr(ctx.runlog, "summary", False))
+    return attempt_record(
+        run_id=ctx.run_id,
+        node=node.name,
+        path=node.path,
+        instance=node.instance,
+        attempt=attempt,
+        parent_attempt=node._parent_attempt,
+        status=status,
+        policy=policy,
+        policy_sources=sources,
+        dependencies=_dependency_identities_for_log(node),
+        args=args,
+        kwargs=kwargs,
+        started=started,
+        ended=ended,
+        duration_ms=duration_ms,
+        worker=worker,
+        value=value,
+        error=error,
+        summary=summary,
+    )
+
+
+def _attempt_record(
+    ctx,
+    node,
+    *,
+    state,
+    attempt,
+    status,
+    error,
+    duration,
+    fallback_args=(),
+    fallback_kwargs=None,
+):
+    if state is not None:
+        started = state.started
+        worker = state.worker
+        args = state.args
+        kwargs = state.kwargs
+        ended = state.ended if status in ("ok", "error") else None
+        ended = ended or utcnow()
+    else:
+        started = ended = utcnow()
+        worker = threading.current_thread().name
+        args = fallback_args
+        kwargs = fallback_kwargs or {}
+    if status == "ok":
+        rec_status, rec_error = "ok", None
+        value = state.raw_result if state is not None else None
+    elif status == "error":
+        rec_status, rec_error, value = "error", normalise_exception(error), None
+    elif status == "timeout":
+        rec_status = "timeout"
+        rec_error = (
+            normalise_exception(error)
+            if error is not None
+            else TimeoutError(f"attempt {attempt} exceeded timeout")
         )
+        value = None
+    else:
+        rec_status, rec_error, value = "cancelled", None, None
+    return _make_node_record(
+        ctx,
+        node,
+        attempt=attempt,
+        status=rec_status,
+        value=value,
+        error=rec_error,
+        started=started,
+        ended=ended,
+        duration_ms=int(duration * 1000),
+        worker=worker,
+        args=args,
+        kwargs=kwargs,
+    )
 
-    def _settle_unexpected(self, exc) -> None:
-        """Settle with an engine-side exception instead of leaving a drain hang."""
-        with self.lock:
-            if self.state.done or self.outcome.done():
-                return
-            self.state.done = True
-        settle_exception(self.outcome, exc)
 
-    def _finish_safely(self, attempt, status, value, token, started_at, started_clock):
-        """``_finish`` from a callback/timer: never let an engine error hang."""
-        try:
-            return self._finish(attempt, status, value, token, started_at, started_clock)
-        except BaseException as exc:
-            self._settle_unexpected(exc)
-            return False
-
-    def _finish(
-        self,
-        attempt,
-        status,
-        value,
-        token,
-        started_at,
-        started_clock,
-        *,
-        defer_retry: bool = False,
-    ) -> bool:
-        """Settle one attempt; return True when the caller should retry now.
-
-        ``defer_retry=True`` is the synchronous path from ``_run_attempt``:
-        the attempt loop continues iteratively.  Callback/timer paths use the
-        default and start the next attempt on their own stack (or schedule a
-        backoff timer).  A failed log write is an engine error: it settles the
-        attempt and is never retried, so a broken audit log cannot hang the
-        drain.
-        """
-        with self.lock:
-            if self.state.done or self.state.attempt != attempt or self.state.finished == attempt:
-                return False
-            self.state.finished = attempt
-            timer = self.state.timer
-            self.state.timer = None
-        if timer is not None:
-            timer.cancel()
-        duration_ms = int((time.perf_counter() - started_clock) * 1000)
-        if (
-            status == "error"
-            and isinstance(value, BaseException)
-            and not isinstance(value, Exception)
-        ):
-            value = normalise_exception(value)
-        error = None if status == "ok" else value
-        if status == "timeout":
-            error = NodeTimeoutError(self.node.name, self.timeout, attempt)
-            token.abandoned.set()
-            with self.lock:
-                inner = self.state.inner
-            if inner is not None:
-                try:
-                    cancel_pending([inner.future if isinstance(inner, GraphFuture) else inner])
-                except Exception:
-                    pass
-        log_error = None
-        if self.ctx is not None and self.ctx.runlog is not None:
-            try:
-                self._log_attempt(attempt, status, value, error, token, started_at, duration_ms)
-            except Exception as exc:  # audit write failed: fail the attempt
-                log_error = exc
-        if log_error is not None:
-            status = "error"
-            error = RuntimeError(f"run-log write failed: {log_error}")
-            value = error
-
-        def settle_result() -> None:
-            with self.lock:
-                self.state.done = True
-            settle_future(self.outcome, value)
-
-        def settle_error() -> None:
-            with self.lock:
-                self.state.done = True
-            settle_exception(self.outcome, error)
-
-        if status == "ok":
-            settle_result()
-            return False
-        if self.ctx is not None and self.ctx.cancelled.is_set():
-            settle_error()
-            return False
-        if self.parent_token is not None and self.parent_token.abandoned_in_chain():
-            settle_error()
-            return False
-        if log_error is None and attempt < self.max_attempts:
-            if self.delay > 0:
-                timer = threading.Timer(self.delay, lambda: self._start(attempt + 1))
-                timer.daemon = True
-                timer.start()
-                return False
-            if defer_retry or getattr(self._local, "in_start", False):
-                return True
-            self._start(attempt + 1)
-            return False
-        settle_error()
-        return False
-
-    def _after_body(
-        self, attempt, value, token, started_at, started_clock, elapsed, *, defer_retry=False
-    ) -> bool:
-        if self.base_process and is_dependency(value):
-            return self._finish(
-                attempt,
-                "error",
-                RuntimeError("a process worker cannot return a live future"),
-                token,
-                started_at,
-                started_clock,
-                defer_retry=defer_retry,
-            )
-        if not is_dependency(value) and _contains_future(value):
-            return self._finish(
-                attempt,
-                "error",
-                RuntimeError(
-                    "a node returned a container holding futures; return one future "
-                    "(wrap the collection with gather(...))"
-                ),
-                token,
-                started_at,
-                started_clock,
-                defer_retry=defer_retry,
-            )
-        if is_dependency(value):
-            if self.ctx is None or self.ctx.pool is None:
-                return self._finish(
-                    attempt,
-                    "error",
-                    RuntimeError("a node returning a future requires an active run"),
-                    token,
-                    started_at,
-                    started_clock,
-                    defer_retry=defer_retry,
-                )
-            if isinstance(value, GraphFuture):
-                try:
-                    self.ctx.pool.bind(value)
-                except Exception as exc:  # dependency cycle, dispatch error
-                    return self._finish(
-                        attempt,
-                        "error",
-                        exc,
-                        token,
-                        started_at,
-                        started_clock,
-                        defer_retry=defer_retry,
-                    )
-            with self.lock:
-                if self.state.done or self.state.finished == attempt:
-                    return False
-                self.state.inner = value
-            if self.timeout is not None:
-                remaining = self.timeout - elapsed
-                if remaining <= 0:
-                    return self._finish(
-                        attempt,
-                        "timeout",
-                        None,
-                        token,
-                        started_at,
-                        started_clock,
-                        defer_retry=defer_retry,
-                    )
-                timer = threading.Timer(
-                    remaining,
-                    lambda: self._finish_safely(
-                        attempt, "timeout", None, token, started_at, started_clock
-                    ),
-                )
-                timer.daemon = True
-                with self.lock:
-                    self.state.timer = timer
-                timer.start()
-
-            def _on_done(future, attempt=attempt, token=token, source=value):
-                try:
-                    result = future.result()
-                except BaseException as exc:
-                    if isinstance(exc, concurrent.futures.CancelledError):
-                        # The substrate cancelled a returned future blocked by
-                        # a failed dependency.  Name that failure in this
-                        # attempt's record and verdict instead of surfacing a
-                        # bare CancelledError; a run-level cancellation has no
-                        # failing dependency and keeps the CancelledError.
-                        exc = dependency_failure(source) or exc
-                    retry = self._finish_safely(
-                        attempt, "error", exc, token, started_at, started_clock
-                    )
-                else:
-                    retry = self._finish_safely(
-                        attempt, "ok", result, token, started_at, started_clock
-                    )
-                if retry:
-                    self._pending_retry = True
-
-            self._pending_retry = False
-            value.add_done_callback(_on_done)
-            if self._pending_retry:
-                self._pending_retry = False
-                return True
-            return False
-        return self._finish(
-            attempt,
-            "ok",
-            value,
-            token,
-            started_at,
-            started_clock,
-            defer_retry=defer_retry,
-        )
-
-    def _run_body(self, attempt, token):
-        with execution_scope(
-            ctx=self.ctx,
-            path=self.path,
-            attempt=attempt,
-            token=token,
-            run_token=self.run_attempt_token,
-            worker=self.base_worker,
-            process_worker=self.base_process,
-            in_body=True,
-        ):
-            if self.ctx is not None and self.ctx.cancelled.is_set():
-                raise RuntimeError(
-                    f"run cancelled before node '{self.node.name}' attempt {attempt}"
-                )
-            if self.parent_token is not None and self.parent_token.abandoned_in_chain():
-                raise RuntimeError(f"attempt {attempt} of node '{self.node.name}' is abandoned")
-            return self.node.fn(*self.args, **self.kwargs)
-
-    def _start(self, attempt):
-        """Drive attempts iteratively; a retry never nests another attempt."""
-        self._local.in_start = True
-        try:
-            while True:
-                with self.lock:
-                    if self.state.done or self.state.finished >= attempt:
-                        return
-                if not self._run_attempt(attempt):
-                    return
-                attempt += 1
-        except BaseException as exc:
-            self._settle_unexpected(exc)
-        finally:
-            self._local.in_start = False
-
-    def _run_attempt(self, attempt) -> bool:
-        """Run one attempt; True means retry immediately with the next number."""
-        with self.lock:
-            if self.state.done or self.state.finished >= attempt:
-                return False
-            self.state.attempt = attempt
-            self.state.inner = None
-            # A run-level timeout token is an ancestor of the root attempt,
-            # so abandoning it drops every descendant record.
-            token = AttemptToken(self.parent_token or self.run_attempt_token)
-        started_clock = time.perf_counter()
-        started_at = utcnow()
-        if self.timeout is None:
-            try:
-                value = self._run_body(attempt, token)
-            except BaseException as exc:
-                return self._finish(
-                    attempt,
-                    "error",
-                    exc,
-                    token,
-                    started_at,
-                    started_clock,
-                    defer_retry=True,
-                )
-            return self._after_body(
-                attempt,
-                value,
-                token,
-                started_at,
-                started_clock,
-                time.perf_counter() - started_clock,
-                defer_retry=True,
-            )
-
-        verdict = run_with_timeout(
-            lambda: self._run_body(attempt, token),
-            self.timeout,
-            thread_name=f"{self.node.name}-attempt",
-        )
-        elapsed = time.perf_counter() - started_clock
-        if verdict.timed_out:
-            return self._finish(
-                attempt,
-                "timeout",
-                None,
-                token,
-                started_at,
-                started_clock,
-                defer_retry=True,
-            )
-        if verdict.error is not None:
-            return self._finish(
-                attempt,
-                "error",
-                verdict.error,
-                token,
-                started_at,
-                started_clock,
-                defer_retry=True,
-            )
-        return self._after_body(
-            attempt,
-            verdict.value,
-            token,
-            started_at,
-            started_clock,
-            elapsed,
-            defer_retry=True,
-        )
+def _pending_record(ctx, node, state, *, status, value, error, ended, duration_ms):
+    return _make_node_record(
+        ctx,
+        node,
+        attempt=state.attempt,
+        status=status,
+        value=value,
+        error=error,
+        started=state.started,
+        ended=ended,
+        duration_ms=duration_ms,
+        worker=state.worker,
+        args=state.args,
+        kwargs=state.kwargs,
+    )

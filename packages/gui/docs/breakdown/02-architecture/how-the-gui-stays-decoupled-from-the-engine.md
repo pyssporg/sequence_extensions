@@ -16,6 +16,6 @@ One repository ships six distributions, and the dependency runs one way: the GUI
 - **Import packages:** `packages/*/src/sequence_extensions` holds the engine sections and runner; `packages/gui/src/seq_ext_gui` is the GUI, its own distribution.
 - **GUI deps:** the GUI distribution carries `fastapi`, `uvicorn[standard]`, and `jsonschema`; the umbrella's `gui` extra adds that distribution.
 - **Versions:** each distribution carries its own version; the umbrella's `sequence_extensions.__version__` matches the `v*` tag, and `seq_ext_gui` carries its own.
-- **Interface:** the public headless run API — `HeadlessRun`, `load_flow_module`, `select_flow`, `require_plan_document`, `run_flow` — plus `find_nodes`, `apply_override`, `RunOptions`, `NodeFunction`, `PLAN_SCHEMA`, `jsonable`, and `NodePolicy`/`plan_schema` for schema defaults, with the published `flow-plan/2` JSON Schema (`INFO-049`).
-- **Boundary:** `run_flow` owns loading, selection, the schema gate, planning and overrides, execution, and run projection; the GUI keeps root-seed validation, override warnings, wire annotation, and schema-artifact validation.
+- **Interface:** the public headless run API — `HeadlessRun`, `load_flow_module`, `select_flow`, `require_plan_document`, `run_flow` — plus `find_nodes`, with the published `flow-plan/3` JSON Schema as the only document model (`INFO-049`).
+- **Boundary:** `run_flow` owns loading, selection, the schema gate, graph construction, `FlowExecutor.override`, execution, and run projection; the GUI keeps root-seed validation, edit-diff warnings, wire annotation, and schema-artifact validation and form metadata.
 - **Direction:** the engine imports nothing from `seq_ext_gui`; the direction is enforced, not conventional.

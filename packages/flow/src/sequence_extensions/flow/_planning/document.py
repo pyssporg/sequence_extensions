@@ -1,368 +1,246 @@
-"""The one-schema plan document (IMP-023): plan, manifest, override, run.
-
-ONE schema serves the plan document (UC-A), the manifest — a projection
-minus values (UC-B), the override — the same document with values set
-(UC-C), and execution of the document as the authoritative plan (UC-F).
-Values stay raw Python in the document (Path objects etc.); serialization
-is the caller's job via the exported ``jsonable``, so ``execute_plan`` can
-decode real values back into a run.
-"""
+"""flow-plan/3 graph document: export, strict validation, and loading helpers."""
 
 from __future__ import annotations
 
-import copy
-import inspect
+import json
 from pathlib import Path
 
-from sequence_extensions.futures.graph_future import GraphFuture, is_dependency, iter_postorder
-
-from .._config.context import current_run
-from .._config.options import (
-    UNSET,
-    NodeIdentity,
-    NodePolicy,
-    RunOptions,
-    _signature_parameters,
-    bind_flow_inputs,
-    fill_parameters,
-)
-from .._execution.node import NodeFunction
-from .._execution.run import Run, execute_flow
-from .dag import (
-    _argument_name_map,
-    _in_plan_scope,
-    _node_function,
-    _plan_entry_guards,
+from .._recording.serialize import jsonable
+from .schema import (
+    EDGE_KEYS,
+    EDGE_REQUIRED,
+    NODE_KEYS,
+    PARAM_KEYS,
+    PARAM_REQUIRED,
+    PLAN_KEYS,
+    POLICY_KEYS,
+    SCHEMA,
 )
 
-#: The document schema marker: every artifact (plan document, manifest,
-#: override, diff input) of the plan JSON interface shares this one schema.
-PLAN_SCHEMA = "flow-plan/2"
-
-#: The option fields a plan document carries; runtime-only options (``log``,
-#: ``name``, ``pool``, ``node_defaults``, ``parameters``) stay in code.
-_DOCUMENT_OPTION_FIELDS = (
-    "max_workers",
-    "summary",
-    "fixed_clock",
-    "retries",
-    "retry_delay_seconds",
-    "timeout",
-)
-
-#: The per-node policy fields a plan document carries.
-_POLICY_FIELDS = ("retries", "retry_delay_seconds", "timeout")
+_PLAN_KEYS = set(PLAN_KEYS)
+_PARAM_KEYS = set(PARAM_KEYS)
+_NODE_KEYS = set(NODE_KEYS)
+_POLICY_KEYS = set(POLICY_KEYS)
+_EDGE_KEYS = set(EDGE_KEYS)
+_PARAM_REQUIRED = set(PARAM_REQUIRED)
+_EDGE_REQUIRED = set(EDGE_REQUIRED)
 
 
-def _order_nodes(result) -> list[GraphFuture]:
-    """Post-order walk of the graph reachable from ``result`` (leaves first)."""
-
-    def deps_of(node):
-        return (dep for dep in node.dependencies if isinstance(dep, GraphFuture))
-
-    return list(iter_postorder([result], deps_of))
-
-
-def _root_parameter_values(node, args, kwargs) -> list[dict]:
-    """The root callable's parameters with their bound values (defaults filled)."""
-    try:
-        sig = inspect.signature(node.fn)
-    except (TypeError, ValueError):
-        return []
-    bound = sig.bind(*args, **kwargs)
-    bound.apply_defaults()
-    out = []
-    for name, p, ann in _signature_parameters(sig):
-        has_default = p.default is not inspect.Parameter.empty
-        out.append(
-            {
-                "name": name,
-                "type": ann,
-                "required": not has_default,
-                "default": None if not has_default else p.default,
-                "value": bound.arguments.get(name),
-            }
-        )
-    return out
+def _param_entry(spec, *, values, node):
+    entry = {
+        "name": spec.name,
+        "type": spec.type,
+        "required": bool(spec.required),
+        "default": jsonable(spec.default) if spec.has_default else None,
+    }
+    if node and spec.dependency is not None:
+        entry["read_only"] = True
+        entry["reason"] = "supplied by another step"
+        return entry
+    if spec.read_only:
+        entry["read_only"] = True
+        if spec.reason:
+            entry["reason"] = spec.reason
+    if (values or not node) and spec.has_value:
+        entry["value"] = jsonable(spec.value)
+    return entry
 
 
-def _node_parameters(gf, nf: NodeFunction) -> list[dict]:
-    """A node's settable parameters: its signature minus dependency edges.
-
-    A parameter whose submitted value is a future is an edge, not a settable
-    parameter.  ``value`` is the submitted plain value when code passed one,
-    else the signature default (``None`` when required and not submitted).
-    """
-    try:
-        sig = inspect.signature(nf.fn)
-    except (TypeError, ValueError):
-        return []
-    names = _argument_name_map(nf)
-    submitted = {}
-    for key, value in gf.arguments.items():
-        name = names.get(key) if isinstance(key, int) else key
-        if name is None:
-            continue
-        submitted[name] = value
-    out = []
-    for name, p, ann in _signature_parameters(sig):
-        if name in submitted and is_dependency(submitted[name]):
-            continue
-        has_default = p.default is not inspect.Parameter.empty
-        value = submitted[name] if name in submitted else (p.default if has_default else None)
-        out.append(
-            {
-                "name": name,
-                "type": ann,
-                "required": not has_default,
-                "default": None if not has_default else p.default,
-                "value": value,
-            }
-        )
-    return out
-
-
-def _options_document(resolved: RunOptions) -> dict:
-    """The six document-visible option fields, concrete."""
-    return {name: getattr(resolved, name) for name in _DOCUMENT_OPTION_FIELDS}
-
-
-def _default_document_options() -> dict:
-    """Concrete built-in defaults for the document's ``options`` block."""
-    return _options_document(RunOptions().resolve("flow"))
-
-
-def _submission_identities() -> tuple[dict[int, NodeIdentity], dict[tuple[str, tuple], int]]:
-    """Map each submitted future to its identity, and count submissions per key.
-
-    ``ctx.nodes`` is submission order, so instance numbers follow the order
-    the root body submitted nodes — the same order a real run uses, not the
-    post-order the document is written in.
-    """
-    ctx = current_run()
-    submitted = list(ctx.nodes) if ctx is not None else []
-    counts: dict[tuple[str, tuple], int] = {}
-    by_id: dict[int, NodeIdentity] = {}
-    for gf in submitted:
-        name = gf.name
-        path = tuple(getattr(gf, "path", ()) or (name,))
-        key = (name, path)
-        instance = counts.get(key, 0) + 1
-        counts[key] = instance
-        by_id[id(gf)] = NodeIdentity(name, path, instance)
-    return by_id, counts
-
-
-def _build_document(node, result, parameters: list[dict], options: RunOptions) -> dict:
-    """Assemble the flow-plan/2 document from the discovered DAG."""
+def build_plan_document(graph, *, values=False):
+    """Build the flow-plan/3 document for ``graph``."""
+    root = graph._root
     doc = {
-        "schema": PLAN_SCHEMA,
-        "parameters": parameters,
+        "schema": SCHEMA,
+        "parameters": [
+            _param_entry(spec, values=values, node=False) for spec in root._specs
+        ]
+        if root is not None
+        else [],
         "nodes": [],
         "edges": [],
-        "options": _options_document(options),
     }
-    if not isinstance(result, GraphFuture):
-        return doc
-
-    nodes = _order_nodes(result)
-    index = {id(gf): i for i, gf in enumerate(nodes)}
-    submitted, submitted_counts = _submission_identities()
-    fallback_counts: dict[tuple[str, tuple], int] = {}
-    for i, gf in enumerate(nodes):
-        identity = submitted.get(id(gf))
-        if identity is None:
-            # A gather future is built directly, not via submit(), so it is
-            # absent from ctx.nodes.  Number it after every submitted node
-            # sharing its key: deterministic and collision-free.
-            path = tuple(getattr(gf, "path", ()) or (gf.name,))
-            key = (gf.name, path)
-            fallback_counts[key] = fallback_counts.get(key, submitted_counts.get(key, 0)) + 1
-            identity = NodeIdentity(gf.name, path, fallback_counts[key])
-        nf = _node_function(gf)
-        if nf is None:
-            kind = "gather"
-            policy = {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None}
-            params = []
-        else:
-            kind = "node"
-            retries, delay, timeout = nf._effective_policy(identity)
-            policy = {
-                "retries": int(retries),
-                "retry_delay_seconds": float(delay),
-                "timeout": timeout,
-            }
-            params = _node_parameters(gf, nf)
-        doc["nodes"].append(
-            {
-                "id": i,
-                "name": identity.name,
-                "kind": kind,
-                "path": list(identity.path),
-                "instance": identity.instance,
-                "policy": policy,
-                "params": params,
-            }
-        )
-    doc["edges"] = [
-        {"from": i, "to": index[id(dep)]}
-        for i, gf in enumerate(nodes)
-        for dep in gf.dependencies
-        if isinstance(dep, GraphFuture) and id(dep) in index
-    ]
+    export_nodes = [node for node in graph.nodes if node is not root]
+    ids = {id(node): index for index, node in enumerate(export_nodes)}
+    for index, node in enumerate(export_nodes):
+        policy = node.policy
+        entry = {
+            "id": index,
+            "name": node.name,
+            "kind": "gather" if node._kind == "gather" else "node",
+            "path": list(node.path),
+            "instance": node.instance,
+            "auto_resolve": bool(node.auto_resolve),
+            "policy": {
+                "retries": policy["retries"],
+                "retry_delay_seconds": policy["retry_delay_seconds"],
+                "timeout": policy["timeout"],
+            },
+            "params": [
+                _param_entry(spec, values=values, node=True)
+                for spec in node._specs
+            ]
+            if node._kind != "gather"
+            else [],
+        }
+        doc["nodes"].append(entry)
+        for dep, param in node._dependency_param_pairs():
+            dep_id = ids.get(id(dep))
+            if dep_id is None:
+                continue
+            edge = {"from": dep_id, "to": index}
+            if param is not None:
+                edge["param"] = param
+            doc["edges"].append(edge)
     return doc
 
 
-def plan_document(node: NodeFunction, *args, options: RunOptions | None = None, **kwargs) -> dict:
-    """The flow-plan/2 JSON document of the DAG ``node`` would execute.
-
-    Same guard and pass as the plan document interface: schema marker, root
-    ``parameters`` with bound values, per-node ``nodes`` (id/name/kind/path/
-    instance/policy/params), ``edges`` as node-id pairs, and concrete
-    ``options``.  Overrides (``RunOptions.parameters``) reach the plan exactly
-    as they reach a run (UC-D): the root body receives filled values and the
-    document reports them.  Values stay raw Python; call ``jsonable`` to
-    serialize.
-    """
-    resolved = _plan_entry_guards(node, options)
-    args, kwargs = fill_parameters(node.name, node.fn, args, kwargs, resolved.parameters)
-    return _in_plan_scope(
-        node,
-        args,
-        kwargs,
-        resolved,
-        lambda result: _build_document(
-            node, result, _root_parameter_values(node, args, kwargs), resolved
-        ),
+def write_plan_document(document, path):
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        encoding="utf-8",
     )
 
 
-def plan_manifest(document: dict) -> dict:
-    """Projection: the same document with every ``value`` field stripped.
+def load_plan_document(plan):
+    if isinstance(plan, dict):
+        return plan
+    if isinstance(plan, (str, Path)):
+        path = Path(plan)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise ValueError(f"cannot read plan document {plan!r}: {exc}") from exc
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"plan document is not valid JSON: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ValueError("plan document must be a JSON object")
+        return data
+    raise TypeError(f"plan must be a document dict or a path, got {plan!r}")
 
-    Only ``parameters`` and ``nodes[].params[]`` lose their ``value`` field;
-    schema, nodes, edges, options, and policy are unchanged.
-    """
-    manifest = copy.deepcopy(document)
-    for p in manifest["parameters"]:
-        p.pop("value", None)
-    for entry in manifest["nodes"]:
-        for p in entry["params"]:
-            p.pop("value", None)
-    return manifest
+
+def _fail(message):
+    raise ValueError(f"invalid plan document: {message}")
 
 
-def _select_override_nodes(nodes: list[dict], entry: dict, name: str) -> list[dict]:
-    """Select the document nodes one override entry targets.
+def _check_keys(obj, allowed, where):
+    if not isinstance(obj, dict):
+        _fail(f"{where} must be an object")
+    unknown = set(obj) - allowed
+    if unknown:
+        _fail(f"unknown setting(s) {sorted(unknown)} in {where}")
+    return obj
 
-    ``path`` and ``instance`` together target one occurrence; both absent
-    keeps the legacy name-wide behavior.  Exactly one of them is an error.
-    """
-    has_path = "path" in entry
-    has_instance = "instance" in entry
-    if has_path != has_instance:
-        raise ValueError(
-            f"node override for {name!r} must provide both 'path' and 'instance' or neither"
+
+def _check_param(entry, where):
+    _check_keys(entry, _PARAM_KEYS, where)
+    missing = _PARAM_REQUIRED - set(entry)
+    if missing:
+        _fail(f"missing {sorted(missing)} in {where}")
+    if not isinstance(entry["name"], str) or not entry["name"]:
+        _fail(f"{where}.name must be a non-empty string")
+    if not isinstance(entry["type"], str):
+        _fail(f"{where}.type must be a string")
+    if not isinstance(entry["required"], bool):
+        _fail(f"{where}.required must be a boolean")
+    if "read_only" in entry and not isinstance(entry["read_only"], bool):
+        _fail(f"{where}.read_only must be a boolean")
+    if "reason" in entry and not isinstance(entry["reason"], str):
+        _fail(f"{where}.reason must be a string")
+
+
+def _check_number(value, where, *, minimum=None, positive=False):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        _fail(f"{where} must be a number")
+    if value != value or value in (float("inf"), float("-inf")):
+        _fail(f"{where} must be finite")
+    if positive:
+        if value <= 0:
+            _fail(f"{where} must be > 0")
+    elif minimum is not None and value < minimum:
+        _fail(f"{where} must be >= {minimum}")
+
+
+def validate_plan_document(document):
+    """Strictly validate a flow-plan/3 document; return it."""
+    _check_keys(document, _PLAN_KEYS, "document")
+    missing = _PLAN_KEYS - set(document)
+    if missing:
+        _fail(f"missing {sorted(missing)}")
+    if document["schema"] != SCHEMA:
+        _fail(f"schema must be {SCHEMA!r}, got {document['schema']!r}")
+    if not isinstance(document["parameters"], list):
+        _fail("parameters must be a list")
+    for index, entry in enumerate(document["parameters"]):
+        _check_param(entry, f"parameters[{index}]")
+    if not isinstance(document["nodes"], list):
+        _fail("nodes must be a list")
+    node_ids = set()
+    for index, entry in enumerate(document["nodes"]):
+        where = f"nodes[{index}]"
+        _check_keys(entry, _NODE_KEYS, where)
+        if _NODE_KEYS - set(entry):
+            _fail(f"missing {sorted(_NODE_KEYS - set(entry))} in {where}")
+        if isinstance(entry["id"], bool) or not isinstance(entry["id"], int) or entry["id"] < 0:
+            _fail(f"{where}.id must be a non-negative integer")
+        if entry["id"] in node_ids:
+            _fail(f"duplicate node id {entry['id']}")
+        node_ids.add(entry["id"])
+        if not isinstance(entry["name"], str) or not entry["name"]:
+            _fail(f"{where}.name must be a non-empty string")
+        if entry["kind"] not in ("node", "gather"):
+            _fail(f"{where}.kind must be 'node' or 'gather'")
+        if not isinstance(entry["path"], list) or not all(
+            isinstance(part, str) for part in entry["path"]
+        ):
+            _fail(f"{where}.path must be a list of strings")
+        if (
+            isinstance(entry["instance"], bool)
+            or not isinstance(entry["instance"], int)
+            or entry["instance"] < 1
+        ):
+            _fail(f"{where}.instance must be a positive integer")
+        if not isinstance(entry["auto_resolve"], bool):
+            _fail(f"{where}.auto_resolve must be a boolean")
+        policy = entry["policy"]
+        _check_keys(policy, _POLICY_KEYS, f"{where}.policy")
+        if _POLICY_KEYS - set(policy):
+            _fail(f"missing {sorted(_POLICY_KEYS - set(policy))} in {where}.policy")
+        if (
+            isinstance(policy["retries"], bool)
+            or not isinstance(policy["retries"], int)
+            or policy["retries"] < 0
+        ):
+            _fail(f"{where}.policy.retries must be a non-negative integer")
+        _check_number(
+            policy["retry_delay_seconds"], f"{where}.policy.retry_delay_seconds", minimum=0
         )
-    if not has_path:
-        return [node_entry for node_entry in nodes if node_entry["name"] == name]
-
-    path = entry["path"]
-    if not isinstance(path, (list, tuple)) or not all(isinstance(part, str) for part in path):
-        raise ValueError(f"path for node {name!r} must be a list or tuple of strings")
-    instance = entry["instance"]
-    if isinstance(instance, bool) or not isinstance(instance, int) or instance <= 0:
-        raise ValueError(f"instance for node {name!r} must be a positive integer")
-
-    selected = [
-        node_entry
-        for node_entry in nodes
-        if node_entry["name"] == name
-        and tuple(node_entry["path"]) == tuple(path)
-        and node_entry["instance"] == instance
-    ]
-    if not selected:
-        raise ValueError(
-            f"unknown node identity (name={name!r}, path={list(path)!r}, "
-            f"instance={instance}) in override"
-        )
-    return selected
+        if policy["timeout"] is not None:
+            _check_number(policy["timeout"], f"{where}.policy.timeout", positive=True)
+        if not isinstance(entry["params"], list):
+            _fail(f"{where}.params must be a list")
+        for pindex, param in enumerate(entry["params"]):
+            _check_param(param, f"{where}.params[{pindex}]")
+    if not isinstance(document["edges"], list):
+        _fail("edges must be a list")
+    for index, edge in enumerate(document["edges"]):
+        where = f"edges[{index}]"
+        _check_keys(edge, _EDGE_KEYS, where)
+        if _EDGE_REQUIRED - set(edge):
+            _fail(f"missing {sorted(_EDGE_REQUIRED - set(edge))} in {where}")
+        for key in ("from", "to"):
+            if isinstance(edge[key], bool) or not isinstance(edge[key], int):
+                _fail(f"{where}.{key} must be an integer")
+            if edge[key] not in node_ids:
+                _fail(f"{where}.{key} references unknown node id {edge[key]}")
+        if "param" in edge and edge["param"] is not None and not isinstance(edge["param"], str):
+            _fail(f"{where}.param must be a string or null")
+    return document
 
 
-def apply_override(document: dict, override: dict) -> dict:
-    """Merge ``override`` values into a deep copy of ``document``.
-
-    ``override`` is a partial document: root parameters match by name; a node
-    entry matches its ``name`` and, when it also carries ``path`` and
-    ``instance``, one occurrence identified by that canonical identity.
-    Omitting both keeps the legacy name-wide behavior (every occurrence);
-    providing only one is an error.  ``options`` is a partial merge.  An
-    unknown root param, node, node identity, node param, policy key, or
-    option key raises ``ValueError`` before any execution.  The input
-    document is not mutated.
-    """
-    result = copy.deepcopy(document)
-
-    root_params = {p["name"]: p for p in result["parameters"]}
-    for entry in override.get("parameters", ()):
-        name = entry.get("name")
-        if name is None or name not in root_params:
-            raise ValueError(f"unknown root parameter {name!r} in override")
-        root_params[name]["value"] = entry["value"]
-
-    node_names = {entry["name"] for entry in result["nodes"]}
-    for entry in override.get("nodes", ()):
-        name = entry.get("name")
-        if name is None or name not in node_names:
-            raise ValueError(f"unknown node {name!r} in override")
-        selected = _select_override_nodes(result["nodes"], entry, name)
-        params_by_name: dict[str, list[dict]] = {}
-        for node_entry in selected:
-            for param in node_entry["params"]:
-                params_by_name.setdefault(param["name"], []).append(param)
-        for spec in entry.get("params", ()):
-            param_name = spec.get("name")
-            targets = params_by_name.get(param_name)
-            if param_name is None or not targets:
-                raise ValueError(f"unknown parameter {param_name!r} on node {name!r} in override")
-            for target in targets:
-                target["value"] = spec["value"]
-
-        if "policy" in entry:
-            policy_override = entry["policy"]
-            if not isinstance(policy_override, dict):
-                raise ValueError(f"policy override for node {name!r} must be a dict")
-            unknown = set(policy_override) - set(_POLICY_FIELDS)
-            if unknown:
-                raise ValueError(
-                    f"unknown policy key(s) {sorted(unknown)} on node {name!r} in override"
-                )
-            for node_entry in selected:
-                merged = {**node_entry.get("policy", {}), **policy_override}
-                policy = NodePolicy(**merged)
-                node_entry["policy"] = {
-                    "retries": policy.retries,
-                    "retry_delay_seconds": policy.retry_delay_seconds,
-                    "timeout": policy.timeout,
-                }
-
-    if "options" in override:
-        options_override = override["options"]
-        if not isinstance(options_override, dict):
-            raise ValueError("options override must be a dict")
-        unknown = set(options_override) - set(_DOCUMENT_OPTION_FIELDS)
-        if unknown:
-            raise ValueError(f"unknown option key(s) {sorted(unknown)} in override")
-        merged_options = {**_default_document_options(), **result.get("options", {})}
-        merged_options.update(options_override)
-        RunOptions(**merged_options)  # validate the merged values
-        result["options"] = {name: merged_options[name] for name in _DOCUMENT_OPTION_FIELDS}
-
-    return result
-
-
-def _decode_value(value, type_name):
-    """Decode a ``jsonable`` Path payload back to :class:`Path` when the type says so."""
+def decode_value(value, type_name):
+    """Decode a jsonable Path object back to ``Path`` when the type says so."""
     type_name = type_name if isinstance(type_name, str) else ""
     if isinstance(value, dict) and "path" in value and "sha256" in value:
         if type_name.endswith("Path") or not type_name:
@@ -370,109 +248,20 @@ def _decode_value(value, type_name):
     return value
 
 
-def _decode_parameters(entries) -> dict:
-    """``{param_name: decoded value}`` for one parameter list."""
-    values = {}
-    for entry in entries:
-        values[entry["name"]] = _decode_value(entry.get("value"), entry.get("type"))
-    return values
-
-
-def _document_key(entry: dict) -> str | NodeIdentity:
-    """A document entry's overriding key: identity when it carries both fields."""
-    if "path" in entry and "instance" in entry:
-        return NodeIdentity(entry["name"], entry["path"], entry["instance"])
-    return entry["name"]
-
-
-def _node_registry(document: dict) -> dict:
-    """The injection registry ``{key: {param: value}}`` (later occurrence wins).
-
-    An entry carrying ``path`` and ``instance`` is keyed by its canonical
-    identity, targeting one occurrence; a legacy entry without them is keyed
-    by node name and reaches every occurrence of that name.
-    """
-    registry: dict = {}
-    for entry in document.get("nodes", ()):
-        reg = registry.setdefault(_document_key(entry), {})
-        for p in entry.get("params", ()):
-            reg[p["name"]] = _decode_value(p.get("value"), p.get("type"))
-    return registry
-
-
-def _node_policies(document: dict) -> dict:
-    """The document's per-node policies, keyed by identity when present, else name."""
-    policies = {}
-    for entry in document.get("nodes", ()):
-        policy = entry.get("policy")
-        if not policy:
-            continue
-        unknown = set(policy) - set(_POLICY_FIELDS)
-        if unknown:
-            raise ValueError(
-                f"unknown policy key(s) {sorted(unknown)} on node {entry['name']!r} in document"
-            )
-        policies[_document_key(entry)] = NodePolicy(**policy)
-    return policies
-
-
-def execute_plan(
-    node: NodeFunction,
-    document: dict,
-    *,
-    options: RunOptions | None = None,
-    log=None,
-) -> Run:
-    """Execute a flow-plan/2 ``document`` against ``node`` and return its :class:`Run`.
-
-    Decodes ``{"path": ..., "sha256": ...}`` values back to :class:`Path`,
-    binds the root parameters (so a root parameter named ``options`` travels
-    positionally), applies the document's per-node policies, and builds
-    ``RunOptions`` from the document's ``options`` block.  ``options=``
-    overlays its non-``UNSET`` fields; ``log=`` overrides the log directory.
-    ``log=None`` means "do not override" (``RunOptions`` resolves ``"runs"``).
-    """
-    if not isinstance(node, NodeFunction):
-        raise TypeError(f"execute_plan() expects a @node function, got {node!r}")
-    if not isinstance(document, dict):
-        raise TypeError(f"document must be a plan dict, got {document!r}")
-    if document.get("schema") != PLAN_SCHEMA:
-        raise ValueError(
-            f"plan document schema must be {PLAN_SCHEMA!r}, got {document.get('schema')!r}"
-        )
-    if options is not None and not isinstance(options, RunOptions):
-        raise TypeError(f"options must be RunOptions or None, got {options!r}")
-
-    root_entries = document.get("parameters", ())
-    root_values = _decode_parameters(root_entries)
-    missing = [
-        entry["name"]
-        for entry in root_entries
-        if entry.get("required") and root_values.get(entry["name"]) is None
-    ]
-    if missing:
-        raise ValueError(f"missing required root parameter(s): {', '.join(missing)}")
-
-    merged = _default_document_options()
-    for name in _DOCUMENT_OPTION_FIELDS:
-        if name in document.get("options", {}):
-            merged[name] = document["options"][name]
-    if options is not None:
-        for field in (*_DOCUMENT_OPTION_FIELDS, "log"):
-            value = getattr(options, field)
-            if value is not UNSET:
-                merged[field] = value
-        for field in ("name", "pool", "node_defaults"):
-            value = getattr(options, field)
-            if value is not UNSET:
-                merged[field] = value
-    if log is not None:
-        merged["log"] = log
-
-    run_options = RunOptions(
-        **merged,
-        parameters=_node_registry(document),
-        node_policies=_node_policies(document),
-    )
-    args, kwargs = bind_flow_inputs(node.fn, root_values)
-    return execute_flow(node, *args, options=run_options, **kwargs)
+def decode_plan(document):
+    """Return a deep copy of a validated plan with Path values decoded."""
+    out = json.loads(json.dumps(document))
+    for entry in out["parameters"]:
+        type_name = entry.get("type")
+        if "default" in entry:
+            entry["default"] = decode_value(entry["default"], type_name)
+        if "value" in entry:
+            entry["value"] = decode_value(entry["value"], type_name)
+    for entry in out["nodes"]:
+        for param in entry.get("params", ()):
+            type_name = param.get("type")
+            if "default" in param:
+                param["default"] = decode_value(param["default"], type_name)
+            if "value" in param:
+                param["value"] = decode_value(param["value"], type_name)
+    return out

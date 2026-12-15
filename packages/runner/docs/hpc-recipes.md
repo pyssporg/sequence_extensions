@@ -45,29 +45,30 @@ plans/
 - **Look before you run**: `--list` shows the nodes in the module with their docstrings; `--flow NAME` selects the root.
 - **Varying inputs per invocation** means one plan per variant — values come from the document, there is no `--set` flag. Edit the plan, re-export, or run it with a different file.
 - **Flow selection stays external**: the same plan can run a module's root through `--flow`, because the document does not store it.
-- **Store logs as golden files**: `fixed_clock: true` in the plan's `options` makes an identical run produce a byte-identical log (pinned run id, pinned timing, canonical record and nested-key order, strict JSON) — commit it, and re-running the pipeline leaves git clean. Fixed runs are exclusive, so generate reference files sequentially.
+- **Store logs as golden files**: run the same flow through a `FlowExecutor(fixed_clock=True)` from host code; an identical run produces a byte-identical log (pinned run id, pinned timing, canonical record and nested-key order, strict JSON) — commit it, and re-running the pipeline leaves git clean. Fixed runs are exclusive, so generate reference files sequentially.
 
 ## Embedded in an application
 
-The engine is a library: no service to run, no threads started at import, no dependencies beyond Python. Call `execute_flow` where the run belongs; the returned `Run` carries the verdict.
+The engine is a library: no service to run, no threads started at import, no dependencies beyond Python. Use a `FlowExecutor` where the run belongs: `construct` builds the graph, and `run` returns the `Run` carrying the verdict.
 
 ```python
 # app.py
-from sequence_extensions.flow import RunOptions, execute_flow
+from sequence_extensions.flow import FlowExecutor
 
 from mypackage.flows import campaign
 
-run = execute_flow(campaign, cases_dir="cases", options=RunOptions(log="runs"))
+with FlowExecutor(log="runs") as flow:
+    run = flow.run(flow.construct(campaign, cases_dir="cases"))
 if run.status != "ok":
     raise RuntimeError(f"campaign failed, see {run.log}")
 archive(run.log)  # keep the JSONL beside app data
 ```
 
-- **No global state, no import-order constraint**: options travel with the call; two runs can use different pools/logs/summaries in the same process.
-- **Scoped by construction**: per-tenant or per-request settings are just different `RunOptions` values — there is no `configure()` to leak into the next caller.
-- **Quiet when unwanted**: `log=None` disables run logging — tests and short-lived jobs keep the disk clean.
-- **Determinism holds**: option values never enter run-log records, so identical code and inputs still diff identical.
-- **Failures carry the account**: `execute_flow` raises with `.run` attached, so a host can log the status, duration, and log path while still propagating the exception.
+- **No global state, no import-order constraint**: executor settings travel with the `FlowExecutor`; two runs can use different pools/logs/summaries in the same process.
+- **Scoped by construction**: per-tenant or per-request settings are just different `FlowExecutor` values — there is no `configure()` to leak into the next caller.
+- **Quiet when unwanted**: `FlowExecutor(log=None)` disables run logging — tests and short-lived jobs keep the disk clean.
+- **Determinism holds**: executor settings never enter run-log records, so identical code and inputs still diff identical.
+- **Failures carry the account**: `run` raises with `.run` attached, so a host can log the status, duration, and log path while still propagating the exception.
 - Nodes needing open connections or custom objects are called directly like this; the runner is the convenience for JSON-shaped inputs.
 
 ## Wrapping an external simulator (recipe)
@@ -83,7 +84,7 @@ The engine is deliberately stdlib-only: no subprocess helpers, no FMI bindings, 
 import subprocess
 from pathlib import Path
 
-from sequence_extensions.flow import RunOptions, execute_flow, gather, node
+from sequence_extensions.flow import FlowExecutor, gather, node
 
 
 @node(retries=2, retry_delay_seconds=5.0, timeout=330.0)
@@ -109,7 +110,8 @@ def campaign(model: str, stop_times: list, workdir: Path) -> list:
     return gather(futures)
 
 
-run = execute_flow(campaign, model, stop_times, workdir, options=RunOptions(log="runs"))
+with FlowExecutor(log="runs") as flow:
+    run = flow.run(flow.construct(campaign, model, stop_times, workdir))
 ```
 
 Use both timeouts: the subprocess timeout kills the tool; the node `timeout=` is the campaign-level backstop (it abandons the attempt and retries — see the mechanics above).

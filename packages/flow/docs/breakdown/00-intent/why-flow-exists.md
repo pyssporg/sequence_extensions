@@ -22,10 +22,10 @@ JSON-lines log that carries the policy a step declared and the identity of every
 attempt. `futures` resolves the order; `flow` adds the run around it and keeps each
 step an ordinary function, so no second execution model appears.
 
-A run opens with `execute_flow`, returns a `Run`, and writes the log as JSON
+A flow graph is constructed by a `FlowExecutor`, a run returns a `Run`, and writes the log as JSON
 lines: `run_start`, one `node` record per attempt, then `run_end`. The `@node`
 policy — `retries`, `retry_delay_seconds`, `timeout` — is resolved through
-`RunOptions` and `NodePolicy` at run time, and each `node` record carries that
+executor keywords, `@node` keywords, and plan/override policy, and each `node` record carries that
 effective policy beside the attempt's `path`, `instance`, and `attempt`. A reader
 can say, from the log alone, which occurrence ran, under what policy, and how
 many attempts it took.
@@ -48,8 +48,8 @@ The same guarantees serve two users:
 | Flow author | Policy, dependency edges, one run log | Scheduling, packaging, a user interface |
 | Host embedder | The engine API in another tool | A command line, a user interface |
 
-The construct-only pass keeps that shape before execution: `plan_document` yields
-the `flow-plan/2` document of the DAG and its resolved policy without running a
+The graph document keeps that shape before execution: `FlowExecutor.export`
+yields the `flow-plan/3` document of the graph and its resolved policy
 node, and `execute_plan` runs that document, so the pre-run plan and the post-run
 log describe one campaign.
 

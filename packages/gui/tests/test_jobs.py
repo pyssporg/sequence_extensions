@@ -234,11 +234,10 @@ def test_request_file_is_worker_contract(tmp_path: Path, fake_worker: Path) -> N
     async def run() -> None:
         manager = make_manager(tmp_path, fake_worker)
         plan = {
-            "schema": "flow-plan/2",
+            "schema": "flow-plan/3",
             "parameters": [{"name": "n", "type": "int", "value": 3}],
             "nodes": [],
             "edges": [],
-            "options": {"max_workers": 2},
         }
         job_id = await manager.start(JobRequest(flow_file="flow.py", flow_name="root", plan=plan))
         status = await wait_for(lambda: terminal_status(manager, job_id))

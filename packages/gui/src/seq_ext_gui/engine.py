@@ -1,13 +1,14 @@
 """Plan and execute a flow module inside the worker process.
 
-The only configuration artifact is the engine's ``flow-plan/2`` JSON document.
-This module imports ``sequence_extensions`` and user flow code; the web process
-talks to it through :mod:`seq_ext_gui.worker`.
+The only configuration artifact is the engine's ``flow-plan/3`` graph
+document.  This module imports ``sequence_extensions`` and user flow code; the
+web process talks to it through :mod:`seq_ext_gui.worker`.
 """
 
 from __future__ import annotations
 
 import contextlib
+import copy
 import inspect
 import json
 import math
@@ -16,11 +17,6 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from sequence_extensions.flow import (
-    NodeFunction,
-    RunOptions,
-    apply_override,
-)
 from sequence_extensions.flow_runner import find_nodes
 from sequence_extensions.flow_runner.headless import (
     HeadlessRun,
@@ -31,7 +27,6 @@ from sequence_extensions.flow_runner.headless import (
 )
 
 from .contracts import (
-    PLAN_SCHEMA,
     NodeCard,
     ParamSpec,
     RunResult,
@@ -42,7 +37,7 @@ from .contracts import (
     encode_value,
     to_document,
 )
-from .schema import is_complete_document, validate_plan
+from .schema import is_complete_document, schema_marker, validate_plan
 
 
 class EngineError(ValueError):
@@ -79,14 +74,17 @@ def plan(request: WorkerRequest) -> WorkerResult:
         if seed is not None:
             override, seed_warnings = _override_from_seed(seed, fresh, root_kwargs)
             warnings.extend(seed_warnings)
-            raw_options = seed.get("options")
-            if raw_options:
-                _run_options(seed)  # validate through the engine's RunOptions
-                override["options"] = dict(raw_options)
             if override:
-                document = apply_override(fresh, override)
+                document = run_flow(
+                    module,
+                    flow_name=selected,
+                    document=fresh,
+                    overrides=[override],
+                    cwd=flow_file.parent,
+                    plan_only=True,
+                ).document
         validate_plan(document)
-        wire_plan, wire_warnings = _wire_plan(fresh, values=document)
+        wire_plan, wire_warnings = _wire_plan(document)
         warnings.extend(wire_warnings)
         return WorkerResult(
             ok=True,
@@ -175,12 +173,7 @@ def execute(request: WorkerRequest) -> WorkerResult:
 # ---------------------------------------------------------------- #
 # Plan-document seeding
 # ---------------------------------------------------------------- #
-def _run_options(document: dict[str, Any] | None) -> RunOptions:
-    raw = (document or {}).get("options") or {}
-    return RunOptions(**raw)
-
-
-def _root_values(fn: NodeFunction, document: dict[str, Any] | None) -> dict[str, Any]:
+def _root_values(fn: Any, document: dict[str, Any] | None) -> dict[str, Any]:
     """Decode root parameters from the seed document into keyword arguments."""
     signature = inspect.signature(fn.fn)
     params = [
@@ -223,8 +216,7 @@ def _override_from_seed(
     instance)``.  A seed node without that identity (a legacy plan) or with an
     identity the fresh plan no longer contains is skipped with a warning;
     there is no name-wide fallback.  Only values that differ from the fresh
-    plan are emitted, so unchanged defaults are not pinned.  Root parameters
-    keep their existing name-keyed behavior.
+    plan are emitted, so unchanged defaults are not pinned.
     """
     override: dict[str, Any] = {}
     warnings: list[str] = []
@@ -271,9 +263,19 @@ def _override_from_seed(
                     "exists in the re-planned flow; skipped"
                 )
                 continue
-            value = decode_value(param.get("value"), fresh_param.get("type", ""))
-            if value != fresh_param.get("value"):
-                params.append({"name": param_name, "value": value})
+            type_hint = fresh_param.get("type", "")
+            seed_value = decode_value(param.get("value"), type_hint)
+            fresh_value = decode_value(fresh_param.get("value"), type_hint)
+            if seed_value == fresh_value:
+                continue
+            if fresh_param.get("read_only"):
+                reason = fresh_param.get("reason") or "read-only"
+                warnings.append(
+                    f"parameter {param_name} on node {name} #{instance} is read-only "
+                    f"({reason}); skipped"
+                )
+                continue
+            params.append({"name": param_name, "value": seed_value})
 
         spec: dict[str, Any] = {"name": name, "path": path, "instance": instance}
         if params:
@@ -405,104 +407,39 @@ def _annotation_name(annotation: Any) -> str:
 
 
 # ---------------------------------------------------------------- #
-# Wire plan and the documented editability heuristic
+# Wire plan annotation
 # ---------------------------------------------------------------- #
-def _wire_plan(
-    document: dict[str, Any], *, values: dict[str, Any] | None = None
-) -> tuple[dict[str, Any], list[str]]:
-    """Annotate ``document`` for the wire, taking values from ``values``."""
+def _wire_plan(document: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Annotate the engine document for the wire; engine fields stay intact."""
     warnings: list[str] = []
-    value_document = values if values is not None else document
-    value_parameters = {
-        param["name"]: param.get("value") for param in value_document.get("parameters", ())
-    }
-    value_nodes = value_document.get("nodes", ())
-
-    nodes: list[dict[str, Any]] = []
-
-    for index, entry in enumerate(document.get("nodes", ())):
-        value_entry = value_nodes[index] if index < len(value_nodes) else entry
-        value_params = {
-            param["name"]: param.get("value") for param in value_entry.get("params", ())
-        }
-        params = []
-        if entry.get("kind") != "gather":
-            for raw in entry.get("params", ()):
-                params.append(_node_param(raw, value_params.get(raw["name"], raw.get("value"))))
-        nodes.append(
-            {
-                "id": entry["id"],
-                "name": entry["name"],
-                "kind": entry.get("kind", "node"),
-                "path": list(entry.get("path", ())),
-                "instance": entry.get("instance", 1),
-                "policy": dict(value_entry.get("policy") or {}),
-                "params": params,
-            }
-        )
-
-    wire_plan = {
-        "schema": value_document.get("schema", PLAN_SCHEMA),
-        "parameters": [
-            _root_param(raw, value_parameters.get(raw["name"], raw.get("value")))
-            for raw in document.get("parameters", ())
-        ],
-        "nodes": nodes,
-        "edges": [
-            {"from": edge.get("from", edge.get("source")), "to": edge.get("to", edge.get("target"))}
-            for edge in document.get("edges", ())
-        ],
-        "options": dict(value_document.get("options") or {}),
-    }
-    return wire_plan, warnings
-
-
-def _root_param(raw: dict[str, Any], value: Any) -> dict[str, Any]:
-    encoded, _editable, note = encode_value(value)
-    default, _default_editable, _default_note = encode_value(raw.get("default"))
-    return annotate_param(
+    wire = copy.deepcopy(document)
+    wire["schema"] = document.get("schema", schema_marker())
+    wire["parameters"] = [_annotate(raw, root=True) for raw in document.get("parameters", ())]
+    wire["nodes"] = [
         {
-            "name": raw["name"],
-            "type": raw.get("type", ""),
-            "required": bool(raw.get("required")),
-            "default": default,
-            "value": encoded,
-        },
-        editable=True,
-        note=note,
-    )
+            **node,
+            "path": list(node.get("path", ())),
+            "params": [_annotate(raw, root=False) for raw in node.get("params", ())],
+        }
+        for node in document.get("nodes", ())
+    ]
+    wire["edges"] = [dict(edge) for edge in document.get("edges", ())]
+    return wire, warnings
 
 
-def _node_param(raw: dict[str, Any], value: Any) -> dict[str, Any]:
-    encoded, encodable, encodable_note = encode_value(value)
-    default, _default_editable, _default_note = encode_value(raw.get("default"))
-    required = bool(raw.get("required"))
-    # Editability comes from the freshly planned code values, not from an
-    # imported edit: an edited-but-re-evaluated parameter stays editable.
-    code_value = raw.get("value")
-
-    if not encodable:
-        editable, note = False, encodable_note
-    elif required and code_value is not None:
-        editable, note = False, "set by flow code"
-    elif not required and code_value == raw.get("default"):
+def _annotate(raw: dict[str, Any], *, root: bool) -> dict[str, Any]:
+    param = dict(raw)
+    if "value" in param:
+        param["value"], _ok, _note = encode_value(param["value"])
+    if "default" in param:
+        param["default"], _ok, _note = encode_value(param["default"])
+    if param.get("read_only"):
+        editable, note = False, param.get("reason") or "read-only"
+    elif root:
         editable, note = True, None
-    elif code_value != raw.get("default"):
-        editable, note = False, "possibly set by flow code"
     else:
         editable, note = True, None
-
-    return annotate_param(
-        {
-            "name": raw["name"],
-            "type": raw.get("type", ""),
-            "required": required,
-            "default": default,
-            "value": encoded,
-        },
-        editable=editable,
-        note=note,
-    )
+    return annotate_param(param, editable=editable, note=note)
 
 
 def _error_result(

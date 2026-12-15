@@ -25,12 +25,12 @@ supervisor thread.
 """
 
 import concurrent.futures
-import concurrent.futures._base
 import multiprocessing
 import pickle
 import threading
 import time
 
+from ._settlement import _finish_cancelled as _cancel_future
 from ._settlement import normalise_exception
 
 __all__ = ["ProcessFuture"]
@@ -43,12 +43,6 @@ _SPAWN = multiprocessing.get_context("spawn")
 # finish interpreter shutdown after it has sent its message.
 _TERMINATE_GRACE = 0.2
 _REAP_GRACE = 0.5
-
-# concurrent.futures.Future's own state names, stable since 3.2. They are
-# needed only to end a *running* future as cancelled, a transition the public
-# API does not expose: ``Future.cancel()`` refuses while the state is RUNNING.
-_RUNNING = concurrent.futures._base.RUNNING
-_CANCELLED_AND_NOTIFIED = concurrent.futures._base.CANCELLED_AND_NOTIFIED
 
 
 def _portable_exception(exc):
@@ -152,6 +146,11 @@ class ProcessFuture(concurrent.futures.Future):
       ``None`` means no limit. The limit applies per attempt.
     - ``retries`` — extra attempts after the first; ``0`` means one attempt.
     - ``retry_delay`` — seconds to wait between attempts.
+    - ``on_attempt`` — optional callback invoked once per attempt as
+      ``on_attempt(attempt, status, error, duration)``, where ``attempt`` is
+      1-based, ``status`` is one of ``"ok"``, ``"error"``, ``"timeout"``, or
+      ``"cancelled"``, ``error`` is the failure or ``None``, and ``duration``
+      is monotonic seconds. An exception raised by the callback is swallowed.
 
     The first attempt starts immediately; ``fn`` and its arguments must be
     picklable. Every attempt failure — an exception, a timeout, a child that
@@ -168,20 +167,29 @@ class ProcessFuture(concurrent.futures.Future):
     terminates a straggler.
     """
 
-    def __init__(self, fn, *args, timeout=None, retries=0, retry_delay=0.0, **kwargs):
+    def __init__(
+        self, fn, *args, timeout=None, retries=0, retry_delay=0.0, on_attempt=None, **kwargs
+    ):
         super().__init__()
         if not callable(fn):
             raise TypeError(f"fn must be callable, got {type(fn).__name__}")
+        if on_attempt is not None and not callable(on_attempt):
+            raise TypeError(f"on_attempt must be callable, got {type(on_attempt).__name__}")
         self._fn = fn
         self._args = args
         self._kwargs = kwargs
         self._timeout = _positive_or_none(timeout, "timeout")
         self._retries = _attempt_count(retries)
         self._retry_delay = _non_negative(retry_delay, "retry_delay")
+        self._on_attempt = on_attempt
         self.attempts = 0
         self._cancel_event = threading.Event()
         self._proc = None
         self._proc_lock = threading.Lock()
+        self._report_lock = threading.Lock()
+        self._active_attempt = None
+        self._attempt_started = None
+        self._attempt_reported = False
         threading.Thread(target=self._supervise, name="process-future", daemon=True).start()
 
     # ------------------------------------------------------------ #
@@ -202,10 +210,34 @@ class ProcessFuture(concurrent.futures.Future):
     def kill(self) -> None:
         """Kill the current child, if any; the future then ends cancelled."""
         self._cancel_event.set()
+        claimed = self._claim_cancelled_report()
         with self._proc_lock:
             proc = self._proc
         if proc is not None:
             _terminate(proc)
+        if claimed is not None:
+            attempt, duration = claimed
+            self._report_attempt(attempt, "cancelled", None, duration)
+
+    # ------------------------------------------------------------ #
+    # Reporting
+    # ------------------------------------------------------------ #
+    def _claim_cancelled_report(self):
+        """Claim the current attempt's report for a cancellation; ``None`` if none."""
+        with self._report_lock:
+            if self._active_attempt is None or self._attempt_reported:
+                return None
+            self._attempt_reported = True
+            return (self._active_attempt, time.monotonic() - self._attempt_started)
+
+    def _report_attempt(self, attempt, status, error, duration) -> None:
+        callback = self._on_attempt
+        if callback is None:
+            return
+        try:
+            callback(attempt, status, error, duration)
+        except BaseException:
+            pass  # a reporting failure must never affect settlement or retry
 
     # ------------------------------------------------------------ #
     # Supervision
@@ -221,15 +253,45 @@ class ProcessFuture(concurrent.futures.Future):
                     self._finish_cancelled()
                     return
                 self.attempts = attempt
+                started = time.monotonic()
+                with self._report_lock:
+                    self._active_attempt = attempt
+                    self._attempt_started = started
+                    self._attempt_reported = False
                 kind, payload = self._run_attempt()
+                with self._report_lock:
+                    should_report = not self._attempt_reported
+                    if should_report:
+                        self._attempt_reported = True
+                    self._active_attempt = None
+                    self._attempt_started = None
+                if should_report:
+                    if kind == "ok":
+                        status, error = "ok", None
+                    elif kind in ("error", "fatal"):
+                        status, error = "error", payload
+                    elif kind == "timeout":
+                        status, error = "timeout", payload
+                    else:
+                        status, error = "cancelled", None
+                    self._report_attempt(attempt, status, error, time.monotonic() - started)
                 if kind == "ok":
-                    self.set_result(payload)
+                    if self._cancel_event.is_set():
+                        self._finish_cancelled()
+                        return
+                    try:
+                        self.set_result(payload)
+                    except concurrent.futures.InvalidStateError:
+                        pass
                     return
-                if kind == "cancelled":
+                if kind == "cancelled" or self._cancel_event.is_set():
                     self._finish_cancelled()
                     return
                 if kind == "fatal" or attempt == attempts:
-                    self.set_exception(payload)
+                    try:
+                        self.set_exception(payload)
+                    except concurrent.futures.InvalidStateError:
+                        pass
                     return
                 if self._cancel_event.wait(self._retry_delay):
                     self._finish_cancelled()
@@ -243,12 +305,7 @@ class ProcessFuture(concurrent.futures.Future):
 
     def _finish_cancelled(self) -> None:
         """End a running future as cancelled, the transition ``Future`` lacks."""
-        with self._condition:
-            if self._state != _RUNNING:
-                return
-            self._state = _CANCELLED_AND_NOTIFIED
-            self._condition.notify_all()
-        self._invoke_callbacks()
+        _cancel_future(self)
 
     def _run_attempt(self):
         """Run one attempt; return ``(kind, payload)``, never raising."""

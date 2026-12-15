@@ -7,8 +7,8 @@ Run from this directory::
 
 The runner imports this module, discovers the ``@node`` functions, and runs
 the root named by ``--flow`` (``campaign`` here).  The committed ``plan.json``
-is a ``flow-plan/2`` document: it carries the root inputs, every node's
-effective policy, and the run options.  Selection is external, so the same
+is a ``flow-plan/3`` document: it carries the root inputs, every node's
+effective policy, and the edges.  Selection is external, so the same
 plan can run any root the module exposes.
 """
 
@@ -18,7 +18,7 @@ import json
 import time
 from pathlib import Path
 
-from sequence_extensions.flow import current_run, gather, node
+from sequence_extensions.flow import gather, node
 
 
 def _load_case(case_path: Path) -> dict:
@@ -29,9 +29,6 @@ def _load_case(case_path: Path) -> dict:
 @node(retries=1)
 def simulate(case_path: Path, out_dir: Path) -> Path:
     """Double the case value; fail once per case and run to exercise retries."""
-    context = current_run()
-    if context is not None:
-        out_dir = out_dir / context.run_id
     marker = out_dir / "markers" / f"{case_path.stem}.failed-once"
     if not marker.exists():
         marker.parent.mkdir(parents=True, exist_ok=True)

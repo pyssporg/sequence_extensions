@@ -25,9 +25,9 @@ the outcome, and keeps the run log as its artifact.
 run."
 
 **The goal** is to let one plan document per environment or variant carry the
-inputs, step policy, and run options, while the pipeline still decides which
-code, which plan, and which flow apply, so a variant is a different plan and not
-a different flow.
+inputs and step policy, while the pipeline still decides which code, which
+plan, and which flow apply, so a variant is a different plan and not a
+different flow.
 
 **The observable outcome** is that the pipeline starts the selected flow from a
 plan, gets the run's verdict when the process ends, and finds a complete run log

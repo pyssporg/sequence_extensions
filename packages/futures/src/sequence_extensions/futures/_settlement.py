@@ -1,6 +1,27 @@
 """Exception normalisation and future settlement."""
 
 import concurrent.futures
+import concurrent.futures._base
+
+_PENDING = concurrent.futures._base.PENDING
+_RUNNING = concurrent.futures._base.RUNNING
+_CANCELLED_AND_NOTIFIED = concurrent.futures._base.CANCELLED_AND_NOTIFIED
+
+
+def _finish_cancelled(future) -> bool:
+    """Force a pending or running future to cancelled, invoking callbacks once.
+
+    The public ``Future.cancel()`` refuses while the state is RUNNING, which is
+    exactly the transition a process or a graph worker needs when work already
+    started is stopped.  A future already settled or cancelled is left alone.
+    """
+    with future._condition:
+        if future._state not in (_PENDING, _RUNNING):
+            return False
+        future._state = _CANCELLED_AND_NOTIFIED
+        future._condition.notify_all()
+    future._invoke_callbacks()
+    return True
 
 
 def normalise_exception(exc) -> Exception:

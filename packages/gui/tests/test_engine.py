@@ -1,4 +1,4 @@
-"""Engine tests: plan documents (``flow-plan/2``) and plan-based execution."""
+"""Engine tests: plan documents (``flow-plan/3``) and plan-based execution."""
 
 from __future__ import annotations
 
@@ -39,15 +39,16 @@ def test_plan_requires_a_flow_when_ambiguous(sample_project) -> None:
     assert "no flow selected" in (result.error or "")
 
 
-def test_plan_emits_the_v2_document_shape(sample_project, default_options) -> None:
+def test_plan_emits_the_v3_document_shape(sample_project) -> None:
     result = plan(_request(sample_project))
 
     assert result.ok, result.error
     assert result.plan is not None
     document = to_document(result.plan)
-    assert document["schema"] == "flow-plan/2"
+    assert document["schema"] == "flow-plan/3"
     assert "root" not in document
-    assert document["options"] == default_options
+    assert "options" not in document
+    assert all("auto_resolve" in node for node in document["nodes"])
     assert {node["name"] for node in document["nodes"]} >= {"double", "scale", "gather"}
     assert all(node["path"][0] == "root" for node in document["nodes"] if node["name"] != "gather")
     assert {node["instance"] for node in document["nodes"] if node["name"] == "scale"} == {1, 2}
@@ -66,7 +67,7 @@ def test_plan_applies_the_editability_heuristic(sample_project) -> None:
     double = next(node for node in result.plan["nodes"] if node["name"] == "double")
     bound = next(param for param in double["params"] if param["name"] == "x")
     assert bound["editable"] is False
-    assert bound["note"] == "set by flow code"
+    assert bound["note"] == "the code passes this value explicitly"
 
     # Instances are edited independently, so no name-fan-out warning remains.
     assert not any("every instance" in warning for warning in result.warnings)
@@ -74,7 +75,7 @@ def test_plan_applies_the_editability_heuristic(sample_project) -> None:
 
 def test_plan_imports_a_hand_written_document(sample_project) -> None:
     seed = {
-        "schema": "flow-plan/2",
+        "schema": "flow-plan/3",
         "parameters": [{"name": "n", "type": "int", "required": False, "default": 2, "value": 3}],
         "nodes": [
             {
@@ -86,7 +87,6 @@ def test_plan_imports_a_hand_written_document(sample_project) -> None:
             }
         ],
         "edges": [],
-        "options": {"max_workers": 4, "summary": True},
     }
 
     result = plan(_request(sample_project, plan=seed))
@@ -96,9 +96,7 @@ def test_plan_imports_a_hand_written_document(sample_project) -> None:
     document = to_document(result.plan)
     parameters = {param["name"]: param["value"] for param in document["parameters"]}
     assert parameters["n"] == 3
-    assert document["options"]["max_workers"] == 4
-    assert document["options"]["summary"] is True
-    assert document["options"]["fixed_clock"] is False
+    assert "options" not in document
 
     scale_instances = [node for node in result.plan["nodes"] if node["name"] == "scale"]
     assert len(scale_instances) == 3
@@ -130,7 +128,8 @@ def test_override_targets_the_selected_identity_only(sample_project) -> None:
     selected = next(
         node for node in seed["nodes"] if node["name"] == "scale" and node["instance"] == 1
     )
-    selected["params"][0]["value"] = 10
+    factor = next(param for param in selected["params"] if param["name"] == "factor")
+    factor["value"] = 10
     selected["policy"]["retries"] = 2
 
     override, warnings = _override_from_seed(seed, document, {})
@@ -161,7 +160,7 @@ def test_override_skips_unchanged_values(sample_project) -> None:
 
 def test_stale_identity_is_warned_and_not_applied_name_wide(sample_project) -> None:
     seed = {
-        "schema": "flow-plan/2",
+        "schema": "flow-plan/3",
         "nodes": [
             {
                 "name": "scale",
@@ -191,7 +190,7 @@ def test_stale_identity_is_warned_and_not_applied_name_wide(sample_project) -> N
 
 def test_legacy_node_seed_is_skipped_with_a_warning(sample_project) -> None:
     seed = {
-        "schema": "flow-plan/2",
+        "schema": "flow-plan/3",
         "parameters": [{"name": "n", "type": "int", "required": False, "default": 2, "value": 3}],
         "nodes": [
             {
@@ -218,11 +217,11 @@ def test_legacy_node_seed_is_skipped_with_a_warning(sample_project) -> None:
         assert factor["value"] == 1
 
 
-def test_plan_rejects_a_non_v2_seed(sample_project) -> None:
-    result = plan(_request(sample_project, plan={"schema": "flow-plan/1"}))
+def test_plan_rejects_a_non_v3_seed(sample_project) -> None:
+    result = plan(_request(sample_project, plan={"schema": "flow-plan/2"}))
 
     assert result.ok is False
-    assert "flow-plan/2" in (result.error or "")
+    assert "flow-plan/3" in (result.error or "")
 
 
 def test_plan_reports_missing_required_root_input(sample_project) -> None:
@@ -240,7 +239,7 @@ def test_plan_reports_missing_required_root_input(sample_project) -> None:
 
 def test_plan_rejects_unknown_root_parameters(sample_project) -> None:
     seed = {
-        "schema": "flow-plan/2",
+        "schema": "flow-plan/3",
         "parameters": [{"name": "bogus", "value": 1}],
     }
 
@@ -252,7 +251,7 @@ def test_plan_rejects_unknown_root_parameters(sample_project) -> None:
 
 def test_plan_round_trips_a_path_parameter(sample_project) -> None:
     seed = {
-        "schema": "flow-plan/2",
+        "schema": "flow-plan/3",
         "parameters": [
             {
                 "name": "cases_dir",
@@ -382,7 +381,7 @@ def test_discover_rejects_a_non_python_file(sample_project) -> None:
     assert ".py" in (result.error or "")
 
 
-def test_execute_round_trips_the_plan_document(sample_project, sample_plan) -> None:
+def test_execute_round_trips_the_plan(sample_project, sample_plan) -> None:
     document = json.loads(json.dumps(sample_plan))
     log_dir = sample_project.root / "logs"
 

@@ -17,11 +17,10 @@ from seq_ext_gui.app import create_app
 from seq_ext_gui.jobs import JobManager
 
 MINIMAL_PLAN: dict[str, Any] = {
-    "schema": "flow-plan/2",
+    "schema": "flow-plan/3",
     "parameters": [],
     "nodes": [],
     "edges": [],
-    "options": {},
 }
 
 TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
@@ -77,6 +76,19 @@ def test_health(client: TestClient, sample_project) -> None:
     assert body["project_root"] == str(sample_project.root)
 
 
+def test_schema_form_comes_from_the_engine_artifact(client: TestClient) -> None:
+    response = client.get("/api/schema")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["schema"] == "flow-plan/3"
+    assert [field["name"] for field in body["policy"]] == [
+        "retries",
+        "retry_delay_seconds",
+        "timeout",
+    ]
+    assert "read_only" in {field["name"] for field in body["param"]}
+
+
 def test_static_assets_are_not_cached(client: TestClient) -> None:
     for name in ("app.js", "graph.js", "styles.css"):
         response = client.get(f"/static/{name}")
@@ -98,7 +110,7 @@ def test_file_reads_plans_and_flow_modules(client: TestClient, sample_project) -
     plan_path = sample_project.write_plan(MINIMAL_PLAN)
     response = client.get("/api/file", params={"path": plan_path.name})
     assert response.status_code == 200
-    assert json.loads(response.json()["content"])["schema"] == "flow-plan/2"
+    assert json.loads(response.json()["content"])["schema"] == "flow-plan/3"
 
     response = client.get("/api/file", params={"path": "flow.py"})
     assert response.status_code == 200
@@ -117,7 +129,7 @@ def test_put_file_route_is_removed(client: TestClient) -> None:
     response = client.put(
         "/api/file",
         params={"path": "plan.json"},
-        json={"content": '{"schema": "flow-plan/2"}'},
+        json={"content": '{"schema": "flow-plan/3"}'},
     )
     assert response.status_code == 405
 
@@ -154,10 +166,8 @@ def test_evaluate_returns_the_worker_result(client: TestClient) -> None:
     assert body["ok"] is True
     assert body["mode"] == "plan"
     assert body["flow_name"] == "root"
-    assert body["plan"]["schema"] == "flow-plan/2"
-    # PlanOptions fills concrete defaults for a document that omitted them.
-    assert body["plan"]["options"]["max_workers"] == 16
-    assert body["plan"]["options"]["timeout"] is None
+    assert body["plan"]["schema"] == "flow-plan/3"
+    assert "options" not in body["plan"]
 
 
 def test_discover_returns_node_cards(client: TestClient) -> None:
@@ -286,18 +296,17 @@ def test_evaluate_sample_project_with_real_worker(sample_project) -> None:
     body = response.json()
     assert body["ok"] is True, body
     assert body["plan"] is not None
-    assert body["plan"]["schema"] == "flow-plan/2"
+    assert body["plan"]["schema"] == "flow-plan/3"
     assert {param["name"] for param in body["plan"]["parameters"]} == {"n", "factor"}
 
 
 @pytest.mark.integration
 def test_execute_round_trips_an_imported_plan(sample_project) -> None:
     seed = {
-        "schema": "flow-plan/2",
+        "schema": "flow-plan/3",
         "parameters": [{"name": "n", "type": "int", "required": False, "default": 2, "value": 2}],
         "nodes": [],
         "edges": [],
-        "options": {"max_workers": 1},
     }
 
     with TestClient(create_app(sample_project.root)) as test_client:
@@ -308,7 +317,8 @@ def test_execute_round_trips_an_imported_plan(sample_project) -> None:
         assert response.status_code == 200
         planned = response.json()
         assert planned["ok"] is True, planned
-        assert planned["plan"]["options"]["max_workers"] == 1
+        assert planned["plan"]["schema"] == "flow-plan/3"
+        assert "options" not in planned["plan"]
 
         response = test_client.post(
             "/api/execute",

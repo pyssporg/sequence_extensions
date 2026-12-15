@@ -2,32 +2,32 @@
 id: INFO-015
 type: info
 title: Node body and future consumption
-summary: A node body cannot consume a pending future in place — no mid-body await, no .result(), no iteration — so a fan-out list is concrete inside the body and the supported fan-out hands the producer's future to a fan-out node
-date: 2026-11-10
+summary: A node body cannot consume a pending future in place — no mid-body await, no .result(), no iteration — so a fan-out list is concrete inside the body and the supported fan-out hands the producer's node to a fan-out node
+date: 2026-12-10
 status: current
 ---
 
 # Node body and future consumption
 
 A node body owns its work: it receives resolved arguments, may submit, and may
-return a value or a future.  It cannot read a pending future's value in place,
-and that is a deliberate contract, not a missing feature.
+return a value, a node handle, or a container of handles. It cannot read a
+pending node's value in place; that is a deliberate contract, not a missing
+feature.
 
-- A submitted node yields a `FlowFuture` handle, not its value.  Resolution
-  happens only at the edges: submit arguments are resolved before a dependent
-  body runs; a returned future settles the attempt by callback.  There is no
+- `.submit(...)` yields a `FlowNode` handle, not its value. Resolution happens
+  at the edges: argument handles are resolved before a dependent body runs; a
+  returned handle or container settles the node by callback. There is no
   mid-body await.
-- `.result()` on an incomplete future inside a body (root or worker) raises
-  with guidance instead of deadlocking, so a body cannot block on work it just
-  submitted.
-- A body cannot iterate a pending future either: `FlowFuture` is not iterable.
-  A fan-out list must therefore be concrete inside the body, and fan-out width
-  is fixed when the body runs, not discoverable before it (`IMP-023`).
-- `gather` resolves the futures inside a value, preserving its shape, so fan-in
-  stays future-first.
+- `.result()` on an incomplete node inside a body raises with guidance instead
+  of deadlocking (the generic `GraphFuture` guard hook enforces this at the
+  futures border), so a body cannot block on work it just submitted.
+- A body cannot iterate a node handle either; fan-out width is fixed when the
+  body runs, not discoverable before it (`IMP-023`).
+- `gather` resolves the handles inside a value, preserving its shape, so
+  fan-in stays future-first.
 
 The supported fan-out shape produces the list in its own node and hands that
-node's future to a separate fan-out node as an argument — the list is resolved
+node's handle to a separate fan-out node as an argument — the list is resolved
 before the fan-out body runs, and `gather` fans back in:
 
     @node
@@ -46,6 +46,6 @@ before the fan-out body runs, and `gather` fans back in:
         )
 
 Locked by `packages/flow/tests/test_node.py`:
-`test_iterating_a_pending_future_inside_a_node_body_raises` (the rejected
-shape) and `test_fan_out_receives_concrete_list_from_a_submitted_producer`
-(the supported shape).  The owning engine leaf is `INFO-011`.
+`test_blocking_on_future_inside_body_raises_guard` (the rejected shape) and
+`test_gather_structure_is_a_dependency_edge` (the supported shape). The owning
+engine leaf is `INFO-011`.

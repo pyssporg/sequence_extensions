@@ -1,9 +1,4 @@
-"""CPU-bound fan-out with ``ProcessGraphPool``.
-
-The same graph API as the thread pool, but node bodies run in worker
-processes — the fix when the GIL serializes CPU-bound work.  Nodes and
-arguments must be picklable, so the nodes here are module-level functions
-and the payload is plain data.
+"""CPU-bound fan-out with process-backed node attempts.
 
 Run::
 
@@ -15,19 +10,11 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from sequence_extensions.flow import (
-    ProcessGraphPool,
-    RunLog,
-    RunOptions,
-    execute_flow,
-    gather,
-    node,
-)
+from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 
 
 @node
 def burn(limit: int) -> int:
-    """CPU-bound work; runs in a worker process under ProcessGraphPool."""
     total = 0
     for value in range(limit):
         total += value * value
@@ -36,7 +23,6 @@ def burn(limit: int) -> int:
 
 @node
 def cpu_campaign(sizes: list[int]) -> list[int]:
-    """Fan out from the driver process; a process worker cannot submit."""
     return gather([burn.submit(size) for size in sizes])
 
 
@@ -49,12 +35,9 @@ def main(argv: list[str] | None = None) -> dict:
     args = parser.parse_args(argv)
 
     sizes = [args.size] * 4
-    with ProcessGraphPool(max_workers=2) as pool:
-        run = execute_flow(
-            cpu_campaign,
-            sizes,
-            options=RunOptions(pool=pool, log=args.out / "runs"),
-        )
+    with FlowExecutor(process_workers=2, log=args.out / "runs") as flow:
+        graph = flow.construct(cpu_campaign, sizes)
+        run = flow.run(graph)
 
     workers = sorted(
         {record["worker"] for record in RunLog.filter(run.log, record="node", node="burn")}

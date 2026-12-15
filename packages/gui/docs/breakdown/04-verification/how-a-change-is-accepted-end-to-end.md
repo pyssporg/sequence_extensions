@@ -11,7 +11,7 @@ status: current
 
 A UI or engine change is accepted when the shipped `imaginary_flow` sample plans, runs, and renders with the expected shape and result.
 
-- **Plan:** evaluate returns schema `flow-plan/2` with no `root` key, concrete `options`, 3 nodes, 2 edges, and 2 root parameters.
+- **Plan:** evaluate returns schema `flow-plan/3` with no `root` key, no options block, 3 nodes (each with `auto_resolve`), 2 edges, and 2 root parameters.
 - **Execute:** the shipped sample returns count 10, max error `0.053742`, and `passed: true` with status ok.
 - **Browser:** the same plan renders the `prepare_data → simulate → postprocess` chain, the log streams to done, and the console has no JS errors.
 - **Automated part:** `test_examples.py` plans and runs the shipped sample; the integration API tests check a real-worker evaluate.

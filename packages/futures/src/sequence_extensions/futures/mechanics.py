@@ -1,9 +1,10 @@
 """Generic future mechanics: no policy, no run log, no run identity.
 
 Every helper here is what a caller needs before a scheduling decision exists:
-run one callable with a deadline, settle a future with a value or an exception
-at most once, forward one settlement into another future, cancel what is still
-pending, read a nested structure of futures, and wait for everything. Run
+run one callable with a deadline, turn a raised exception into a value, settle a
+future with a value or an exception at most once, forward one settlement into
+another future, cancel what is still pending, read a nested structure of
+futures, and wait for everything. Run
 policy — attempts, backoff, verdicts, and the audit log — stays in ``flow``;
 this module owns none of it.
 
@@ -15,11 +16,32 @@ not added to the package facade, because its receiver is a plain
 """
 
 import concurrent.futures
+import functools
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from . import _settlement
+
+__all__ = [
+    "ErrorValue",
+    "TimedRun",
+    "cancel_pending",
+    "chain",
+    "collect",
+    "errors_as_values",
+    "run_with_timeout",
+    "settle_result",
+    "wait_all",
+]
+
+
+@dataclass(frozen=True)
+class ErrorValue:
+    """A raised ``Exception`` converted to a plain, picklable value."""
+
+    type: str
+    message: str
 
 
 @dataclass(frozen=True)
@@ -82,6 +104,32 @@ def run_with_timeout(target, timeout, *, thread_name="futures-timeout") -> Timed
     if "error" in box:
         return TimedRun(error=box["error"])
     return TimedRun(value=box.get("value"))
+
+
+def errors_as_values(fn, *, on_error=None):
+    """Return a wrapper that turns a raised ``Exception`` into a returned value.
+
+    A ``BaseException`` that is not an ``Exception`` (``SystemExit``,
+    ``KeyboardInterrupt``) still propagates, matching the library's
+    normalisation rule.  With ``on_error`` the value is ``on_error(exc)``;
+    otherwise it is a small frozen, picklable :class:`ErrorValue`.  The
+    wrapper keeps ``fn``'s visible name and metadata.
+    """
+    if not callable(fn):
+        raise TypeError(f"fn must be callable, got {type(fn).__name__}")
+    if on_error is not None and not callable(on_error):
+        raise TypeError(f"on_error must be callable, got {type(on_error).__name__}")
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as exc:
+            if on_error is not None:
+                return on_error(exc)
+            return ErrorValue(type=type(exc).__name__, message=str(exc))
+
+    return wrapper
 
 
 def settle_result(future, value) -> bool:

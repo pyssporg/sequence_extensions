@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from sequence_extensions.flow import RunLog, RunOptions, execute_flow, gather, node
+from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 
 #: case name -> csv value; score = value / 100
 CASE_VALUES = {
@@ -109,11 +109,8 @@ def test_campaign_verdict_and_audit_log(tmp_path):
     cases_dir = _write_cases(tmp_path / "cases")
 
     t0 = time.perf_counter()
-    run = execute_flow(
-        campaign,
-        cases_dir,
-        options=RunOptions(log=tmp_path / "logs", name="campaign"),
-    )
+    with FlowExecutor(max_workers=16, log=tmp_path / "logs", name="campaign") as flow:
+        run = flow.run(flow.construct(campaign, cases_dir))
     verdict = run.result
     wall = time.perf_counter() - t0
 

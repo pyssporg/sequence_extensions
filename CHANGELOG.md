@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`GraphFuture` attempt options and cancellation.** Reserved keyword-only
+  options `process`, `timeout`, `retries`, `retry_delay`, and `on_attempt` add
+  process-backed nodes (through `ProcessFuture`), per-attempt thread timeouts
+  and retries, and per-attempt reporting with status `ok`/`error`/`timeout`/
+  `cancelled`; defaults keep the direct call path unchanged. `GraphFuture.cancel()`
+  cancels a pending node before dispatch, kills a running process child, or
+  cancels a running thread node immediately with late results discarded and
+  retry waits woken; dependents cancel through the existing cascade.
+- **`on_attempt` on `ProcessFuture`.** The same per-attempt callback signature
+  is accepted directly, invoked once per attempt on the observing thread with
+  callback exceptions swallowed.
+- **`errors_as_values` and `ErrorValue`.** The mechanics module gains a wrapper
+  that converts a raised `Exception` into a returned `on_error(exc)` value or
+  a frozen picklable `ErrorValue(type, message)` while a non-`Exception`
+  `BaseException` still propagates; both are exported from `mechanics.__all__`
+  only, leaving the facade at eleven names.
 - **`ProcessFuture`.** `sequence_extensions.futures.process_future` runs one
   callable in a fresh `spawn` child and exposes it as a real
   `concurrent.futures.Future`: a per-attempt `timeout` that kills the child,
@@ -28,18 +44,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Claim-only `GraphPool.bind`.** `bind(gf, dispatch=False)` claims and wires
   the reachable nodes and records them on the pool, still validating the cycle,
   but creates no executor and schedules nothing; `bind(gf)` keeps submitting by
-  default. The flow plan pass now uses it instead of a dispatch-disabled pool
-  subclass.
+  default.
+- **`GraphFuture` guard hook.** Reserved keyword-only `guard` accepts a
+  callable invoked before a not-yet-done `result()` blocks; flow uses it for
+  its in-body deadlock guard without a future subclass. The hook is generic
+  and has no flow dependency.
+- **Flow graph/executor split (`IMP-040`).** `FlowGraph` and `FlowNode` carry
+  the mutable graph, `FlowExecutor` carries construct/resolve/set_auto_resolve/
+  override/reset/export/run, and the public `sequence_extensions.flow` surface
+  is exactly seven names: `@node`, `gather`, `FlowGraph`, `FlowNode`,
+  `FlowExecutor`, `Run`, `RunLog`. Inspection resolves declared
+  `auto_resolve` nodes to provisional values without writing a run log;
+  `run` clears provisional values and executes everything on `GraphFuture`
+  directly (policy retries/timeouts/process children/cancellation and the
+  guard hook). Cooperative `run(cancel=threading.Event)` returns a complete
+  `Run` with `status="cancelled"` without raising.
+- **`flow-plan/3` wire contract.** Export is a graph document with root input
+  values, per-node parameters/policy/`auto_resolve`, and edges, with no
+  executor setting; node parameter `value` fields are optional (omitted by the
+  default inspection export, kept by `values=True`). The published JSON Schema
+  is `sequence_extensions/schemas/flow-plan-3.schema.json`; `construct(...,
+  plan=...)` validates it strictly and rejects unknown inputs, nodes, or
+  settings before execution.
 
 ### Changed
 
-- **Flow calls the futures mechanics.** The flow engine no longer keeps private
-  copies of generic future mechanics: the node attempt deadline and the
-  whole-run root deadline use `run_with_timeout`/`TimedRun`, the attempt loop's
-  inline inner-future cancel uses `cancel_pending`, its race-swallowed
-  settlement uses `settle_result` and `settle_exception`, and `drain` uses
-  `wait_all`. Flow-only behaviour — verdicts, policy, run log, the timer race,
-  process records — stays in flow.
+- **Flow runtime simplified around the IMP-040 interface.** The flow
+  executor is split into private modules for parameter specs, plan binding,
+  execution pass, finalization, direct calls, and attempt-record assembly; dead
+  attempt-runner leftovers are removed, the thread/process attempt callbacks
+  and finalize paths are unified, and flow uses `GraphFuture` policy and
+  `futures.mechanics.collect` directly. Public names, signatures, and run-log
+  output are unchanged; a process-mode retry that eventually succeeds no
+  longer leaves a stale node error, and a timed-out plain call inside a run now
+  records an end timestamp.
+- **Flow nodes run on `GraphFuture` options and `ProcessFuture`.** Retry,
+  timeout, isolation, cancellation, and the deadlock guard are node-future
+  options (`process`, `timeout`, `retries`, `retry_delay`, `on_attempt`,
+  `guard`, `cancel()`), so the library owns the attempt loop and child kill
+  while flow's callbacks write attempt records and map the verdict. A timed-out
+  process attempt kills the child and the parent writes the `timeout` record so
+  the log is complete when the run returns. Node aliases are per module so a
+  `spawn` child regenerates them: module-level nodes pickle, while a node
+  defined inside a function is a dispatch failure; a process-mode script needs
+  an `if __name__ == "__main__":` guard.
+- **Runner and GUI on the seven-name flow interface.** The headless API
+  (`run_flow`, `load_flow_module`, `select_flow`, `require_plan_document`,
+  `HeadlessRun`) and `flow-runner` CLI now build and run via `FlowExecutor`,
+  `FlowGraph`, `Run`, and `RunLog`; `run_flow` takes `executor_options`; plans
+  are `flow-plan/3` with no executor settings, and overrides go through
+  `FlowExecutor.override` or `construct(..., plan=...)`. The GUI validates and
+  derives parameter/policy form metadata from the published
+  `flow-plan-3.schema.json` artifact, serves `/api/schema`, routes edits
+  through the plan document and `FlowExecutor.override`, and drops the
+  run-options UI.
 - **Futures implementation split.** The futures package now keeps its
   implementation in private modules behind the `graph_future` facade; public
   names are unchanged, and the distribution and import root were renamed from
@@ -54,16 +112,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them; the module-level functions stay canonical.
 - **Settlement gains `GraphFuture._settle(exc)`.** The protected hook delegates
   to the module-level `settle_exception`, settles a future at most once, and
-  swallows the cancellation race; `ProcessGraphPool` calls it as
-  `node._settle(exc)`. `normalise_exception` and `settle_exception` stay public
-  on purpose: together they encode the rule that a `BaseException` never crosses
-  a future boundary, and the flow attempt loop needs that rule without
-  re-implementing it.
-- **Plan pass uses a claim-only bind.** `_PlanPool` is gone; `plan_document`
-  binds a plain `GraphPool(max_workers=None)` claim-only, so the DAG is recorded
-  with no executor and nothing runs.
-- **Settle path cleanups.** The run's settle phase closes the pool with `close()`
-  instead of `pool.__exit__`; node settlement stays on the `_settle` hook.
+  swallows the cancellation race; flow uses it for cancellation and bind races.
+  `normalise_exception` and `settle_exception` stay public on purpose: together
+  they encode the rule that a `BaseException` never crosses a future boundary.
+
+### Removed
+
+- **Old flow public surface and internals.** `execute_flow`, `plan_document`,
+  `apply_override`, `execute_plan`, `diff_plans`, `plan_manifest`, `RunOptions`,
+  `NodePolicy`, `NodeIdentity`, `FlowFuture`, `FlowOutcome`, `ProcessGraphPool`,
+  `ProcessDispatchError`, `NodeTimeoutError`, `plan_schema`/`jsonable` public
+  exports, the `flow-plan/2` schema file, run-level retries/timeouts and node
+  defaults, and `RunLog.diff`/plan-run comparison members are removed; plan and
+  run comparison are external on plain JSON. Flow-private attempt loops,
+  process pool wrappers, and `_planning/dag.py` are deleted in favor of
+  `GraphFuture`/`GraphPool` and flow's graph/executor.
 
 ### Fixed
 

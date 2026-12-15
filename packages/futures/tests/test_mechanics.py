@@ -6,6 +6,7 @@ nested-shape collection (containers, resolver hook, trace types), and the
 wait-for-all drain.
 """
 
+import pickle
 import threading
 import time
 from collections import namedtuple
@@ -395,6 +396,58 @@ def test_wait_all_waits_for_every_future_and_swallows_failures():
     assert mechanics.wait_all([failed, cancelled, late]) is None
     assert late.result() == "late"
     worker.join(timeout=5)
+
+
+# ---------------------------------------------------------------- #
+# errors_as_values
+# ---------------------------------------------------------------- #
+def test_errors_as_values_converts_an_exception_to_an_error_value():
+    def boom(value):
+        raise ValueError(f"bad {value}")
+
+    wrapped = mechanics.errors_as_values(boom)
+
+    value = wrapped(7)
+
+    assert isinstance(value, mechanics.ErrorValue)
+    assert value == mechanics.ErrorValue(type="ValueError", message="bad 7")
+    assert pickle.loads(pickle.dumps(value)) == value
+
+
+def test_errors_as_values_returns_the_callable_result_when_it_succeeds():
+    wrapped = mechanics.errors_as_values(lambda x: x * 2)
+    assert wrapped(21) == 42
+
+
+def test_errors_as_values_uses_on_error_when_given():
+    wrapped = mechanics.errors_as_values(
+        lambda: (_ for _ in ()).throw(RuntimeError("boom")),
+        on_error=lambda exc: f"caught {type(exc).__name__}: {exc}",
+    )
+    assert wrapped() == "caught RuntimeError: boom"
+
+
+def test_errors_as_values_lets_base_exceptions_propagate():
+    def stop():
+        raise KeyboardInterrupt("stop")
+
+    wrapped = mechanics.errors_as_values(stop)
+
+    with pytest.raises(KeyboardInterrupt, match="stop"):
+        wrapped()
+
+
+def test_errors_as_values_is_exported_only_from_mechanics():
+    assert "errors_as_values" in mechanics.__all__
+    assert "ErrorValue" in mechanics.__all__
+    import sequence_extensions.futures as futures_package
+    import sequence_extensions.futures.graph_future as facade
+
+    assert "errors_as_values" not in facade.__all__
+    assert "ErrorValue" not in facade.__all__
+    assert "errors_as_values" not in futures_package.__all__
+    assert "ErrorValue" not in futures_package.__all__
+    assert len(facade.__all__) == 11
 
 
 # ---------------------------------------------------------------- #

@@ -34,7 +34,7 @@ def _run_worker(request: WorkerRequest, tmp_path: Path) -> WorkerResult:
 
 def test_worker_cli_writes_a_parseable_result(tmp_path: Path, sample_project) -> None:
     plan = {
-        "schema": "flow-plan/2",
+        "schema": "flow-plan/3",
         "parameters": [{"name": "n", "type": "int", "required": False, "default": 2, "value": 3}],
         "nodes": [
             {
@@ -46,7 +46,6 @@ def test_worker_cli_writes_a_parseable_result(tmp_path: Path, sample_project) ->
             }
         ],
         "edges": [],
-        "options": {"max_workers": 2},
     }
     request = WorkerRequest(
         mode="plan",
@@ -58,11 +57,11 @@ def test_worker_cli_writes_a_parseable_result(tmp_path: Path, sample_project) ->
     assert result.ok, result.error
     assert result.mode == "plan"
     assert result.plan is not None
-    assert result.plan["schema"] == "flow-plan/2"
+    assert result.plan["schema"] == "flow-plan/3"
     document = to_document(result.plan)
     parameters = {param["name"]: param["value"] for param in document["parameters"]}
     assert parameters["n"] == 3
-    assert document["options"]["max_workers"] == 2
+    assert "options" not in document
     scale = next(node for node in result.plan["nodes"] if node["name"] == "scale")
     assert scale["policy"]["retries"] == 2
 

@@ -24,6 +24,7 @@ from .contracts import (
 )
 from .files import ProjectFiles
 from .jobs import JobManager
+from .schema import param_form, policy_form, schema_marker
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 NO_CACHE_HEADERS = {
@@ -93,6 +94,15 @@ def create_app(
     @app.get("/api/health", response_model=HealthResponse)
     def health() -> HealthResponse:
         return HealthResponse(version=__version__, project_root=str(files.root))
+
+    @app.get("/api/schema")
+    def schema_form() -> dict[str, Any]:
+        """The published flow-plan/3 form metadata for parameters and policy."""
+        return {
+            "schema": schema_marker(),
+            "param": param_form(),
+            "policy": policy_form(),
+        }
 
     @app.put("/api/root", response_model=HealthResponse)
     def set_root(payload: RootRequest) -> HealthResponse:

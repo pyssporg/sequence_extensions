@@ -1,106 +1,61 @@
 ---
 id: INFO-011
 type: info
-title: Flow engine — one node primitive over the futures library
-summary: The flow layer wraps plain functions with @node policy; execute_flow opens a run; futures as arguments are dependency edges; the run log is the executed truth of a run
-date: 2026-10-13
+title: Flow engine — graph value, executor service, and the run log
+summary: Seven public names split a mutable FlowGraph from a FlowExecutor service over the futures library; run writes the executed truth
+date: 2026-12-10
 status: current
 ---
 
-# Flow engine — one node primitive over the futures library
+# Flow engine — graph value, executor service, and the run log
 
-The flow layer (`sequence_extensions.flow`) is the audit-first engine, built on `futures.graph_future`. Locked in by `DR-005`; the futures follow-ups (`bind`, pool-scoped cancellation) applied per `DR-007`; the process pool added per `DR-008`; the 3.0 composition model replaces the `@task`/`@flow` split and the global configuration. `DR-017` introduced the one-node run boundary; `DR-018` replaced its child-run mechanism with future-first node composition (`CP-030`).
+The flow layer (`sequence_extensions.flow`) is the audit-first engine on the futures library. Its public surface is exactly seven names: `@node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, and `RunLog`. `IMP-040` owns the split; `futures.GraphFuture` and `GraphPool` stay a separate low-level package.
 
 ## Shape
 
-- `@node` wraps a function with policy (`retries`, `retry_delay_seconds`, `timeout`, `name`) and `.submit()`.  A plain call runs inline (sequential); `.submit()` schedules on the run's pool.
-- `execute_flow(node, ..., options=RunOptions(...))` opens a top-level run: identity, a `GraphPool` (owned or caller-supplied), and a JSON-lines run log.  It returns a `Run` (`result`, `run_id`, `node`, `status`, `log`, `duration_ms`, `attempt`, `started`, `ended`, `error`, `failed_nodes`); a failure raises with `.run` attached.
-- `failed_nodes` lists submitted node paths whose settled future carries an exception, plus never-attempted nodes the graph cancelled behind a failed dependency, including work the root never gathered; `status` remains the root verdict.
-- Leaf vs composite is not declared: a node body that calls or submits other nodes is composite.  A composite may return a value or a future; a returned future settles the attempt by callback, so the worker is freed.  The whole tree is one run, one pool, and one log.
-- Undecorated helpers stay plain functions; fan-in, gates, and drivers are user code.
-- `runlog` writes one record per event: `run_start`, one per node attempt, `run_end`.  Schema 2 carries `path` (the node-name chain) and `parent_attempt`.  `fixed_clock` reference mode (`CP-029`, `DR-016`) is root-only and rejects run-level retries; it buffers and flushes at close — pinned timing, constant worker, canonical record and nested-key order, strict JSON — for byte-identical reference files.  A fixed path is exclusive; POSIX adds a process-level lock.
-- `_context` carries the run, node path, parent attempt, attempt token (with its ancestor chain), and worker markers in `ContextVar`s; workers and deferred-attempt callbacks restore them — `ContextVar` values do not cross threads on their own.
-- `process_pool` — `ProcessGraphPool`, a `GraphPool` subclass on a `ProcessPoolExecutor` (`CP-022`): same bind/result/exit surface, worker processes instead of threads.
-- Internal seams: `_futures` (deferred result types), `_gather` (container planning), `_attempt` (the attempt loop), `_serialize` (JSON policy), `_diff` (semantic comparison).  The public `flow` surface is unchanged.
+- `@node` wraps a function with policy (`retries`, `retry_delay_seconds`, `timeout`, `auto_resolve`, `name`) and `.submit()`. Plain calls run inline; `.submit()` creates a `FlowNode` occurrence in the passed graph.
+- `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier. Public members are `nodes`, `find`, `records`, `blocked`, `partial`.
+- `FlowNode` is one occurrence by identity (`name`, `path`, `instance`) and exposes `params`, `policy`, `auto_resolve`, `value`, `provisional`, and `children`.
+- `FlowExecutor` owns the default pool, the operations, and the cancellation contract. `pool=` or `process_workers=` select execution; a caller-owned pool is never closed.
+- `construct(node, *args, plan=None, **kwargs)` runs the root body when `plan` is `None`, or loads/validates a `flow-plan/3` document and applies its scope and settings. `resolve(graph, node=None)` runs the `auto_resolve` frontier or one node's prerequisite closure and writes no log. `set_auto_resolve` marks only one node. `override`/`reset` target one identity (or root) and invalidate the subtree. `export` writes or returns the graph document. `run(graph, *, cancel=None)` executes everything, ignores `auto_resolve`, clears provisional values, and writes a complete log.
+- `Run` carries `result`, `run_id`, `node`, `status` (`ok`/`error`/`cancelled`), `log`, `duration_ms`, `attempt`, `started`, `ended`, `error`, and `failed_nodes`. Failure raises the node's exception with `.run` attached; cancellation returns `status="cancelled"` without raising.
+- `gather(value)` resolves the node handles inside a container and preserves its shape; it requires an active graph.
+- Node attempts execute through `GraphFuture(..., process=..., timeout=..., retries=..., retry_delay=..., on_attempt=..., guard=...)`. The futures library owns retry, backoff, timeout, process kill, and attempt callbacks; flow owns identity, policy precedence, the run log, verdicts, dependency-cause derivation, plan/override/reset/export, and process child record replay. A generic `guard` hook rejects blocking on an incomplete future inside a body.
 
-## Run options (`DR-015`, `CP-026`, 3.0 revision)
+## Policy and parameters
 
-- There is no global configuration.  `RunOptions` travels with the call: `name`, `max_workers`, `log`, `summary`, `fixed_clock`, `pool`, run `retries` / `retry_delay_seconds` / `timeout`, and `node_defaults`.  Fields left `UNSET` take the built-in default; nothing is inherited from an enclosing run (there is none).
-- `NodePolicy` is the per-run default for nodes whose decorator left `retries` / `retry_delay_seconds` / `timeout` unset.  Precedence: explicit `@node` keyword > `RunOptions.node_defaults` > built-in default.
-- `pool=` accepts a caller-owned `GraphPool` or `ProcessGraphPool`; a caller-owned pool is never settled by the run.
-- Pool construction takes `max_workers` explicitly (`None` means the process executor's CPU-count default); the futures library and `ext` stay config-free.
-- Option values never enter run-log records; the one option that shapes the log is `fixed_clock`.
+- Policy precedence: explicit code override (`override(policy=...)`), then plan policy, then an `@node` keyword, then the built-in default. The log records the effective values and each field's source (`code`, `plan`, `node`, `builtin`).
+- A code-bound parameter is read-only with its reason; an override naming it is refused before the run. A dependency-supplied parameter is read-only (`supplied by another step`); a parameter forwarded from another node's parameter remains settable.
+- There is no global configuration and no run-options object: executor keywords are `pool`, `max_workers`, `process_workers`, `log`, `summary`, `fixed_clock`, and `name`. Option values never enter records; `fixed_clock` shapes the log.
 
 ## Semantics
 
-- Decoration validates an explicit policy: negative `retries`, negative `retry_delay_seconds`, or non-positive `timeout` raise `ValueError`.
-- Retry: one iterative attempt loop; `retries` extra attempts, `retry_delay_seconds` backoff (a timer; no worker is held).  A zero delay never nests a retry on the stack.
-- A failed run-log write settles the attempt as an error; it never leaves the drain waiting.
-- Timeout: `timeout` bounds one attempt; the body runs in its own thread joined with the budget, and a returned future gets the remaining budget as a timer.  Threads cannot be preempted — a timed-out attempt is abandoned as a daemon, its late records (and its subtree's) are dropped, and its late result discarded.
-- `NodeTimeoutError` (a `TimeoutError` naming the node) surfaces once attempts are exhausted.
-- Run retries: one run file per attempt; the raised exception carries the last attempt's `Run`.
-- Run timeout: bounds the whole attempt; on expiry the run's pool is cancelled, the log is abandoned, `run_end` records `timeout`, and `NodeTimeoutError` is raised.
-- Edges: futures (graph or plain) passed as submit arguments resolve to results before the body runs.  General DAGs; cycles raise `ValueError` at submit.
-- Futures first: a node may return a value or a future; the attempt record, retry, and timeout settle on completion.  A body may submit but cannot consume a pending future in place — see `INFO-015`.
-- Serialization: paths log as path plus sha256; `summary=True` logs counts, not items.
-- `jsonable` marks cyclic containers and over-deep containers; it maps non-finite floats to `{"float": ...}` and disambiguates colliding dict keys.
-- The writer emits strict JSON (`allow_nan=False`) and UTF-8 bytes that survive lone surrogates.
-- A `BaseException` from a node body is wrapped to `RuntimeError` — the node and the futures library settle instead of leaving a pending future.
-- Settle-time records (replayed process records, skip records) are written by the run thread before `run_end`, never from done-callbacks: `set_result` wakes drain waiters before callbacks finish, so a callback-side write could race the log closing.
-
-## Node body and future consumption
-
-A node body cannot consume a pending future's value in place — no mid-body
-await, no `.result()`, no iteration.  The contract and the supported fan-out
-shape: `INFO-015`.
-
-## Lifecycle
-
-- A run returns only after every submitted node settles (drain), so the log is complete on return.
-- Drain waits on a settled outcome even when a previous finalization error occurred: attempt settlement is unconditional.
-- A failed run cancels its own pool's pending nodes (recorded `skipped`), waits for running ones, records `run_end` error, and re-raises.
-- `failed_nodes` and `run_end.failed_nodes` expose child failures the root did not gather, including a never-attempted skip blocked by a failed dependency; `status` stays the root verdict.
-- A never-attempted node the graph cancelled behind a failed dependency keeps a `dependency failed` skip record naming the nearest failing dependency's error; a node the run itself cancelled records `cancelled (run failed)`.
-- A caller-owned pool is never settled: success and failure both drain; the owner owns the lifecycle.
-- Concurrent binds on one shared pool serialize; the graph walk keeps pool-level state.
-- A node belongs to one pool: binding it to a second pool raises `ValueError`.
-- Default log: `runs/<run_id>.jsonl` under the working directory; `RunOptions.log` picks a directory; `None` disables.
-- Concurrent runs in one process are safe: pool exit cancels only that pool's own nodes (`DR-007`).
-- A fixed-clock path is exclusive: a second concurrent writer raises; on POSIX an advisory lock covers separate processes.
-
-## Process-pool semantics
-
-- Nodes and arguments must be picklable; module-level `@node` functions pickle (each raw function is aliased under a unique private module name at decoration, so lambdas and factory closures do not collide).
-- Worker attempt records buffer in the worker and replay in the run thread before `run_end`; a dispatch or transport failure settles the node with `ProcessDispatchError` and a `skipped` record, reason `dispatch failed`.
-- Dependencies resolve in the parent: a failed dependency skips the dependent without a process round-trip.
-- A node called directly inside a process worker still resolves unset policy from `RunOptions.node_defaults`; only `.submit()` and returning a live future are process-worker restrictions.
-- `NodeTimeoutError` crosses the boundary intact (custom `__reduce__`).
-- Process workers cannot submit or return live futures; process-mode fan-out is built in the parent process.  `execute_flow` inside a process worker is rejected in 3.0.
+- `fixed_clock` reference mode buffers records and flushes at close in canonical order with pinned id, timing, and worker; a fixed path is exclusive across threads and POSIX processes.
+- `run` clears provisional values and recomputes every node; inspection values are never reused.
+- Failures record a `skipped` row with `reason` `dependency failed` naming the nearest failed dependency, or `cancelled (run failed)` for run-cancelled pending work. `failed_nodes` lists non-root error/skipped paths, including fire-and-forget failures.
+- Cancellation uses a caller-owned `threading.Event`; pending work is skipped, running bodies are not preempted in thread mode, child processes are stopped through `GraphFuture.cancel()`, late results do not enter the log, and the run record ends `cancelled` without raising.
+- `blocked` pairs stopped nodes with unresolved dependencies; `children` is the forward complement over argument edges.
+- Run-log records: `run_start`, one `node` record per attempt (`ok`, `error`, `timeout`, `cancelled`, or `skipped` at attempt 0), and `run_end`. A node record carries path, instance, attempt, parent attempt, dependencies, effective policy with sources, inputs, timing, worker, and result/error.
+- Serialization: paths log path plus sha256; `summary=True` logs counts; cyclic/over-deep containers become markers; non-finite floats become typed markers; strict JSON (`allow_nan=False`) survives lone surrogates.
+- Process mode runs each submitted attempt in a fresh `spawn` child; the child buffers its record and the run replays it before `run_end`; a timed-out child is killed and the parent writes its timeout record. Root body runs on the driver; process-mode fan-out is built in the parent.
 
 ## Reading the log
 
-- `RunLog.records` reads a log back; `filter` selects records (`record`, `node`, `status`, `attempt`, `path`); `summarize` is the compact per-path account (`CP-024`); `diff` compares two runs (`CP-025`).  All three accept a log path or a record list; the report is jsonable and stably ordered.  `run_start` also has a `node` field, so `filter(node=...)` matches it too; pass `record="node"` for attempts only.
-- Diff identifies node records by path, parent attempt, attempt, and inputs (run records by kind) — never by position.  Repeated identical executions form a multiset; the nth copy carries `occurrence: n` (the first omits it), so a changed fan-out count is visible.
-- `DIFF_EXCLUDE` drops record order, run identity, and wall-clock/worker fields before comparing — wall time is not a determinism claim; a future argument's `done` snapshot is ignored for the same reason.
+- `RunLog.records` reads a log; `RunLog.filter` selects by record/node/status/attempt/path; `RunLog.summarize` is the compact per-path account. All accept a path or record list.
+- `RunLog` ships no comparison member; run and plan comparison are external on the plain JSON logs and documents.
 
 ## Accepted limits
 
-- Drain waits for every submitted node; a node that can hang needs `timeout=`.
-- `gather` accepts `dict`/`Mapping` values and orderable tuple subclasses; a custom mapping resolves to a plain dict.
-- A thread a node body starts does not inherit the run `ContextVar`; calling `execute_flow` there opens a second run.  Use the same thread or propagate the context.
-- `filter(node=...)` also matches `run_start`; use `record="node"` for attempts.
+- Drain waits for submitted work; a node that can hang needs `timeout=`.
+- A thread a node body starts does not inherit the run context; calling `run` inside a node is rejected.
+- `gather` accepts mappings and orderable tuple subclasses; a custom mapping resolves to a plain dict.
+- Process workers cannot submit or return live futures; a script needs `if __name__ == "__main__":`.
 - The fixed-clock cross-process lock uses POSIX `flock`; on Windows only the in-process lock applies.
-- Python threads cannot be preempted (see Timeout above); on a process pool, a timed-out attempt is abandoned as a daemon thread in the worker process.
-- A node body running in a process worker cannot return a live future; the root body runs on the driver, where a returned future is bound in the parent.
-- `node.submit()` inside a process worker is unsupported; errors must be picklable to cross the boundary.
-- Nested fan-out shares the run's pool; size it with `RunOptions.max_workers`.
-- Records from a timed-out attempt, including its subtree, are dropped in the parent.
 
 ## Owns
-- The flow layer's execution model, policy semantics, and run-log record kinds.
+- The flow layer's public split, execution model, plan document, policy semantics, and run-log record kinds.
 
 ## Excludes
-- The futures library: `futures.graph_future`.
+- The futures library: `futures.GraphFuture`, `GraphPool`, and `mechanics`.
 - The use-case catalog: `INFO-010`.
-- Why the workflow layer was superseded: `DR-005`.
-- The node-body future-consumption contract: `INFO-015`.
+- The node-body contract: `INFO-015`.

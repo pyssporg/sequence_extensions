@@ -1,9 +1,4 @@
-"""Reading a run log: records, filter, summarize, diff — and reference mode.
-
-Two identical runs with ``fixed_clock=True`` write byte-identical JSON-lines
-files; ``RunLog.diff`` then proves the runs are semantically equal without
-looking at order, wall-clock, worker names, or run identity.  The same file
-is read back with ``records``, ``filter``, and ``summarize``.
+"""Reading a run log: records, filter, summarize — and reference mode.
 
 Run::
 
@@ -15,7 +10,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from sequence_extensions.flow import RunLog, RunOptions, execute_flow, gather, node
+from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 
 
 @node
@@ -25,7 +20,6 @@ def square(value: int) -> int:
 
 @node
 def collect(values: list[int]) -> dict:
-    """Fan out, then keep the dict shape around the list of results."""
     futures = [square.submit(value) for value in values]
     return gather({"values": futures, "count": len(values)})
 
@@ -38,43 +32,33 @@ def main(argv: list[str] | None = None) -> dict:
     args = parser.parse_args(argv)
 
     values = list(range(6))
-
-    # Reference mode: pinned run id, pinned timing, canonical record order.
-    first = execute_flow(
-        collect,
-        values,
-        options=RunOptions(log=args.out / "first", fixed_clock=True, name="log_demo"),
-    )
-    second = execute_flow(
-        collect,
-        values,
-        options=RunOptions(log=args.out / "second", fixed_clock=True, name="log_demo"),
-    )
+    with FlowExecutor(log=args.out / "first", fixed_clock=True, name="log_demo") as flow:
+        first = flow.run(flow.construct(collect, values))
+    with FlowExecutor(log=args.out / "second", fixed_clock=True, name="log_demo") as flow:
+        second = flow.run(flow.construct(collect, values))
 
     first_log = first.log
     second_log = second.log
     byte_identical = first_log.read_bytes() == second_log.read_bytes()
-    report = RunLog.diff(first_log, second_log)
+    first_records = RunLog.records(first_log)
+    second_records = RunLog.records(second_log)
+    records_equal = first_records == second_records
 
     records = RunLog.records(first_log)
     ok_records = RunLog.filter(records, record="node", status="ok")
     squares = RunLog.filter(records, node="square")
     summary = RunLog.summarize(first_log)
 
-    # summary=True keeps long payloads out of the log (counts, not items).
-    summary_run = execute_flow(
-        collect,
-        list(range(20)),
-        options=RunOptions(log=args.out / "summary", summary=True, name="summary_demo"),
-    )
+    with FlowExecutor(log=args.out / "summary", summary=True, name="summary_demo") as flow:
+        summary_run = flow.run(flow.construct(collect, list(range(20))))
     summary_record = RunLog.filter(summary_run.log, record="node", node="collect")[0]
     summary_args = summary_record["args"][0]
 
-    # log=None disables the file entirely — useful for tests and embedding.
-    quiet = execute_flow(collect, [1, 2], options=RunOptions(log=None, name="quiet"))
+    with FlowExecutor(log=None, name="quiet") as flow:
+        quiet = flow.run(flow.construct(collect, [1, 2]))
 
     print(f"fixed logs byte-identical: {byte_identical}")
-    print(f"diff equal:               {report['equal']}")
+    print(f"records equal:            {records_equal}")
     print(f"records:                  {len(records)}")
     print(f"ok node records:          {len(ok_records)}")
     print(f"square records:           {len(squares)}")
@@ -84,7 +68,7 @@ def main(argv: list[str] | None = None) -> dict:
 
     return {
         "identical": byte_identical,
-        "diff": report,
+        "records_equal": records_equal,
         "records": records,
         "ok_records": ok_records,
         "squares": squares,

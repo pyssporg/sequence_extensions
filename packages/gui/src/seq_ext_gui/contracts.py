@@ -1,7 +1,7 @@
 """Wire models shared by the HTTP API and the worker subprocess.
 
 Everything that crosses a process boundary is defined here exactly once.  The
-configuration artifact is the engine's ``flow-plan/2`` JSON document: the GUI
+configuration artifact is the engine's ``flow-plan/3`` JSON document: the GUI
 imports and exports it as plain dicts, and the worker consumes it verbatim.
 The engine's JSON Schema, not a Python mirror, defines its shape.
 """
@@ -9,15 +9,15 @@ The engine's JSON Schema, not a Python mirror, defines its shape.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
+import stat
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from sequence_extensions.flow import PLAN_SCHEMA, jsonable
-
-from .schema import option_defaults, policy_defaults
+from .schema import policy_defaults, schema_marker
 
 #: Keys the GUI adds to engine parameters for presentation only.
 GUI_PARAM_KEYS = frozenset({"editable", "note"})
@@ -49,48 +49,42 @@ def _strip_param(param: dict[str, Any]) -> dict[str, Any]:
 
 
 def _normalise_plan(plan: dict[str, Any]) -> dict[str, Any]:
-    """Fill the defaults the old wire model supplied, keeping key order."""
+    """Keep the engine document intact and fill only GUI display annotations."""
     document = copy.deepcopy(plan)
-    document.setdefault("schema", PLAN_SCHEMA)
+    document.setdefault("schema", schema_marker())
     document["parameters"] = [_normalise_param(param) for param in document.get("parameters") or ()]
     document["nodes"] = [_normalise_node(node) for node in document.get("nodes") or ()]
-    document["edges"] = [
-        {
-            "from": edge.get("from", edge.get("source")),
-            "to": edge.get("to", edge.get("target")),
-        }
-        for edge in document.get("edges") or ()
-    ]
-    raw_options = document.get("options") or {}
-    document["options"] = {
-        key: raw_options.get(key, default) for key, default in option_defaults().items()
-    }
+    document["edges"] = [_normalise_edge(edge) for edge in document.get("edges") or ()]
     return document
 
 
 def _normalise_param(param: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "name": param.get("name"),
-        "type": param.get("type", ""),
-        "required": param.get("required", False),
-        "default": param.get("default"),
-        "value": param.get("value"),
-        "editable": param.get("editable", True),
-        "note": param.get("note"),
-    }
+    out = dict(param)
+    out.setdefault("editable", True)
+    out.setdefault("note", None)
+    return out
 
 
 def _normalise_node(node: dict[str, Any]) -> dict[str, Any]:
-    raw_policy = node.get("policy") or {}
-    return {
-        "id": node.get("id"),
-        "name": node.get("name"),
-        "kind": node.get("kind", "node"),
-        "path": list(node.get("path") or ()),
-        "instance": node.get("instance", 1),
-        "policy": {key: raw_policy.get(key, default) for key, default in policy_defaults().items()},
-        "params": [_normalise_param(param) for param in node.get("params") or ()],
+    out = dict(node)
+    out.setdefault("kind", "node")
+    out["path"] = list(out.get("path") or ())
+    out.setdefault("instance", 1)
+    out.setdefault("auto_resolve", False)
+    raw_policy = out.get("policy") or {}
+    out["policy"] = {**policy_defaults(), **raw_policy}
+    out["params"] = [_normalise_param(param) for param in out.get("params") or ()]
+    return out
+
+
+def _normalise_edge(edge: dict[str, Any]) -> dict[str, Any]:
+    out = {
+        "from": edge.get("from", edge.get("source")),
+        "to": edge.get("to", edge.get("target")),
     }
+    if "param" in edge:
+        out["param"] = edge["param"]
+    return out
 
 
 class ParamSpec(BaseModel):
@@ -205,14 +199,32 @@ class RootRequest(BaseModel):
     path: str
 
 
+def _file_sha256(path: Path) -> str | None:
+    try:
+        mode = path.stat().st_mode
+    except OSError:
+        return None
+    if not stat.S_ISREG(mode):
+        return None
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(65536), b""):
+                digest.update(chunk)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
 def encode_value(value: Any) -> tuple[Any, bool, str | None]:
     """Return ``(json_value, editable, note)`` for a raw Python value.
 
-    ``Path`` follows the engine's JSON-safe ``jsonable`` form (``{"path": ...,
-    "sha256": ...}``) so an exported plan can be decoded by ``execute_plan``.
+    ``Path`` follows the engine's JSON-safe plan form (``{"path": ...,
+    "sha256": ...}``) so an exported plan can be reconstructed by
+    ``FlowExecutor.construct(..., plan=...)``.
     """
     if isinstance(value, Path):
-        return jsonable(value), True, None
+        return {"path": str(value), "sha256": _file_sha256(value)}, True, None
     if value is None or isinstance(value, bool | int | float | str):
         return value, True, None
     if isinstance(value, list | tuple | dict):

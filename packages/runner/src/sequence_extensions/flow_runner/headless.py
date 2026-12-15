@@ -5,10 +5,11 @@ it, returning a :class:`HeadlessRun`.  The CLI (:mod:`flow_runner`) is a thin
 adapter over :func:`run_flow`; it re-derives no module loading, flow selection,
 plan-schema gate, or run projection.
 
-The engine's ``flow-plan/2`` document remains the only wire contract:
-``run_flow`` either builds one with :func:`plan_document`, merges overrides
-with :func:`apply_override`, or accepts a supplied document, and then runs it
-with :func:`execute_plan`.
+The engine's ``flow-plan/3`` graph document remains the only wire contract:
+``run_flow`` builds one with :class:`~sequence_extensions.flow.FlowExecutor`'s
+``construct`` and ``export``, applies overrides with ``override``, or accepts
+a supplied document through ``construct(..., plan=...)``, and then runs it
+with ``run``.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import contextlib
 import hashlib
 import importlib
 import importlib.util
+import math
 import os
 import sys
 from collections.abc import Iterable, Mapping
@@ -25,16 +27,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from sequence_extensions.flow import (
-    PLAN_SCHEMA,
-    NodeFunction,
-    Run,
-    RunOptions,
-    apply_override,
-    execute_plan,
-    jsonable,
-    plan_document,
-)
+from sequence_extensions.flow import FlowExecutor
 
 from ._discovery import find_nodes
 
@@ -45,6 +38,12 @@ __all__ = [
     "run_flow",
     "select_flow",
 ]
+
+#: The document schema marker this runner accepts.
+SCHEMA_MARKER = "flow-plan/3"
+
+_OVERRIDE_KEYS = frozenset({"parameters", "nodes"})
+_NODE_OVERRIDE_KEYS = frozenset({"name", "path", "instance", "params", "policy"})
 
 
 @dataclass(frozen=True)
@@ -58,7 +57,7 @@ class HeadlessRun:
 
     flow_name: str
     document: dict
-    run: Run | None
+    run: Any
 
     def to_dict(self) -> dict:
         """Plain-data projection: ``{"flow_name", "plan", "run"}``."""
@@ -144,7 +143,7 @@ def _import_file(path: Path, label: str) -> ModuleType:
 # ---------------------------------------------------------------- #
 # Selection and the schema gate
 # ---------------------------------------------------------------- #
-def select_flow(module: ModuleType, name: str | None = None) -> tuple[str, NodeFunction]:
+def select_flow(module: ModuleType, name: str | None = None) -> tuple[str, Any]:
     """Return the root node to run: the only one, or the exact ``name``.
 
     Raises ``ValueError`` when no name is given and the module does not define
@@ -173,10 +172,10 @@ def select_flow(module: ModuleType, name: str | None = None) -> tuple[str, NodeF
 
 
 def require_plan_document(document: Any) -> dict:
-    """Return ``document`` unchanged when it carries the ``flow-plan/2`` marker."""
+    """Return ``document`` unchanged when it carries the ``flow-plan/3`` marker."""
     schema = document.get("schema") if isinstance(document, dict) else None
-    if schema != PLAN_SCHEMA:
-        raise ValueError(f"expected schema {PLAN_SCHEMA!r}, got {schema!r}")
+    if schema != SCHEMA_MARKER:
+        raise ValueError(f"expected schema {SCHEMA_MARKER!r}, got {schema!r}")
     return document
 
 
@@ -190,10 +189,10 @@ def run_flow(
     document: dict | None = None,
     seed: Mapping[str, Any] | None = None,
     overrides: Iterable[dict] = (),
-    options: RunOptions | None = None,
     log: str | Path | None = None,
     cwd: str | Path | None = None,
     plan_only: bool = False,
+    executor_options: Mapping[str, Any] | None = None,
 ) -> HeadlessRun:
     """Load, select, gate, plan/override, and (unless ``plan_only``) execute.
 
@@ -202,24 +201,151 @@ def run_flow(
     they already loaded.  ``cwd`` is process-global: it is entered around load,
     plan, and execute and the previous directory is restored even when an
     exception escapes.
+
+    ``executor_options`` are :class:`FlowExecutor` keywords (``max_workers``,
+    ``process_workers``, ``summary``, ``fixed_clock``, ``name``); ``log`` sets
+    the run-log directory when given, and a plan document never carries them.
     """
     with _working_directory(cwd):
         module = source if isinstance(source, ModuleType) else load_flow_module(source)
         selected, node = select_flow(module, flow_name)
         try:
-            if document is None:
-                document = plan_document(node, **dict(seed or {}))
-            for override in overrides:
-                document = apply_override(document, override)
-            document = require_plan_document(document)
-            if plan_only:
-                return HeadlessRun(flow_name=selected, document=document, run=None)
-            run = execute_plan(node, document, options=options, log=log)
+            executor_kwargs = dict(executor_options or {})
+            if log is not None:
+                executor_kwargs["log"] = log
+            with FlowExecutor(**executor_kwargs) as flow:
+                if document is not None:
+                    document = require_plan_document(document)
+                    graph = flow.construct(node, plan=document)
+                else:
+                    graph = _construct_from_seed(flow, node, dict(seed or {}))
+                graph = _override_graph(flow, graph, node, overrides)
+                document = flow.export(graph, values=True)
+                if plan_only:
+                    return HeadlessRun(flow_name=selected, document=document, run=None)
+                run = flow.run(graph)
         except Exception as exc:
             if getattr(exc, "flow_name", None) is None:
                 exc.flow_name = selected
             raise
         return HeadlessRun(flow_name=selected, document=document, run=run)
+
+
+def _construct_from_seed(flow: FlowExecutor, node, seed: dict):
+    """Construct the graph from root inputs, respecting the reserved ``plan`` name."""
+    if "plan" not in seed:
+        return flow.construct(node, **seed)
+    return flow.construct(node, plan=_seed_document(node, seed))
+
+
+def _seed_document(node, seed: dict) -> dict:
+    import inspect
+
+    fn = getattr(node, "fn", node)
+    signature = inspect.signature(fn)
+    known = {
+        name
+        for name, parameter in signature.parameters.items()
+        if parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
+    }
+    unknown = sorted(set(seed) - known)
+    if unknown and not any(
+        parameter.kind is parameter.VAR_KEYWORD
+        for parameter in signature.parameters.values()
+    ):
+        raise ValueError(f"unknown root input(s) {unknown}")
+    parameters = []
+    for name, parameter in signature.parameters.items():
+        if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
+            continue
+        annotation = parameter.annotation
+        if annotation is inspect.Parameter.empty:
+            type_name = ""
+        elif isinstance(annotation, str):
+            type_name = annotation
+        else:
+            type_name = getattr(annotation, "__name__", str(annotation))
+        has_default = parameter.default is not inspect.Parameter.empty
+        entry = {
+            "name": name,
+            "type": type_name,
+            "required": not has_default,
+            "default": None if not has_default else parameter.default,
+        }
+        if name in seed:
+            entry["value"] = seed[name]
+        parameters.append(entry)
+    for name in sorted(set(seed) - known):
+        parameters.append(
+            {
+                "name": name,
+                "type": "",
+                "required": False,
+                "default": None,
+                "value": seed[name],
+            }
+        )
+    return {"schema": SCHEMA_MARKER, "parameters": parameters, "nodes": [], "edges": []}
+
+
+def _override_graph(flow: FlowExecutor, graph, node, overrides: Iterable[dict]):
+    root_params: dict[str, Any] = {}
+    node_overrides: list[dict] = []
+    for override in overrides:
+        if not isinstance(override, Mapping):
+            raise ValueError(f"override must be a mapping, got {override!r}")
+        unknown = set(override) - _OVERRIDE_KEYS
+        if unknown:
+            raise ValueError(
+                f"unsupported override key(s) {sorted(unknown)} for {SCHEMA_MARKER}; "
+                "executor settings belong to FlowExecutor"
+            )
+        for entry in override.get("parameters", ()):
+            if not isinstance(entry, Mapping) or "name" not in entry or "value" not in entry:
+                raise ValueError("root parameter override needs name and value")
+            root_params[entry["name"]] = entry["value"]
+        for entry in override.get("nodes", ()):
+            node_overrides.append(entry)
+
+    if root_params:
+        flow.override(graph, None, params=root_params)
+        document = flow.export(graph, values=True)
+        graph = flow.construct(node, plan=document)
+
+    for entry in node_overrides:
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"node override must be a mapping, got {entry!r}")
+        unknown = set(entry) - _NODE_OVERRIDE_KEYS
+        if unknown:
+            raise ValueError(f"unknown node override key(s) {sorted(unknown)}")
+        name = entry.get("name")
+        if not isinstance(name, str) or not name:
+            raise ValueError("node override needs a node name")
+        has_path = "path" in entry
+        has_instance = "instance" in entry
+        if has_path != has_instance:
+            raise ValueError(
+                f"node override for {name!r} must provide both 'path' and 'instance' or neither"
+            )
+        if has_path:
+            target = graph.find(name, path=entry["path"], instance=entry["instance"])
+        else:
+            target = graph.find(name)
+        params = {}
+        for spec in entry.get("params", ()):
+            if not isinstance(spec, Mapping) or "name" not in spec or "value" not in spec:
+                raise ValueError("node parameter override needs name and value")
+            params[spec["name"]] = spec["value"]
+        policy = entry.get("policy")
+        if policy is not None and not isinstance(policy, Mapping):
+            raise ValueError(f"policy override for node {name!r} must be a mapping")
+        flow.override(
+            graph,
+            target,
+            params=params or None,
+            policy=None if policy is None else dict(policy),
+        )
+    return graph
 
 
 # ---------------------------------------------------------------- #
@@ -248,13 +374,46 @@ def _selection_error(message: str, available: list[str]) -> ValueError:
     return error
 
 
-def _run_projection(run: Run | None) -> dict | None:
+def _json_safe(value: Any, _seen=None) -> Any:
+    """Deterministic JSON-safe projection of a run result."""
+    if value is None or isinstance(value, (str, int, bool)):
+        return value
+    if isinstance(value, float):
+        if math.isnan(value):
+            return {"float": "nan"}
+        if math.isinf(value):
+            return {"float": "inf" if value > 0 else "-inf"}
+        return value
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("utf-8", "replace")
+    if isinstance(value, (list, tuple, dict, set, frozenset)):
+        if _seen is None:
+            _seen = set()
+        marker = id(value)
+        if marker in _seen:
+            return {"type": type(value).__name__, "cycle": True}
+        _seen.add(marker)
+        try:
+            if isinstance(value, (list, tuple)):
+                return [_json_safe(item, _seen) for item in value]
+            if isinstance(value, (set, frozenset)):
+                items = [_json_safe(item, _seen) for item in value]
+                return sorted(items, key=lambda item: (type(item).__name__, str(item)))
+            return {str(key): _json_safe(item, _seen) for key, item in value.items()}
+        finally:
+            _seen.discard(marker)
+    return str(value)
+
+
+def _run_projection(run) -> dict | None:
     if run is None:
         return None
     error = run.error
     return {
         "status": run.status,
-        "result": jsonable(run.result),
+        "result": _json_safe(run.result),
         "run_id": run.run_id,
         "node": run.node,
         "duration_ms": run.duration_ms,

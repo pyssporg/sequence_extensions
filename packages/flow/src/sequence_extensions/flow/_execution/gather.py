@@ -1,34 +1,25 @@
-"""``gather``: resolve the futures inside a value without blocking a worker.
-
-The value is planned into a template of slots in traversal order; the
-collect node receives those futures as dependencies and fills the template.
-Containers keep their shape; mappings other than ``dict`` become a plain
-dict.  Cyclic or over-deep containers are rejected instead of recursing
-without bound.
-"""
+"""``gather``: resolve flow-node values inside a container without blocking."""
 
 from __future__ import annotations
 
+import concurrent.futures
 from collections.abc import Mapping
 
-from sequence_extensions.futures.graph_future import is_dependency
+from sequence_extensions.futures.mechanics import collect
 
 from .._config.context import current_run
-from .futures import FlowFuture
+from .._graph import FlowNode
 
-#: Recursion guard for container inspection and ``gather`` planning.
 _MAX_CONTAINER_DEPTH = 200
 
 
-def _contains_future(value, _seen=None, _depth: int = 0) -> bool:
-    """True if a returned container still holds futures.
+def is_dependency(value) -> bool:
+    from sequence_extensions.futures import GraphFuture
 
-    A node should return one future (see :func:`gather`), not a list or
-    dict of futures: the graph layer only awaits a single returned future.
-    Self-referential containers and depth beyond ``_MAX_CONTAINER_DEPTH`` are
-    treated as opaque (no future) instead of exhausting the stack; the log
-    records them with a cycle/depth marker.
-    """
+    return isinstance(value, (FlowNode, GraphFuture, concurrent.futures.Future))
+
+
+def _contains_future(value, _seen=None, _depth: int = 0) -> bool:
     if is_dependency(value):
         return True
     if _depth >= _MAX_CONTAINER_DEPTH:
@@ -59,15 +50,12 @@ def _contains_future(value, _seen=None, _depth: int = 0) -> bool:
 
 
 class _Slot:
-    """Template marker: fill me from ``values[index]``."""
-
     __slots__ = ("index",)
 
     def __init__(self, index):
         self.index = index
 
     def __reduce__(self):
-        """Pickle transport for process pools (the template is dispatched)."""
         return (_make_slot, (self.index,))
 
 
@@ -76,7 +64,6 @@ def _make_slot(index):
 
 
 def _enter_gather(value, _seen, _depth):
-    """Cycle/depth guard shared by the ``_plan`` container branches."""
     if _depth >= _MAX_CONTAINER_DEPTH:
         raise ValueError("gather() container is deeper than the supported limit")
     if _seen is None:
@@ -89,14 +76,6 @@ def _enter_gather(value, _seen, _depth):
 
 
 def _plan(value, items, _seen=None, _depth: int = 0):
-    """Template for ``value``: futures become slots, containers keep shape.
-
-    Futures are collected into ``items`` in traversal order, which is the
-    order of the collect node's dependencies (and therefore of ``values``
-    in :func:`_fill`).  Mappings other than ``dict`` are resolved into a
-    plain dict.  A cyclic or over-deep container raises ``ValueError``
-    instead of recursing without bound.
-    """
     if is_dependency(value):
         items.append(value)
         return _Slot(len(items) - 1)
@@ -134,55 +113,25 @@ def _plan(value, items, _seen=None, _depth: int = 0):
 
 
 def _fill(template, values):
-    """Inverse of :func:`_plan`: rebuild the shape, slots become results."""
-    if isinstance(template, _Slot):
-        return values[template.index]
-    if isinstance(template, Mapping):
-        return {key: _fill(item, values) for key, item in template.items()}
-    if isinstance(template, list):
-        return [_fill(item, values) for item in template]
-    if isinstance(template, tuple):
-        filled = [_fill(item, values) for item in template]
-        if hasattr(template, "_fields"):
-            return type(template)(*filled)
-        try:
-            return type(template)(filled)
-        except Exception:
-            return tuple(filled)
-    if isinstance(template, (set, frozenset)):
-        return type(template)(_fill(item, values) for item in template)
-    return template
+    def resolve(item):
+        return values[item.index] if isinstance(item, _Slot) else item
 
-
-def _collect_structural(template, *values):
-    return _fill(template, values)
+    return collect(template, resolve=resolve)
 
 
 def gather(value):
-    """Return a future for ``value`` with its futures replaced by results.
-
-    Containers keep their shape, at any depth: ``{"a": submit(1)}``
-    resolves to ``{"a": 1}``, a nested list stays a list, and a tuple or
-    set stays a tuple or set.  Mappings other than ``dict`` resolve to a
-    plain dict; namedtuples and orderable tuple subclasses keep their type.
-    Only values are resolved (dict keys are kept as-is).  A bare future
-    resolves to a one-element list, and any other iterable is materialized
-    into a list.  The result is a :class:`FlowFuture`, so it can be returned
-    from a node or passed as a dependency to :meth:`NodeFunction.submit`.
-
-    ``gather`` needs an active run (its future is evaluated by the run's
-    pool); outside one it raises ``RuntimeError`` instead of hanging.
-    """
-    if current_run() is None:
-        raise RuntimeError(
-            "gather() requires an active run: call execute_flow(...) around the node"
-        )
+    """Return a node handle for ``value`` with its futures replaced by results."""
+    ctx = current_run()
+    if ctx is None or ctx.graph is None:
+        raise RuntimeError("gather() requires an active flow graph")
     if is_dependency(value):
-        future = FlowFuture(_collect_structural, [_Slot(0)], value)
+        template = [_Slot(0)]
+        deps = [value]
     else:
         if not isinstance(value, (list, tuple, Mapping, set, frozenset)):
             value = list(value)
-        items = []
-        future = FlowFuture(_collect_structural, _plan(value, items), *items)
-    future.set_name("gather")
-    return future
+        deps = []
+        template = _plan(value, deps)
+    node = ctx.graph._gather_node(template, deps, ctx)
+    ctx.executor._on_submitted(node, ctx)
+    return node

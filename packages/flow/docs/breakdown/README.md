@@ -10,15 +10,15 @@ Why the package exists beside the futures library, and what it refuses to become
 
 ## Scope
 
-This store owns the flow executor: `@node`, `execute_flow`, `gather`, `Run`, `RunOptions`, `NodePolicy`, the JSON-lines run log, planning, and the process pool. The engine adds no third-party runtime dependency, depends only on `sequence_extensions.futures`, and declares nothing above it; the layer order, the one-way rule, and cross-package facts live in the [architecture document](/docs/architecture.md). Product capabilities live here.
+This store owns the flow executor: `@node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, `RunLog`, the JSON-lines run log, `flow-plan/3` graph documents, and process-backed attempts. The engine adds no third-party runtime dependency, depends only on `sequence_extensions.futures`, and declares nothing above it; the layer order, the one-way rule, and cross-package facts live in the [architecture document](/docs/architecture.md). Product capabilities live here.
 
 ## Public interface
 
-Import the engine from `sequence_extensions.flow`. Its 29-name `__all__` centres on `node`, `execute_flow`, `gather`, `Run`, `RunOptions`, `NodePolicy`, `NodeFunction`, `FlowFuture`, `RunLog`, and the planning symbols `plan_document`, `plan_manifest`, `plan_schema`, `apply_override`, and `execute_plan`. The package has no console entry point; the full per-symbol list is [`reference.md`](/packages/flow/docs/reference.md), and the `flow-plan/2` schema belongs to `sequence_extensions.schemas`.
+Import the engine from `sequence_extensions.flow`. Its `__all__` is exactly seven names: `node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, and `RunLog`. The package has no console entry point; the full per-symbol list is [`reference.md`](/packages/flow/docs/reference.md), and the `flow-plan/3` schema belongs to `sequence_extensions.schemas`.
 
 ## Architecture
 
-One node primitive over the futures library: `@node` wraps a plain function with retry, backoff, and timeout policy plus `.submit()`; futures passed as arguments are dependency edges; `execute_flow` opens one run with one pool and one log. The run log is the executed truth of a run, and planning produces the `flow-plan/2` wire contract without executing a node. The moved leaves own the detail: [Flow engine](02-architecture/flow-engine-decorators-over-the-graph-substrate.md) `INFO-011` for the execution model, [Node body and future consumption](02-architecture/node-body-and-future-consumption.md) `INFO-015`, [Flow-plan/2](02-architecture/flow-plan-2-is-the-wire-contract.md) `INFO-049`, and [Engine internal components](02-architecture/engine-internal-components.md) `INFO-054` for the subpackage seams.
+One node primitive over the futures library: `@node` wraps a plain function with retry, backoff, timeout, and `auto_resolve` policy plus `.submit()`; node handles passed as arguments are dependency edges; a mutable `FlowGraph` is inspected and run by a `FlowExecutor` service with one pool and one log. The run log is the executed truth of a run, and export produces the `flow-plan/3` wire contract. The moved leaves own the detail: [Flow engine](02-architecture/flow-engine-decorators-over-the-graph-substrate.md) `INFO-011` for the execution model, [Node body and future consumption](02-architecture/node-body-and-future-consumption.md) `INFO-015`, [Flow-plan/3](02-architecture/flow-plan-2-is-the-wire-contract.md) `INFO-049`, and [Engine internal components](02-architecture/engine-internal-components.md) `INFO-054` for the subpackage seams.
 
 ## Implementation
 

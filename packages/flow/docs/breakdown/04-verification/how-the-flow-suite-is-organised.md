@@ -2,7 +2,7 @@
 id: TEST-005
 type: test
 title: How the flow suite is organised
-summary: The flow test-suite map and its 505-test, 94.59%-coverage snapshot, from exports and execution to process, planning, examples, and e2e
+summary: The flow test-suite map from public surface and graph execution to process, planning, cancellation, examples, and e2e golden
 date: 2026-12-10
 status: current
 ---
@@ -15,26 +15,26 @@ The engineer judging a flow change uses this node to see which test file proves 
 
 ---
 
-The package suite is `packages/flow/tests/`; the engine suite snapshot is 505 tests at 94.59% coverage. That snapshot is stated once here, and the umbrella testing record points back to this node for it.
+The package suite is `packages/flow/tests/`; the current snapshot is 159 tests passing in the workspace virtualenv, with the committed e2e golden fixture guard active.
 
-- `test_exports.py` pins the public `flow` surface.
-- `test_node.py` proves decoration, inline execution, retry, backoff, timeout, submit semantics, worker fan-out, the blocking guard, plain-future return and dependency, policy validation, argument-name collisions, and node defaults.
-- `test_run.py` proves run identity, drain, failure handling, skipped records, a caller-owned pool, concurrent runs, run-level retries, run timeout, and fixed ids.
-- `test_nested.py` proves nesting, future-first fan-out, gather shapes (dict, nested, tuple, set, namedtuple), composite retry, timeout, and failure, pending-subtree drain, and fixed-clock determinism.
-- `test_options.py` proves `RunOptions` and `NodePolicy` validation and resolution, including `node_policies` precedence.
-- `test_runlog.py` proves serialization policy, writer thread safety, schema 2, abandon, reference mode, and reserved fields.
-- `test_runlog_tools.py` proves reading-toolkit selection, the compact account, and two-run determinism.
-- `test_process_pool.py` proves process dispatch, record replay, skip and dispatch-failure records, timeout transport, exit cancellation, worker restrictions, gather pickling, and CPU-bound wall gain.
+- `test_exports.py` pins the seven-name public surface and the removed old names, and proves `RunLog` has no comparison member.
+- `test_node.py` proves decoration, inline execution, retry, timeout, submit semantics, blocking/iteration guards, plain-future return and dependency, metadata, and pickling.
+- `test_run.py` proves run identity, log records, drain, failures and skipped records, policy values/sources, owned/caller pools, concurrency bounds, fixed-clock reference mode, provisional clearing, and fixed-path exclusivity.
+- `test_nested.py` proves nesting, gather shapes, returned containers of nodes, composite failure/timeout, pending-subtree drain, and fixed-clock determinism.
+- `test_options.py` proves `FlowExecutor` keywords, defaults, validation, and disabled logging.
+- `test_runlog.py` proves serialization policy, writer thread safety, schema 3, abandon, and reference mode.
+- `test_runlog_tools.py` proves reading-toolkit selection, summarize, and real-run logs.
+- `test_process_pool.py` proves process-backed attempts, one child per attempt, retry records, dependency skips, direct call in child, timeout child kill, crash handling, and process-worker submit rejection.
+- `test_process_failure.py` proves worker death, unpicklable exception transport, child kill, parent-written timeout record, and complete `run_end`.
 - `test_acceptance.py` proves the benchmark campaign end to end.
-- `test_hardening.py` proves the stress regressions: hang-free settlement, iterative retries, unique process aliases, `BaseException` settlement, hash-seed-stable logs, diff occurrence counting, strict JSON, `failed_nodes`, cross-pool rejection, ordered `intersect` and `union`, key collisions, and mapping gather.
-- `test_settle.py` proves deferred-outcome drain, fast, slow, and late nodes, and deferred retry attempts.
-- `test_process_failure.py` proves worker exit, an unpicklable payload, submit failure, a cancelled worker future, and timeout-versus-process behaviour.
-- `test_cancellation.py` proves submit after abandon, cancel before attempt, abandoned parent settlement, and cancelled-run submit.
+- `test_hardening.py` proves serialization corner cases, iterative retries, strict JSON, fire-and-forget `failed_nodes`, gather mapping/tuple shapes, unbound future failure, and the generic guard hook.
+- `test_settle.py` proves returned-future settlement, drain of fast/slow/fire-and-forget work, retried attempt records, and graph records matching the file.
+- `test_cancellation.py` proves cooperative cancellation before/during a run, no raise, complete cancelled log, per-run isolation, and post-timeout reuse.
 - `test_position.py` proves root-versus-wrapped position independence.
-- `test_plan_document.py` proves the `flow-plan/2` shape, parameter, policy, and option overrides, the `execute_plan` round-trip, Path decoding, a missing root, policy precedence, and `plan_manifest`.
-- `test_plan_schema.py` proves draft 2020-12 validation, rejection cases, and checked-in artifact drift.
-- `test_examples.py` proves the `campaign`, `policies`, `run_log`, `plan_workflow`, and `process_pool` examples, plus committed plan and log artifacts matching a fresh fixed-clock run.
-- `e2e/test_flows.py` proves version comparison against the committed reference, byte-for-byte artifacts, and the separate regeneration phase.
+- `test_plan_document.py` proves `flow-plan/3` export scope, values/read-only reasons, deterministic plain JSON, plan round-trip/path decode, unknown input/node/setting rejection, identity override/read-only refusal, overrides/reset, policy precedence, auto_resolve export/load, and root overrides.
+- `test_plan_schema.py` proves draft 2020-12 validation, rejection cases, unknown-edge rejection, and checked-in artifact drift.
+- `test_examples.py` proves the `campaign`, `policies`, `run_log`, `plan_workflow`, and `process_pool` examples.
+- `e2e/test_flows.py` proves the committed reference logs and artifacts, determinism, and the separate regeneration phase.
 - `e2e/test_policy.py` proves the golden carries provenance and cannot be rewritten silently.
 
-INFO-014 owns the stress-hardening findings and their regression evidence; `test_markers.py` and the umbrella contract smoke live at the workspace level, not in this package.
+INFO-014 owns stress-hardening findings; workspace marker policy lives at root tests, not in this package.

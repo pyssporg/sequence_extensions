@@ -33,7 +33,7 @@ from pathlib import Path
 
 import pytest
 
-from sequence_extensions.flow import RunOptions, execute_flow
+from sequence_extensions.flow import FlowExecutor
 
 from . import golden, oracle
 from .flows import campaign, failing_campaign
@@ -49,13 +49,8 @@ def _from_scratch_view(monkeypatch):
 # The two flows — one producer each
 # ---------------------------------------------------------------- #
 def _run_campaign(out: Path) -> None:
-    run = execute_flow(
-        campaign,
-        golden.CASES,
-        100.0,
-        out,
-        options=RunOptions(log=golden.OUT / "logs", fixed_clock=True),
-    )
+    with FlowExecutor(log=golden.OUT / "logs", fixed_clock=True) as flow:
+        run = flow.run(flow.construct(campaign, golden.CASES, 100.0, out))
     assert json.loads(run.result.read_text(encoding="utf-8")) == {
         "cases": 4,
         "passed": 4,
@@ -65,12 +60,8 @@ def _run_campaign(out: Path) -> None:
 
 def _run_failing_campaign(out: Path) -> None:
     with pytest.raises(ValueError, match="bad.csv"):
-        execute_flow(
-            failing_campaign,
-            golden.CASES,
-            out,
-            options=RunOptions(log=golden.OUT / "logs", fixed_clock=True),
-        )
+        with FlowExecutor(log=golden.OUT / "logs", fixed_clock=True) as flow:
+            flow.run(flow.construct(failing_campaign, golden.CASES, out))
 
 
 PRODUCERS = {"campaign": _run_campaign, "failing_campaign": _run_failing_campaign}

@@ -4,7 +4,7 @@ The concrete assets that realize the flow engine: the per-file source map, the p
 
 ## Ask
 
-"With what files and package data is the flow engine built?" — the module roles under `packages/flow/src/sequence_extensions/flow/`, the packaged `flow-plan/2` schema, and the `sequence-extensions-engine` distribution.
+"With what files and package data is the flow engine built?" — the module roles under `packages/flow/src/sequence_extensions/flow/`, the packaged `flow-plan/3` schema, and the `sequence-extensions-engine` distribution.
 
 ## When to Read
 

@@ -9,7 +9,6 @@ import pytest
 
 from seq_ext_gui import schema
 from seq_ext_gui.schema import PlanValidationError, validate_plan
-from sequence_extensions.flow import plan_schema
 
 
 def _invalid(document: dict[str, Any]) -> str:
@@ -25,12 +24,12 @@ def test_a_valid_engine_plan_passes(sample_plan: dict[str, Any]) -> None:
 
 def test_wrong_schema_const_is_rejected(sample_plan: dict[str, Any]) -> None:
     document = copy.deepcopy(sample_plan)
-    document["schema"] = "flow-plan/1"
+    document["schema"] = "flow-plan/2"
 
     message = _invalid(document)
 
     assert "data.schema" in message
-    assert "flow-plan/2" in message
+    assert "flow-plan/3" in message
 
 
 def test_missing_required_key_is_rejected(sample_plan: dict[str, Any]) -> None:
@@ -62,19 +61,48 @@ def test_error_message_names_the_offending_path(sample_plan: dict[str, Any]) -> 
     assert "data.nodes[0].policy.retries: -1 is less than the minimum of 0" in message
 
 
-def test_schema_falls_back_to_the_engine_accessor(
-    monkeypatch: pytest.MonkeyPatch, sample_plan: dict[str, Any]
+def test_missing_artifact_is_reported_with_the_install_hint(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fallback = plan_schema()
-    fallback["title"] = "fallback schema"
     monkeypatch.setattr(schema, "_read_artifact", lambda: None)
-    monkeypatch.setattr("sequence_extensions.flow.plan_schema", lambda: fallback)
 
     try:
         schema._schema.cache_clear()
         schema._validator.cache_clear()
-        assert schema._schema()["title"] == "fallback schema"
-        validate_plan(sample_plan)
+        schema.schema_marker.cache_clear()
+        with pytest.raises(RuntimeError, match="flow-plan-3.schema.json"):
+            schema._schema()
     finally:
         schema._schema.cache_clear()
         schema._validator.cache_clear()
+        schema.schema_marker.cache_clear()
+
+
+def test_policy_and_param_forms_come_from_the_published_schema() -> None:
+    form = schema.policy_form()
+    assert [field["name"] for field in form] == ["retries", "retry_delay_seconds", "timeout"]
+    by_name = {field["name"]: field for field in form}
+    assert by_name["retries"]["type"] == "integer"
+    assert by_name["retries"]["minimum"] == 0
+    assert by_name["timeout"]["nullable"] is True
+    assert by_name["timeout"]["exclusiveMinimum"] == 0
+
+    assert schema.policy_defaults() == {
+        "retries": 0,
+        "retry_delay_seconds": 0.0,
+        "timeout": None,
+    }
+    param_names = [field["name"] for field in schema.param_form()]
+    assert {"name", "type", "required", "default", "value", "read_only", "reason"} <= set(
+        param_names
+    )
+    assert schema.schema_marker() == "flow-plan/3"
+
+
+def test_partial_seed_is_not_treated_as_a_complete_document(
+    sample_plan: dict[str, Any],
+) -> None:
+    assert schema.is_complete_document(sample_plan)
+    partial = copy.deepcopy(sample_plan)
+    partial["nodes"] = [{"name": "scale", "path": ["root", "scale"], "instance": 1}]
+    assert not schema.is_complete_document(partial)

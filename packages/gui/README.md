@@ -2,7 +2,7 @@
 
 The local, offline web GUI for the [flow engine](../flow/README.md): preview a
 flow's dependency graph, edit plan parameters and policy, execute, and watch the
-run log stream. It consumes the `flow-plan/2` wire contract and does not
+run log stream. It consumes the `flow-plan/3` wire contract and does not
 re-implement the engine.
 
 - Import path: `seq_ext_gui`, shipped as the `sequence-extensions-gui`
@@ -29,9 +29,9 @@ lists the three nodes and the `flow-runner` fallback.
 The dependency is one-way: the GUI imports the engine, the engine never imports
 `seq_ext_gui` — see
 [how the GUI stays decoupled from the engine](/packages/gui/docs/breakdown/02-architecture/how-the-gui-stays-decoupled-from-the-engine.md).
-`flow-plan/2` is the wire contract between plan writers, the runner, and the
+`flow-plan/3` is the wire contract between plan writers, the runner, and the
 GUI; its shape is owned by the engine in
-[flow-plan/2 is the wire contract](../flow/docs/breakdown/02-architecture/flow-plan-2-is-the-wire-contract.md).
+[flow-plan/3 is the graph contract](../flow/docs/breakdown/02-architecture/flow-plan-2-is-the-wire-contract.md).
 
 ## Breakdown
 

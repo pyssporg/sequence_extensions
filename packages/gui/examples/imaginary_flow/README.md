@@ -15,7 +15,7 @@ chain `prepare_data → simulate → postprocess`.
 
 - `flows.py` — the four `@node` functions (`prepare_data`, `simulate`,
   `postprocess`, and the `pipeline` root).
-- `plan.json` — committed `flow-plan/2` defaults for the `pipeline` root.
+- `plan.json` — committed `flow-plan/3` defaults for the `pipeline` root.
 - `data/raw_measurements.csv` — the input rows `prepare_data` reads.
 - `__init__.py` — marks the sample as a package for the CLI fallback.
 

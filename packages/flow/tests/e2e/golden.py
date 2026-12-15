@@ -22,15 +22,12 @@ the engine); this module owns the file layout and the two phases.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import shutil
 from pathlib import Path
 
 import pytest
-
-from sequence_extensions.flow import RunLog
 
 from . import oracle
 
@@ -157,8 +154,7 @@ def verify(flow_name: str, out: Path, *, ref_root: Path = REF) -> list[str]:
 
     1. both logs are well-formed JSON lines with a valid record structure;
     2. the logs match positionally, field by field, outside :data:`oracle.EXCLUDED`;
-    3. the artifact trees match byte for byte;
-    4. ``RunLog.diff`` agrees — a second, weaker gate, kept for its report.
+    3. the artifact trees match byte for byte.
     """
     ref_log = Path(ref_root) / f"{flow_name}.jsonl"
     run_log = log_path(flow_name)
@@ -186,12 +182,6 @@ def verify(flow_name: str, out: Path, *, ref_root: Path = REF) -> list[str]:
     problems += oracle.compare_records(reference, produced, where=flow_name)
     problems += compare_artifacts(Path(ref_root) / flow_name, out)
 
-    report = RunLog.diff(ref_log, run_log, exclude=frozenset(oracle.EXCLUDED))
-    if not report["equal"]:
-        problems.append(
-            f"{flow_name}: RunLog.diff (second gate) disagrees: "
-            + json.dumps(report, sort_keys=True)
-        )
     return problems
 
 
