@@ -12,7 +12,7 @@ import pytest
 
 from sequence_extensions.flow import NodeTimeoutError, RunOptions, execute_flow, node
 from sequence_extensions.flow._config.context import AttemptToken, RunContext, execution_scope
-from sequence_extensions.graph import GraphPool
+from sequence_extensions.futures import GraphPool
 
 
 def test_submit_after_a_timed_out_attempt_is_rejected(tmp_path):

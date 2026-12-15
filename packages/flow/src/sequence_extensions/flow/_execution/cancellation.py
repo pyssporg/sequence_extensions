@@ -12,7 +12,7 @@ from __future__ import annotations
 import concurrent.futures
 from collections import deque
 
-from sequence_extensions.graph.graph_future import GraphFuture
+from sequence_extensions.futures.graph_future import GraphFuture
 
 
 def dependency_failure(future):

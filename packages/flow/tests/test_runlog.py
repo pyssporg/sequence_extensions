@@ -77,7 +77,7 @@ def test_jsonable_bytes_len_and_sha256():
 
 
 def test_jsonable_graph_future_shape():
-    from sequence_extensions.graph import GraphFuture
+    from sequence_extensions.futures import GraphFuture
 
     gf = GraphFuture(lambda: 1).set_name("node_x")
     out = jsonable(gf)

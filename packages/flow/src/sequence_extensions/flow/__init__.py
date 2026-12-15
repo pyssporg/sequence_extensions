@@ -4,7 +4,7 @@ flow — the mini flow engine: parallel, deterministic, audited.
 ``@node`` wraps a function with retry / backoff / timeout policy and a
 ``.submit()``; ``execute_flow(node, ...)`` opens a run — identity, a bounded
 pool, and a JSON-lines audit log (the executed truth of a run).  Built
-directly on :mod:`sequence_extensions.graph.graph_future` — futures passed
+directly on :mod:`sequence_extensions.futures.graph_future` — futures passed
 as submit arguments become dependency edges, so runs express general DAGs.
 
 A node may return a value or a future.  Future-returning bodies fan out

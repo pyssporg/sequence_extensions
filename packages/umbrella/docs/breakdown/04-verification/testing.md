@@ -20,7 +20,7 @@ The suite is pytest (>= 8, < 9) with pytest-cov. `pytest` runs the whole workspa
 ## Run
 
 - `pytest` runs the full workspace suite.
-- `pytest tests packages/ext/tests packages/graph/tests packages/flow/tests packages/runner/tests packages/umbrella/tests --cov --cov-report=term-missing` runs the engine suite with the coverage floor.
+- `pytest tests packages/ext/tests packages/futures/tests packages/flow/tests packages/runner/tests packages/umbrella/tests --cov --cov-report=term-missing` runs the engine suite with the coverage floor.
 - `pytest packages/gui/tests --cov=seq_ext_gui --cov-report=term-missing` runs the GUI suite.
 - `UPDATE_REF=1 pytest packages/flow/tests/e2e` regenerates the e2e reference after intended changes only; regeneration skips rather than passes, so it cannot self-approve.
 - CI runs the same suite with coverage on Python 3.11 and 3.12 (`INFO-007`).

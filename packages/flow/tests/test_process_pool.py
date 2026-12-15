@@ -27,7 +27,7 @@ from sequence_extensions.flow import (
     gather,
     node,
 )
-from sequence_extensions.graph.graph_future import GraphFuture
+from sequence_extensions.futures.graph_future import GraphFuture
 
 
 def _read_log(log_dir):

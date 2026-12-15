@@ -1,15 +1,15 @@
 ---
 id: INFO-011
 type: info
-title: Flow engine — one node primitive over the graph substrate
+title: Flow engine — one node primitive over the futures library
 summary: The flow layer wraps plain functions with @node policy; execute_flow opens a run; futures as arguments are dependency edges; the run log is the executed truth of a run
 date: 2026-10-13
 status: current
 ---
 
-# Flow engine — one node primitive over the graph substrate
+# Flow engine — one node primitive over the futures library
 
-The flow layer (`sequence_extensions.flow`) is the audit-first engine, built on `graph.graph_future`. Locked in by `DR-005`; the substrate follow-ups (`bind`, pool-scoped cancellation) applied per `DR-007`; the process pool added per `DR-008`; the 3.0 composition model replaces the `@task`/`@flow` split and the global configuration. `DR-017` introduced the one-node run boundary; `DR-018` replaced its child-run mechanism with future-first node composition (`CP-030`).
+The flow layer (`sequence_extensions.flow`) is the audit-first engine, built on `futures.graph_future`. Locked in by `DR-005`; the futures follow-ups (`bind`, pool-scoped cancellation) applied per `DR-007`; the process pool added per `DR-008`; the 3.0 composition model replaces the `@task`/`@flow` split and the global configuration. `DR-017` introduced the one-node run boundary; `DR-018` replaced its child-run mechanism with future-first node composition (`CP-030`).
 
 ## Shape
 
@@ -28,7 +28,7 @@ The flow layer (`sequence_extensions.flow`) is the audit-first engine, built on 
 - There is no global configuration.  `RunOptions` travels with the call: `name`, `max_workers`, `log`, `summary`, `fixed_clock`, `pool`, run `retries` / `retry_delay_seconds` / `timeout`, and `node_defaults`.  Fields left `UNSET` take the built-in default; nothing is inherited from an enclosing run (there is none).
 - `NodePolicy` is the per-run default for nodes whose decorator left `retries` / `retry_delay_seconds` / `timeout` unset.  Precedence: explicit `@node` keyword > `RunOptions.node_defaults` > built-in default.
 - `pool=` accepts a caller-owned `GraphPool` or `ProcessGraphPool`; a caller-owned pool is never settled by the run.
-- Pool construction takes `max_workers` explicitly (`None` means the process executor's CPU-count default); the substrate and `ext` stay config-free.
+- Pool construction takes `max_workers` explicitly (`None` means the process executor's CPU-count default); the futures library and `ext` stay config-free.
 - Option values never enter run-log records; the one option that shapes the log is `fixed_clock`.
 
 ## Semantics
@@ -45,7 +45,7 @@ The flow layer (`sequence_extensions.flow`) is the audit-first engine, built on 
 - Serialization: paths log as path plus sha256; `summary=True` logs counts, not items.
 - `jsonable` marks cyclic containers and over-deep containers; it maps non-finite floats to `{"float": ...}` and disambiguates colliding dict keys.
 - The writer emits strict JSON (`allow_nan=False`) and UTF-8 bytes that survive lone surrogates.
-- A `BaseException` from a node body is wrapped to `RuntimeError` — the node and the graph substrate settle instead of leaving a pending future.
+- A `BaseException` from a node body is wrapped to `RuntimeError` — the node and the futures library settle instead of leaving a pending future.
 - Settle-time records (replayed process records, skip records) are written by the run thread before `run_end`, never from done-callbacks: `set_result` wakes drain waiters before callbacks finish, so a callback-side write could race the log closing.
 
 ## Node body and future consumption
@@ -100,7 +100,7 @@ shape: `INFO-015`.
 - The flow layer's execution model, policy semantics, and run-log record kinds.
 
 ## Excludes
-- The substrate: `graph.graph_future`.
+- The futures library: `futures.graph_future`.
 - The use-case catalog: `INFO-010`.
 - Why the workflow layer was superseded: `DR-005`.
 - The node-body future-consumption contract: `INFO-015`.

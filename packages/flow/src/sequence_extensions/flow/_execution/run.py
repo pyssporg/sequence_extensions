@@ -45,7 +45,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from sequence_extensions.graph.graph_future import GraphPool
+from sequence_extensions.futures.graph_future import GraphPool
 
 from .._config.context import (
     AttemptToken,

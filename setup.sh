@@ -16,7 +16,7 @@ fi
   pytest "pytest-cov>=5,<7" "ruff>=0.16.10,<0.17" "jsonschema>=4.21,<5" "httpx>=0.27,<1"
 "$VENV/bin/python" -m pip install \
   -e packages/ext \
-  -e packages/graph \
+  -e packages/futures \
   -e packages/flow \
   -e packages/runner \
   -e packages/gui \

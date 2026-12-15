@@ -58,7 +58,7 @@ A zero-dependency, embeddable mini flow engine:
 ## Success criteria
 
 - A six-case simulated campaign runs parallel, retries its flaky case, and yields one verdict plus a complete audit log (acceptance test).
-- Package stays small: engine core (`flow` + `graph`) under 5,000 source lines, enforced by a guardrail test (`DR-021`).
+- Package stays small: the engine core (`flow`) under 5,000 source lines, enforced by a guardrail test over real source files (`DR-021`, re-based by [`IMP-042`](/packages/umbrella/docs/breakdown/06-evolution/selected/reframe-graph-as-a-futures-library.md)).
 - The audit log is diffable, greppable, and readable without the code beside it.
 
 ## Owns

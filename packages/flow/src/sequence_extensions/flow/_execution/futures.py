@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import concurrent.futures
 
-from sequence_extensions.graph.graph_future import GraphFuture
+from sequence_extensions.futures.graph_future import GraphFuture
 
 from .._config.context import in_node_body, in_worker
 

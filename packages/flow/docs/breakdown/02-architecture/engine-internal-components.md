@@ -29,4 +29,4 @@ The flow package is one public `__init__` over four private subpackages plus the
 
 ## Seams
 
-`ProcessGraphPool` subclasses `GraphPool` through the substrate's pool-extension hook, so process dispatch changes only where a node is submitted; the run's execution model is unchanged and is owned by (Flow engine — one node primitive over the graph substrate) `INFO-011`. A process worker buffers its attempt records and the parent replays them at settle time, so the run thread remains the only log writer. The plan document and schema are the contract owned by (Flow-plan/2 is the wire contract) `INFO-049`.
+`ProcessGraphPool` subclasses `GraphPool` through the futures library's pool-extension hook, so process dispatch changes only where a node is submitted; the run's execution model is unchanged and is owned by (Flow engine — one node primitive over the futures library) `INFO-011`. A process worker buffers its attempt records and the parent replays them at settle time, so the run thread remains the only log writer. The plan document and schema are the contract owned by (Flow-plan/2 is the wire contract) `INFO-049`.

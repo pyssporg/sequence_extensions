@@ -13,7 +13,7 @@ import threading
 import time
 from dataclasses import dataclass
 
-from sequence_extensions.graph.graph_future import (
+from sequence_extensions.futures.graph_future import (
     GraphFuture,
     is_dependency,
     normalise_exception,

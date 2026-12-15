@@ -44,7 +44,7 @@ circular dependency is rejected when declared.
 **The evidence** is
 `packages/flow/tests/test_node.py::test_submit_future_argument_becomes_dependency`;
 `packages/flow/tests/test_node.py::test_submit_future_as_keyword_argument`;
-`packages/graph/tests/test_graph_future.py` — edge semantics, diamonds, and cycle
+`packages/futures/tests/test_graph_future.py` — edge semantics, diamonds, and cycle
 detection.
 
 **Where it fits.** Independent steps running at the same time is

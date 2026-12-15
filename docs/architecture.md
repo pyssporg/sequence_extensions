@@ -16,7 +16,7 @@ in [`INFO-003`](/packages/umbrella/docs/breakdown/02-architecture/components.md)
 | Layer | Directory | Distribution | Import root |
 | --- | --- | --- | --- |
 | 1 | `packages/ext` | `sequence-extensions-ext` | `sequence_extensions.ext` |
-| 2 | `packages/graph` | `sequence-extensions-graph` | `sequence_extensions.graph` |
+| 2 | `packages/futures` | `sequence-extensions-futures` | `sequence_extensions.futures` |
 | 3 | `packages/flow` | `sequence-extensions-engine` | `sequence_extensions.flow` |
 | 4 | `packages/runner` | `sequence-extensions-runner` | `sequence_extensions.flow_runner` |
 | 5 | `packages/gui` | `sequence-extensions-gui` | `seq_ext_gui` |
@@ -39,12 +39,12 @@ earlier layer is the parent; the later layer is the child.
 
 The edges that exist today, all pointing from a child to a parent:
 
-- `flow` -> `graph`: imports `sequence_extensions.graph`.
+- `flow` -> `futures`: imports `sequence_extensions.futures`.
 - `runner` -> `flow`: imports `sequence_extensions.flow`.
 - `gui` -> `runner` and `flow`: imports `sequence_extensions.flow_runner` and
   `sequence_extensions.flow`; declares both distributions.
 - `umbrella` -> all four below it; `gui` arrives only through the `gui` extra.
-- `ext` and `graph` import and declare no sibling.
+- `ext` and `futures` import and declare no sibling.
 
 ## Why this order
 
@@ -54,7 +54,7 @@ assume about the ones below.
 | Package | The need it answers |
 | --- | --- |
 | `ext` | A general-purpose, dependency-free toolbox for `list`, `dict`, and generator work; useful in any Python project, and this workspace only hosts it |
-| `graph` | A thin wrapper over Python futures, so a future can be an input and an output of another future, with scheduling and result forwarding kept apart from policy and audit |
+| `futures` | The futures library: a future can be an input and an output of another future, work can be bounded by a killable child process, and the generic mechanics of waiting, chaining, collecting, and settling arrive ready-made — with policy, run identity, and audit kept out |
 | `flow` | One audited run: declared policy, run identity, and one complete log arrive as a single thing, so a campaign stays verifiable after it runs |
 | `runner` | A headless run API as the core, with a command line and other frontends as adapters over it |
 | `gui` | Non-programmer operation: a campaign owner runs and inspects a flow without writing Python |

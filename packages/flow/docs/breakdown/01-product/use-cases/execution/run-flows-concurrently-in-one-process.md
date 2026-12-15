@@ -46,7 +46,7 @@ other's, whose spared work still completes.
 **The evidence** is
 `packages/flow/tests/test_run.py::test_concurrent_runs_in_one_process`;
 `packages/flow/tests/test_process_pool.py::test_concurrent_runs_one_process_pool_per_run`
-and `packages/graph/tests/test_graph_future.py::test_pool_exit_spares_other_pools_nodes`.
+and `packages/futures/tests/test_graph_future.py::test_pool_exit_spares_other_pools_nodes`.
 
 **Where it fits.** Concurrency limits and shared-budget ownership are
 (Bound the concurrency) `CP-021`.

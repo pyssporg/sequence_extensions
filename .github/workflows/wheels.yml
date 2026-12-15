@@ -23,7 +23,7 @@ jobs:
           python -m pip install --upgrade pip build
           python -m pip install \
             -e packages/ext \
-            -e packages/graph \
+            -e packages/futures \
             -e packages/flow \
             -e packages/runner \
             -e packages/gui \

@@ -24,7 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 EXAMPLES = REPO_ROOT / "packages"
 PACKAGE_SRC = [
     REPO_ROOT / "packages" / package / "src"
-    for package in ("ext", "graph", "flow", "runner", "gui", "umbrella")
+    for package in ("ext", "futures", "flow", "runner", "gui", "umbrella")
 ]
 FLOW_RUNNER = Path(sys.executable).with_name("flow-runner")
 SAMPLE = EXAMPLES / "gui" / "examples" / "imaginary_flow"

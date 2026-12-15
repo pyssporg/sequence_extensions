@@ -1,6 +1,6 @@
 """``ProcessGraphPool`` — a process-pool executor for CPU-bound nodes.
 
-A :class:`~sequence_extensions.graph.GraphPool` subclass driving a
+A :class:`~sequence_extensions.futures.GraphPool` subclass driving a
 :class:`concurrent.futures.ProcessPoolExecutor` behind the same
 ``bind`` / ``result`` / exit surface, so ``execute_flow(..., options=
 RunOptions(pool=ProcessGraphPool()))`` swaps local parallelism from threads
@@ -33,7 +33,7 @@ import concurrent.futures
 import multiprocessing
 import threading
 
-from sequence_extensions.graph.graph_future import GraphFuture, GraphPool
+from sequence_extensions.futures.graph_future import GraphFuture, GraphPool
 
 from .._config.context import RunContext, execution_scope
 from .._config.options import RunOptions
@@ -115,7 +115,7 @@ def _process_node_runner(node_fn, run_info, *args, **kwargs):
 class ProcessGraphPool(GraphPool):
     """Evaluate a GraphFuture graph with a bounded process pool.
 
-    Same surface as :class:`~sequence_extensions.graph.GraphPool`
+    Same surface as :class:`~sequence_extensions.futures.GraphPool`
     (``bind``, ``result``, context manager, pool-scoped cancellation on
     exit); the workers are processes.  ``max_workers=None`` keeps the
     executor's own default (the CPU count).

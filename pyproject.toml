@@ -1,6 +1,6 @@
 # Workspace tooling only. The distributions live under packages/:
 #   packages/ext       sequence-extensions-ext
-#   packages/graph     sequence-extensions-graph
+#   packages/futures   sequence-extensions-futures
 #   packages/flow      sequence-extensions-engine
 #   packages/runner    sequence-extensions-runner
 #   packages/gui       sequence-extensions-gui
@@ -12,7 +12,7 @@ pythonpath = [
   ".",
   "tests",
   "packages/ext/src",
-  "packages/graph/src",
+  "packages/futures/src",
   "packages/flow/src",
   "packages/runner/src",
   "packages/gui/src",
@@ -21,7 +21,7 @@ pythonpath = [
 testpaths = [
   "tests",
   "packages/ext/tests",
-  "packages/graph/tests",
+  "packages/futures/tests",
   "packages/flow/tests",
   "packages/runner/tests",
   "packages/gui/tests",

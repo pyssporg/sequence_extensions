@@ -1,6 +1,6 @@
 # 02-architecture — flow architecture
 
-The flow engine's design: one node primitive over the graph substrate, the node-body future contract, the `flow-plan/2` wire contract, and the private subpackages and seams that realize them.
+The flow engine's design: one node primitive over the futures library, the node-body future contract, the `flow-plan/2` wire contract, and the private subpackages and seams that realize them.
 
 ## Ask
 

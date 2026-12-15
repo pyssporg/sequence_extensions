@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sequence_extensions.graph.graph_future import GraphFuture
+from sequence_extensions.futures.graph_future import GraphFuture
 
 #: Containers longer than this are replaced by a count in summary mode.
 _SUMMARY_CONTAINER_LIMIT = 8
@@ -96,7 +96,7 @@ def jsonable(value: Any, *, summary: bool = False, _seen=None, _depth: int = 0) 
     * ``datetime`` -> ISO 8601 string (as-is, no timezone guessing)
     * ``bytes`` -> ``{"len": n, "sha256": ...}``
     * ``set`` -> sorted list (items converted), deterministic for mixed types
-    * :class:`~sequence_extensions.graph.GraphFuture` -> ``{"node": name,
+    * :class:`~sequence_extensions.futures.GraphFuture` -> ``{"node": name,
       "done": bool}``
     * a self-referential container -> ``{"type": ..., "cycle": true}``
     * a container deeper than ``_MAX_JSON_DEPTH`` -> ``{"type": ...,

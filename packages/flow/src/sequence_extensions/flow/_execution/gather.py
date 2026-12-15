@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from sequence_extensions.graph.graph_future import is_dependency
+from sequence_extensions.futures.graph_future import is_dependency
 
 from .._config.context import current_run
 from .futures import FlowFuture

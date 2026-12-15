@@ -3,7 +3,7 @@
 **Version:** 3.2.0 · **Python:** >=3.11
 
 Higher-order function extensions for Python lists, dicts, and generators, plus a
-mini flow engine on dependency-graph futures: deterministic parallel campaigns,
+futures library and a mini flow engine on it: deterministic parallel campaigns,
 local or at HPC — retries, timeouts, and a JSON-lines run log that is the
 executed truth of every run.
 
@@ -18,7 +18,7 @@ The workspace is organized into six distributions under `packages/`:
 ```
 packages/
 ├── ext/           # sequence helpers (list_ext, dict_ext, gen_ext)
-├── graph/         # the execution substrate (GraphFuture / GraphPool)
+├── futures/       # the futures library (GraphFuture / GraphPool / ProcessFuture)
 ├── flow/          # the mini flow engine (node / execute_flow / run log)
 ├── runner/        # the flow-runner headless API and CLI
 ├── gui/           # the optional local web GUI (seq-ext-gui)
@@ -32,11 +32,11 @@ today, and the package boundaries live in
 - `ext.list_ext` — an extended `list` class with functional helpers (`map`, `filter`, `reduce`, `window`, ...)
 - `ext.dict_ext` — an extended `dict` class with functional helpers (`map`, `filter`, `reduce`, ...)
 - `ext.gen_ext` — static helpers for generators (`to_list`, `recursive_gen`)
-- `graph.graph_future` — dependency-graph futures (`GraphFuture`, `GraphPool`)
+- `futures` — the futures library: `GraphFuture` / `GraphPool` dependency graphs, `ProcessFuture`, and the future mechanics (`sequence_extensions.futures`)
 - `flow` — the flow engine: `@node` (retry, backoff, timeout policy, `.submit()`) and `execute_flow` (run identity, pool, audit log)
 - `flow_runner` — the `flow-runner` command: run a `flow-plan/2` JSON plan against a module
 
-`ext` and `graph` names are re-exported from the package root; `flow` is imported
+`ext` and `futures` names are re-exported from the package root; `flow` is imported
 as its own package (`from sequence_extensions.flow import node, execute_flow`).
 See the [umbrella reference](packages/umbrella/docs/reference.md) for the root facade and exports, or the per-package references for each surface.
 
@@ -62,7 +62,7 @@ pip install sequence-extensions-flow
 From source, install the packages together:
 
 ```
-pip install packages/ext packages/graph packages/flow packages/runner packages/gui packages/umbrella
+pip install packages/ext packages/futures packages/flow packages/runner packages/gui packages/umbrella
 ```
 
 The base install has **zero runtime dependencies**: Python >= 3.11 and the
@@ -77,7 +77,7 @@ Each distribution also installs on its own:
 
 ```
 pip install sequence-extensions-ext
-pip install sequence-extensions-graph
+pip install sequence-extensions-futures
 pip install sequence-extensions-engine
 pip install sequence-extensions-runner
 pip install sequence-extensions-gui
@@ -116,7 +116,7 @@ print(run.status, run.result, run.log)
 Semantics, run options, and the plan document are in the
 [flow reference](packages/flow/docs/reference.md); per-method API detail is in
 the per-package references ([ext](packages/ext/docs/reference.md),
-[graph](packages/graph/docs/reference.md), [flow](packages/flow/docs/reference.md),
+[futures](packages/futures/docs/reference.md), [flow](packages/flow/docs/reference.md),
 [runner](packages/runner/docs/reference.md),
 [umbrella](packages/umbrella/docs/reference.md)).
 
@@ -183,7 +183,7 @@ the code.
 | Example | What it shows |
 | --- | --- |
 | [`packages/ext/examples/sequences.py`](packages/ext/examples/sequences.py) | `list_ext`, `dict_ext`, `KeyValueTuple`, `gen_ext` |
-| [`packages/graph/examples/graph_futures.py`](packages/graph/examples/graph_futures.py) | `GraphFuture` / `GraphPool`: DAGs, chaining, errors, timeouts |
+| [`packages/futures/examples/graph_futures.py`](packages/futures/examples/graph_futures.py) | `GraphFuture` / `GraphPool`: DAGs, chaining, errors, timeouts |
 | [`packages/flow/examples/campaign.py`](packages/flow/examples/campaign.py) | `@node`, `.submit()`, dependency edges, `gather`, retries, run log |
 | [`packages/flow/examples/policies.py`](packages/flow/examples/policies.py) | retries/backoff, `node_defaults`, node/run timeouts, skipped dependencies |
 | [`packages/flow/examples/run_log.py`](packages/flow/examples/run_log.py) | `RunLog.records` / `filter` / `summarize` / `diff`, reference mode |
@@ -201,7 +201,7 @@ cd packages/runner/examples/flow_runner && PYTHONPATH=. flow-runner plan.json --
 The standalone Python tours take `--out` where they write files; the runner
 takes `--log`. See the examples README beside each package for the walkthrough
 and expected output: [ext](packages/ext/examples/README.md),
-[graph](packages/graph/examples/README.md), [flow](packages/flow/examples/README.md),
+[futures](packages/futures/examples/README.md), [flow](packages/flow/examples/README.md),
 [runner](packages/runner/examples/README.md), and the
 [GUI sample](packages/gui/examples/imaginary_flow/README.md).
 
@@ -210,7 +210,7 @@ and expected output: [ext](packages/ext/examples/README.md),
 Each distribution under `packages/` owns its README, reference, and breakdown.
 
 - [packages/ext/README.md](packages/ext/README.md) — sequence helpers; [reference](packages/ext/docs/reference.md); [breakdown](packages/ext/docs/breakdown/README.md).
-- [packages/graph/README.md](packages/graph/README.md) — dependency-graph futures; [reference](packages/graph/docs/reference.md); [breakdown](packages/graph/docs/breakdown/README.md).
+- [packages/futures/README.md](packages/futures/README.md) — the futures library; [reference](packages/futures/docs/reference.md); [breakdown](packages/futures/docs/breakdown/README.md).
 - [packages/flow/README.md](packages/flow/README.md) — the mini flow engine; [reference](packages/flow/docs/reference.md); [breakdown](packages/flow/docs/breakdown/README.md).
 - [packages/runner/README.md](packages/runner/README.md) — the headless runner and CLI; [reference](packages/runner/docs/reference.md); [breakdown](packages/runner/docs/breakdown/README.md).
 - [packages/gui/README.md](packages/gui/README.md) — the local web GUI; [breakdown](packages/gui/docs/breakdown/README.md).
@@ -226,7 +226,7 @@ script (or the equivalent pip command):
 ```bash
 ./setup.sh
 # or
-pip install -e packages/ext -e packages/graph -e packages/flow \
+pip install -e packages/ext -e packages/futures -e packages/flow \
   -e packages/runner -e packages/gui -e packages/umbrella
 ```
 

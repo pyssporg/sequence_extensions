@@ -10,7 +10,7 @@ from .serialize import _canon
 def _drop_future_done(value):
     """Recursively drop ``done`` from future-shaped dicts.
 
-    ``jsonable`` gives a :class:`~sequence_extensions.graph.GraphFuture`
+    ``jsonable`` gives a :class:`~sequence_extensions.futures.GraphFuture`
     the shape ``{"node": ..., "done": ...}``; the done-snapshot is a
     serialization-time accident, not an execution fact, so diff must
     not see it.

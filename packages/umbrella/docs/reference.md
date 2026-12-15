@@ -2,7 +2,7 @@
 
 The umbrella distribution `sequence-extensions-flow` installs the engine
 distributions and provides the `sequence_extensions` root facade:
-`sequence-extensions-ext`, `sequence-extensions-graph`,
+`sequence-extensions-ext`, `sequence-extensions-futures`,
 `sequence-extensions-engine`, and `sequence-extensions-runner`. The optional
 `sequence-extensions-gui` distribution arrives through the `gui` extra
 (`sequence-extensions-flow[gui]`), and the base install stays zero-dependency.
@@ -15,7 +15,7 @@ The component decomposition and file-by-file map are owned by
 [components](/packages/umbrella/docs/breakdown/02-architecture/components.md) and the
 [implementation asset map](/packages/umbrella/docs/breakdown/03-implementation/assets.md).
 
-`ext` names and three graph names (`GraphFuture`, `GraphPool`, `graph_future`) are re-exported from the package root; the rest of the graph surface is imported from `sequence_extensions.graph`. `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, execute_flow`).
+`ext` names and four futures names (`GraphFuture`, `GraphPool`, `ProcessFuture`, `graph_future`) are re-exported from the package root; the rest of the futures surface is imported from `sequence_extensions.futures`. `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, execute_flow`).
 
 ## Package exports
 
@@ -27,6 +27,7 @@ from sequence_extensions import (
     graph_future,
     GraphFuture,
     GraphPool,
+    ProcessFuture,
     KeyValueTuple,
 )
 
@@ -70,9 +71,10 @@ __version__ = "3.3.0"
 | `list_ext` | Extended `list` class with functional helpers |
 | `dict_ext` | Extended `dict` class with functional helpers |
 | `gen_ext` | Static helper functions for generators/iterables |
-| `graph_future` | Re-export facade for the graph public names |
+| `graph_future` | Re-export facade for the futures public names |
 | `GraphFuture` | Dependency-graph future node |
 | `GraphPool` | Thread pool that evaluates a `GraphFuture` graph |
+| `ProcessFuture` | One bounded attempt in a child process, with timeout, retries, and cancel/kill |
 | `KeyValueTuple` | `NamedTuple` with `.key` and `.value` attributes |
 | `node` | Decorator: retry, backoff, and timeout policy around a function; `.submit()` |
 | `gather` | One future for a value with every future replaced by its result; container shape preserved |

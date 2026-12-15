@@ -15,7 +15,7 @@ The reader deciding whether the workspace delivers a needed capability uses this
 
 ---
 
-`sequence_extensions` is a Python library (>= 3.11, no runtime dependencies) shipped as six distributions under `packages/`: `ext`, `graph`, `flow`, `runner`, `gui`, and the umbrella `sequence-extensions-flow`. `ext` and `graph` re-export from the package root; `flow` and `flow_runner` are imported as their own packages. The reader-facing map is the [repository README](/README.md).
+`sequence_extensions` is a Python library (>= 3.11, no runtime dependencies) shipped as six distributions under `packages/`: `ext`, `futures`, `flow`, `runner`, `gui`, and the umbrella `sequence-extensions-flow`. `ext` and `futures` re-export from the package root; `flow` and `flow_runner` are imported as their own packages. The reader-facing map is the [repository README](/README.md).
 
 The umbrella exists for one install and one import root over the packages it ships; the split between them is an internal concern ([architecture](/docs/architecture.md)).
 
@@ -24,7 +24,7 @@ The umbrella exists for one install and one import root over the packages it shi
 | Distribution | What it delivers |
 | --- | --- |
 | `ext` | Functional helpers for built-in sequences |
-| `graph` | The dependency-graph execution substrate: a node and a bounded pool |
+| `futures` | The futures library: dependency graphs, a bounded pool, and a bounded child-process attempt |
 | `flow` | The flow engine: parallel, deterministic, and audited (`INFO-011`) |
 | `flow_runner` | The headless run API and `flow-runner` CLI over `flow` (`INFO-003`) |
 | `seq_ext_gui` | Optional local web GUI behind the `gui` extra; imports only the public API |

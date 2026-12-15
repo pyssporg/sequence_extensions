@@ -14,7 +14,7 @@ import copy
 import inspect
 from pathlib import Path
 
-from sequence_extensions.graph.graph_future import GraphFuture, is_dependency, iter_postorder
+from sequence_extensions.futures.graph_future import GraphFuture, is_dependency, iter_postorder
 
 from .._config.context import current_run
 from .._config.options import (

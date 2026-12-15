@@ -207,7 +207,7 @@ class RunOptions:
             _check_bool(self.fixed_clock, "fixed_clock")
         if self.pool is not None:
             # Imported lazily to keep this module free of engine imports.
-            from sequence_extensions.graph.graph_future import GraphPool
+            from sequence_extensions.futures.graph_future import GraphPool
 
             if not isinstance(self.pool, GraphPool):
                 raise ValueError(f"pool must be a GraphPool or None, got {self.pool!r}")

@@ -76,7 +76,7 @@ def test_run_writes_run_start_and_run_end(tmp_path):
 
 def test_owned_pool_is_settled_if_drain_raises(monkeypatch):
     import sequence_extensions.flow._execution.run as run_module
-    from sequence_extensions.graph import GraphPool
+    from sequence_extensions.futures import GraphPool
 
     settled = []
     original_exit = GraphPool.__exit__
@@ -103,7 +103,7 @@ def test_owned_pool_is_settled_if_drain_raises(monkeypatch):
 
 @pytest.mark.flaky_timing
 def test_run_timeout_does_not_block_on_pending_caller_owned_nodes(tmp_path):
-    from sequence_extensions.graph import GraphPool
+    from sequence_extensions.futures import GraphPool
 
     @node
     def slow(i):
@@ -584,7 +584,7 @@ class _BrokenSubmitExecutor:
 
 def test_executor_submit_failure_surfaces_as_a_failed_node(tmp_path):
     """A pool that cannot queue work settles the node; the run does not hang."""
-    from sequence_extensions.graph import GraphPool
+    from sequence_extensions.futures import GraphPool
 
     @node
     def leaf(x):
@@ -617,7 +617,7 @@ def test_executor_submit_failure_surfaces_as_a_failed_node(tmp_path):
 # Caller-owned pool
 # ---------------------------------------------------------------- #
 def test_caller_owned_pool_is_reused_and_not_settled():
-    from sequence_extensions.graph import GraphPool
+    from sequence_extensions.futures import GraphPool
 
     @node
     def work(x):
@@ -635,7 +635,7 @@ def test_caller_owned_pool_is_reused_and_not_settled():
 
 
 def test_caller_owned_pool_is_drained_not_settled_on_error(tmp_path):
-    from sequence_extensions.graph import GraphPool
+    from sequence_extensions.futures import GraphPool
 
     recorded = []
 
@@ -670,7 +670,7 @@ def test_caller_owned_pool_drains_a_queued_node_after_root_failure(tmp_path, mon
     aborts an attempt before its body starts.
     """
     import sequence_extensions.flow._execution.run as run_module
-    from sequence_extensions.graph import GraphPool
+    from sequence_extensions.futures import GraphPool
 
     recorded = []
     gate = threading.Event()

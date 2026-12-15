@@ -1,0 +1,7 @@
+# pb.toml — overrides only; everything else matches the built-in defaults.
+
+[layout]
+# This breakdown root is packages/futures/docs/breakdown/, four levels below the
+# repo root, so its leaves cite `packages/futures/...` paths from that root, as
+# the umbrella store's leaves do.
+repo_root = "../../../.."

@@ -31,7 +31,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install \
             -e packages/ext \
-            -e packages/graph \
+            -e packages/futures \
             -e packages/flow \
             -e packages/runner \
             -e packages/gui \
@@ -49,7 +49,7 @@ jobs:
 
       # --cov without a target uses [tool.coverage.run] source from pyproject.toml.
       - name: Engine tests
-        run: pytest tests packages/ext/tests packages/graph/tests packages/flow/tests packages/runner/tests packages/umbrella/tests --cov --cov-report=term-missing
+        run: pytest tests packages/ext/tests packages/futures/tests packages/flow/tests packages/runner/tests packages/umbrella/tests --cov --cov-report=term-missing
 
       - name: GUI tests
         # The GUI is not held to the engine's 90% floor.

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`ProcessFuture`.** `sequence_extensions.graph.process_future` runs one
+- **`ProcessFuture`.** `sequence_extensions.futures.process_future` runs one
   callable in a fresh `spawn` child and exposes it as a real
   `concurrent.futures.Future`: a per-attempt `timeout` that kills the child,
   `retries` with `retry_delay`, and `cancel()` and `kill()` that stop work
@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot be preempted and a `ProcessPoolExecutor` worker cannot be killed
   alone. No flow dependency: its only package import is the settlement rule it
   shares with the graph worker.
+- **`mechanics` module.** `sequence_extensions.futures.mechanics` carries the
+  generic future mechanics with no policy, run log, or run identity:
+  `run_with_timeout` and its `TimedRun` verdict, `chain`, `cancel_pending`,
+  `collect`, and `wait_all`. It reuses `settle_exception` instead of
+  re-implementing it, is module-level only, and is not part of the facade's
+  eleven names. The flow engine still hand-rolls its own copies; adopting these
+  is a separate change.
 - **`GraphPool.close()`.** Idempotent, terminal shutdown for callers that do
   not use the pool as a context manager.
 - **Claim-only `GraphPool.bind`.** `bind(gf, dispatch=False)` claims and wires
@@ -27,14 +34,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Graph implementation split.** The graph package now keeps its
+- **Futures implementation split.** The futures package now keeps its
   implementation in private modules behind the `graph_future` facade; public
-  names and import paths are unchanged.
+  names are unchanged, and the distribution and import root were renamed from
+  `graph` to `futures`.
 - **Declared edges freeze on bind.** `GraphFuture.function`, `arguments`, and
   `dependencies` are read-only once a pool claims the node.
 - **Dispatch hooks documented.** The five subclass hooks are now recorded as a
   supported contract rather than "not public API".
-- **Graph surface gains the common call aliases.** `GraphFuture` carries
+- **Futures surface gains the common call aliases.** `GraphFuture` carries
   `is_dependency`, `iter_postorder`, and `dependency_graph` as `staticmethod`
   aliases, so a caller who imports only `GraphFuture` and `GraphPool` reaches
   them; the module-level functions stay canonical.

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import inspect
 
-from sequence_extensions.graph.graph_future import GraphPool
+from sequence_extensions.futures.graph_future import GraphPool
 
 from .._config.context import (
     RunContext,

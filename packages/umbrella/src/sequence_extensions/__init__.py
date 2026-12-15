@@ -4,21 +4,22 @@ One distribution, four sections:
 
 * :mod:`sequence_extensions.ext` — higher-order helpers for lists, dicts,
   and generators.
-* :mod:`sequence_extensions.graph` — the dependency-graph future/pool
-  substrate.
+* :mod:`sequence_extensions.futures` — the futures library: the
+  dependency-graph future/pool plus the process-backed future.
 * :mod:`sequence_extensions.flow` — the flow executor: ``@node``,
   ``execute_flow``, planning, and the run log. Import it as its own package.
 * :mod:`sequence_extensions.flow_runner` — the headless run API and CLI; the
   optional GUI (``seq_ext_gui``, ``gui`` extra) sits behind that boundary.
 
 This package root is the facade for the two config-free sections: ``ext`` and
-``graph`` are re-exported here; ``flow`` is imported from its own package.
+``futures`` are re-exported here; ``flow`` is imported from its own package.
 """
 
 from sequence_extensions.ext import KeyValueTuple, dict_ext, gen_ext, list_ext
-from sequence_extensions.graph import (
+from sequence_extensions.futures import (
     GraphFuture,
     GraphPool,
+    ProcessFuture,
     graph_future,
 )
 
@@ -28,6 +29,7 @@ __all__ = [
     "GraphFuture",
     "GraphPool",
     "KeyValueTuple",
+    "ProcessFuture",
     "dict_ext",
     "gen_ext",
     "graph_future",

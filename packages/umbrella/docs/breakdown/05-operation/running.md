@@ -20,7 +20,7 @@ The product is six distributions with two console scripts, `flow-runner` and `se
 ## Install, run, and release
 
 - `pip install sequence-extensions-flow` installs the umbrella distribution from PyPI; add the `[gui]` extra for the GUI.
-- `./setup.sh` creates `.venv` from a source checkout and installs all six packages editable plus the dev tools; the manual equivalent is `pip install -e packages/ext -e packages/graph -e packages/flow -e packages/runner -e packages/gui -e packages/umbrella`.
+- `./setup.sh` creates `.venv` from a source checkout and installs all six packages editable plus the dev tools; the manual equivalent is `pip install -e packages/ext -e packages/futures -e packages/flow -e packages/runner -e packages/gui -e packages/umbrella`.
 - Embed the engine with `from sequence_extensions.flow import execute_flow, gather, node, RunOptions` (`CP-027`); a run writes `runs/<run_id>.jsonl` under the working directory unless `RunOptions.log` chooses a directory.
 - Run a plan document with `flow-runner PLAN.json --module MODULE` (`CP-026`). The document carries root inputs, per-node parameters and policy, edges, and run options; the module, root flow, and log directory are named on the command line. Exit codes are 0 ok, 1 flow failure, and 2 usage or config error. The CLI surface is the runner's (`INFO-012`) and the plan schema is the engine's (`INFO-049`).
 - `pytest` runs the full workspace suite; the engine and GUI coverage commands and the coverage floor are in `INFO-006`.

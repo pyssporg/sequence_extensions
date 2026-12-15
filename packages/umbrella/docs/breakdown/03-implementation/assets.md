@@ -28,6 +28,6 @@ The workspace is six distributions under `packages/`, each owning its own `pypro
 | `packages/<pkg>/docs/breakdown/` | The package breakdown that owns its file and symbol map |
 | `packages/<pkg>/examples/` | Runnable tours, each beside the package that owns it |
 
-The exact per-file map, entry points, and key config are package facts: the GUI in its implementation layer, `flow` in its implementation layer, and `ext`, `graph`, and `runner` in their package breakdowns. This node owns only the cross-package layout.
+The exact per-file map, entry points, and key config are package facts: the GUI in its implementation layer, `flow` in its implementation layer, and `ext`, `futures`, and `runner` in their package breakdowns. This node owns only the cross-package layout.
 
 Component design is `INFO-003`; engine design is `INFO-011`.

@@ -28,7 +28,7 @@ become. It is the first document to read, not a reference of last resort.
 ## Repository Focus
 
 `sequence_extensions` provides higher-order helpers for Python sequences plus a
-mini flow engine on dependency-graph futures: bounded parallel campaigns,
+futures library and a mini flow engine on it: bounded parallel campaigns,
 deterministic policy, and a JSON-lines run log, local or at HPC.
 
 The repository is a six-distribution workspace under `packages/`, listed here in
@@ -36,9 +36,10 @@ dependency order:
 
 - `packages/ext` -> `sequence_extensions.ext` (dist `sequence-extensions-ext`)
   holds the list, dict, and generator helpers.
-- `packages/graph` -> `sequence_extensions.graph` (dist
-  `sequence-extensions-graph`) holds `GraphFuture` and `GraphPool`, the
-  dependency-graph substrate.
+- `packages/futures` -> `sequence_extensions.futures` (dist
+  `sequence-extensions-futures`) holds the futures library: `GraphFuture` and
+  `GraphPool` for dependency-graph work, `ProcessFuture`, and the future
+  mechanics.
 - `packages/flow` -> `sequence_extensions.flow` + `sequence_extensions.schemas`
   (dist `sequence-extensions-engine`) holds `@node`, `execute_flow`, the run
   log, the process pool, and the published `flow-plan/2` JSON Schema.
@@ -137,14 +138,14 @@ distribution.
 
 - Bootstrap with `./setup.sh`, which creates `.venv` at the repo root and
   installs all six packages editable plus the dev tools. Manually:
-  `pip install -e packages/ext -e packages/graph -e packages/flow -e packages/runner -e packages/gui -e packages/umbrella`,
+  `pip install -e packages/ext -e packages/futures -e packages/flow -e packages/runner -e packages/gui -e packages/umbrella`,
   then `pytest`, `pytest-cov`, `ruff`, `jsonschema`, and `httpx`. The base
   install (`pip install sequence-extensions-flow`) stays zero-dependency; GUI
   dependencies arrive only through the `gui` extra.
 - Run tests with `pytest` (the root config sets `pythonpath` and `testpaths`,
   so bare `pytest` runs the workspace suite). The coverage target is 90 percent
   for the engine:
-  `pytest tests packages/ext/tests packages/graph/tests packages/flow/tests packages/runner/tests packages/umbrella/tests --cov`;
+  `pytest tests packages/ext/tests packages/futures/tests packages/flow/tests packages/runner/tests packages/umbrella/tests --cov`;
   the GUI suite is `pytest packages/gui/tests`.
 - Lint with `ruff check packages tests` (one root config, line length
   100, target py311).

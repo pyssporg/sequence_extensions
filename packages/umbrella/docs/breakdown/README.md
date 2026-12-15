@@ -11,7 +11,7 @@ Product-wide current state for the six-distribution workspace under `packages/`:
 | Distribution | Package breakdown |
 | --- | --- |
 | `sequence-extensions-ext` | [`packages/ext`](/packages/ext/docs/breakdown/README.md) |
-| `sequence-extensions-graph` | [`packages/graph`](/packages/graph/docs/breakdown/README.md) |
+| `sequence-extensions-futures` | [`packages/futures`](/packages/futures/docs/breakdown/README.md) |
 | `sequence-extensions-engine` | [`packages/flow`](/packages/flow/docs/breakdown/README.md) |
 | `sequence-extensions-runner` | [`packages/runner`](/packages/runner/docs/breakdown/README.md) |
 | `sequence-extensions-gui` | [`packages/gui`](/packages/gui/docs/breakdown/README.md) |
@@ -23,7 +23,7 @@ The five `sequence_extensions` namespace packages share one import root; the GUI
 
 - **Intent** — [`INFO-001` vision](00-intent/vision.md): why the workspace exists, its goal, requirements, and success criteria.
 - **Product** — [`INFO-010` capability catalog](01-product/use-cases/catalog.md): the cross-package map of use cases. Capability leaves live in the package breakdowns.
-- **Architecture** — [`INFO-002` deliverables](02-architecture/deliverables.md) across the six distributions; [`INFO-003` components](02-architecture/components.md) for the cross-package substrate.
+- **Architecture** — [`INFO-002` deliverables](02-architecture/deliverables.md) across the six distributions; [`INFO-003` components](02-architecture/components.md) for the cross-package decomposition.
 - **Implementation** — [`INFO-005` workspace layout](03-implementation/assets.md): the six-package layout; per-file maps live in each package breakdown.
 - **Verification** — [`INFO-006` test strategy](04-verification/testing.md): the workspace test strategy, coverage floor, and claim verification.
 - **Operation** — [`INFO-007` install, run, and maintain](05-operation/running.md): workspace install, test, lint, and release steps.

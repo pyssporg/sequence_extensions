@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from sequence_extensions.flow import UNSET, NodePolicy, RunOptions
-from sequence_extensions.graph import GraphPool
+from sequence_extensions.futures import GraphPool
 
 
 def test_run_options_defaults_are_unset():

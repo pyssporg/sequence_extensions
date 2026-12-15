@@ -19,7 +19,7 @@ The engineer placing a change in the executor uses this node to see why declared
 does not arrive as three features. Audit, declared policy, and run identity are
 one thing: one run boundary, one bounded pool, one verdict, and one complete
 JSON-lines log that carries the policy a step declared and the identity of every
-attempt. `graph` resolves the order; `flow` adds the run around it and keeps each
+attempt. `futures` resolves the order; `flow` adds the run around it and keeps each
 step an ordinary function, so no second execution model appears.
 
 A run opens with `execute_flow`, returns a `Run`, and writes the log as JSON
@@ -57,7 +57,7 @@ log describe one campaign.
 
 1. The runtime dependency set stays empty; the standard library is the only
    support.
-2. The package imports and declares only the graph substrate; the layer order
+2. The package imports and declares only the futures library; the layer order
    and the one-way rule live in the [architecture document](/docs/architecture.md).
 3. It is not a scheduler or a distributed runtime; HPC is reached through
    recipes that submit and poll.

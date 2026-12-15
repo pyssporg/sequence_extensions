@@ -5,7 +5,7 @@ root `sequence_extensions` facade: it exists for one install and one import root
 over the five packages it ties together.
 
 - `sequence-extensions-ext` — `sequence_extensions.ext`
-- `sequence-extensions-graph` — `sequence_extensions.graph`
+- `sequence-extensions-futures` — `sequence_extensions.futures`
 - `sequence-extensions-engine` — `sequence_extensions.flow`
 - `sequence-extensions-runner` — `sequence_extensions.flow_runner`
 

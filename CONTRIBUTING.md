@@ -26,13 +26,13 @@ pull request.
    ```bash
    pip install pytest "pytest-cov>=5,<7" "ruff>=0.16.10,<0.17" \
      "jsonschema>=4.21,<5" "httpx>=0.27,<1"
-   pip install -e packages/ext -e packages/graph -e packages/flow \
+   pip install -e packages/ext -e packages/futures -e packages/flow \
      -e packages/runner -e packages/gui -e packages/umbrella
    ```
 
    There is no root project: `pyproject.toml` at the repo root is workspace
    tooling only (pytest/ruff/coverage), and each distribution lives under
-   `packages/` (`ext`, `graph`, `flow`, `runner`, `gui`, `umbrella`).
+   `packages/` (`ext`, `futures`, `flow`, `runner`, `gui`, `umbrella`).
 
 4. (Optional) Install the pre-commit hooks:
 
@@ -49,11 +49,11 @@ pytest
 
 Bare `pytest` works because `pythonpath` and `testpaths` are configured in
 `pyproject.toml`. It runs the workspace suite: root `tests/` (workspace marker
-policy) plus `packages/{ext,graph,flow,runner,gui,umbrella}/tests/`.
+policy) plus `packages/{ext,futures,flow,runner,gui,umbrella}/tests/`.
 Run engine tests with coverage (the engine enforces a 90% coverage floor):
 
 ```bash
-pytest tests packages/ext/tests packages/graph/tests packages/flow/tests packages/runner/tests \
+pytest tests packages/ext/tests packages/futures/tests packages/flow/tests packages/runner/tests \
   packages/umbrella/tests --cov --cov-report=term-missing
 ```
 

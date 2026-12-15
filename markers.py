@@ -21,7 +21,7 @@ _ROOT = Path(__file__).resolve().parent
 
 _LEVEL_BY_SECTION = {
     "ext": "level_unit",
-    "graph": "level_component",
+    "futures": "level_component",
     "flow": "level_component",
     "runner": "level_component",
     "gui": "level_unit",

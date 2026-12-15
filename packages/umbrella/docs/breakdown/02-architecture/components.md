@@ -15,18 +15,18 @@ The engineer placing a change in the right package uses this node to see the cro
 
 ---
 
-The workspace decomposes into five import packages — `ext`, `graph`, `flow`, `flow_runner`, and `seq_ext_gui` — plus the umbrella `sequence_extensions` facade. This node owns what each package is responsible for, the stable interfaces at the boundaries, and the data flow between them.
+The workspace decomposes into five import packages — `ext`, `futures`, `flow`, `flow_runner`, and `seq_ext_gui` — plus the umbrella `sequence_extensions` facade. This node owns what each package is responsible for, the stable interfaces at the boundaries, and the data flow between them.
 
 | Package | Responsibility |
 | --- | --- |
 | `ext` | Functional helpers over `list`, `dict`, and generators |
-| `graph` | The dependency-graph substrate: one DAG node and a bounded pool |
+| `futures` | The futures library: dependency graphs, a bounded pool, and a bounded child-process attempt |
 | `flow` | The audit-first engine: policy, run boundary, run log, planning |
 | `flow_runner` | The headless run API and `flow-runner` CLI over `flow` |
 | `seq_ext_gui` | The optional local web GUI, isolated in subprocesses |
 | `sequence_extensions` | The umbrella root facade: one install and one import root |
 
-The stable interfaces are `list_ext`, `dict_ext`, `gen_ext`, and `KeyValueTuple` for `ext`; `GraphFuture` and `GraphPool` for `graph`; the `sequence_extensions.flow` public symbols for `flow`; `run_flow` and the CLI for `flow_runner`; and the engine headless API plus `flow-plan/2` for the GUI.
+The stable interfaces are `list_ext`, `dict_ext`, `gen_ext`, and `KeyValueTuple` for `ext`; `GraphFuture`, `GraphPool`, and `ProcessFuture` for `futures`; the `sequence_extensions.flow` public symbols for `flow`; `run_flow` and the CLI for `flow_runner`; and the engine headless API plus `flow-plan/2` for the GUI.
 
 ## Data flow
 
