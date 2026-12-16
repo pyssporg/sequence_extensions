@@ -12,12 +12,14 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from seq_ext_gui.app import create_app
+from seq_ext_gui.contracts import to_document
 from sequence_extensions.flow import RunLog
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -77,8 +79,16 @@ def test_gui_imaginary_flow_example(tmp_path):
     assert "result:" in result.stdout
 
     verdict = json.loads(result.stdout.rsplit("result: ", 1)[1].strip())
-    assert verdict["count"] > 0
-    assert verdict["report"].endswith("report.json")
+    assert isinstance(verdict, list)
+    assert len(verdict) == 2
+    assert [Path(entry["report"]).parent.name for entry in verdict] == [
+        "simulation_0",
+        "simulation_1",
+    ]
+    assert all(entry["count"] > 0 for entry in verdict)
+    assert all(entry["passed"] is True for entry in verdict)
+    assert all(Path(entry["report"]).name == "report.json" for entry in verdict)
+    assert all((run_dir / entry["report"]).is_file() for entry in verdict)
 
     logs = sorted((run_dir / "_out" / "runs").glob("*.jsonl"))
     assert len(logs) == 1
@@ -137,9 +147,69 @@ def test_gui_sample_discovers_the_nodes_and_plans_pipeline(tmp_path):
         assert [(node["name"], node["instance"]) for node in result["plan"]["nodes"]] == [
             ("prepare_data", 1),
             ("simulate", 1),
+            ("simulate", 2),
             ("postprocess", 1),
+            ("postprocess", 2),
+            ("gather", 1),
         ]
-        assert {param["name"] for param in result["plan"]["parameters"]} == {
-            "raw_path",
-            "out_dir",
-        }
+        params = {param["name"]: param for param in result["plan"]["parameters"]}
+        assert set(params) == {"raw_path", "out_dir", "simulations"}
+        assert params["simulations"]["type"] == "int"
+        assert params["simulations"]["default"] == 2
+        assert params["simulations"]["value"] == 2
+
+
+@pytest.mark.integration
+def test_gui_sample_branch_count_follows_simulations_and_executes(tmp_path):
+    run_dir = _copy_sample(tmp_path)
+    with TestClient(create_app(run_dir)) as client:
+        first = client.post(
+            "/api/evaluate",
+            json={"flow_file": "flows.py", "flow_name": "pipeline"},
+        )
+        assert first.status_code == 200
+        seed = to_document(first.json()["plan"])
+        simulations = next(param for param in seed["parameters"] if param["name"] == "simulations")
+        simulations["value"] = 3
+        replanned = client.post(
+            "/api/evaluate",
+            json={"flow_file": "flows.py", "flow_name": "pipeline", "plan": seed},
+        )
+        assert replanned.status_code == 200
+        body = replanned.json()
+        assert body["ok"] is True, body
+        names = [node["name"] for node in body["plan"]["nodes"]]
+        assert names.count("simulate") == 3
+        assert names.count("postprocess") == 3
+        assert names.count("gather") == 1
+        changed = [param for param in body["plan"]["parameters"] if param["name"] == "simulations"]
+        assert changed[0]["value"] == 3
+
+        started = client.post(
+            "/api/execute",
+            json={
+                "flow_file": "flows.py",
+                "flow_name": "pipeline",
+                "plan": to_document(body["plan"]),
+            },
+        )
+        assert started.status_code == 200, started.text
+        job_id = started.json()["job_id"]
+        deadline = time.monotonic() + 60.0
+        while time.monotonic() < deadline:
+            status = client.get(f"/api/jobs/{job_id}").json()
+            if status["state"] in {"succeeded", "failed", "cancelled"}:
+                break
+            time.sleep(0.02)
+        else:
+            raise AssertionError(f"job {job_id} did not finish")
+        assert status["state"] == "succeeded", status
+        run_result = status["result"]["run"]["result"]
+        assert isinstance(run_result, list)
+        assert len(run_result) == 3
+        assert [Path(entry["report"]).parent.name for entry in run_result] == [
+            "simulation_0",
+            "simulation_1",
+            "simulation_2",
+        ]
+        assert all((run_dir / entry["report"]).is_file() for entry in run_result)

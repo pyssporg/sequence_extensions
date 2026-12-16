@@ -19,6 +19,6 @@ Five areas have no automated proof: the browser path, opaque values, nested comp
 
 - No automated browser test runs in CI; the evaluate-edit-execute walkthrough is manual.
 - Non-JSON values are read-only and cannot round-trip through an edit.
-- Fan-out inside a node body is absent from the plan, so nested composites are not shown.
+- Work created inside a non-root step is absent from the plan, so nested composites are not shown.
 - No soak test covers a long-running job.
 - CI runs Ubuntu only, so no Windows or macOS check exists.

@@ -15,11 +15,11 @@ The operator starting the GUI uses this leaf to run it locally and reach a sampl
 
 ---
 
-Activate the repo-root `.venv`, run `seq-ext-gui --project-root packages/gui/examples/imaginary_flow`, open `http://127.0.0.1:8765`, then choose `flows.py` and `plan.json`.
+Activate the repo-root `.venv`, run `seq-ext-gui --project-root packages/gui/examples/imaginary_flow`, open `http://127.0.0.1:8765`, then choose `flows.py` and press **Evaluate**.
 
 - Install with `./setup.sh:1` and `source .venv/bin/activate` from the repo root; the `seq-ext-gui` script ships in the GUI distribution.
 - Run `seq-ext-gui --project-root packages/gui/examples/imaginary_flow`; the GUI sample sits beside the GUI package.
 - The default URL is `http://127.0.0.1:8765`; `--host` and `--port` change it (How the server is configured) `INFO-039`.
 - The **Project root** field opens another directory; a running job must finish first.
-- Expand directories in the project file tree, then pick `flows.py` and `plan.json`; clicking the JSON imports it and selects `pipeline`, the flow the plan was built from, and Evaluate fills the graph.
-- Click a node to edit an unbound parameter, press Execute, and read the streamed log.
+- Expand directories in the project file tree, then pick `flows.py`; clicking `plan.json` imports the committed defaults and selects `pipeline`.
+- Change the root `simulations` input and press **Evaluate** to rebuild the fan-out, click a node to edit an unbound parameter, press **Execute**, and read the streamed log.

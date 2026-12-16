@@ -1,8 +1,8 @@
-"""A small imaginary experiment: prepare, simulate, post-process.
+"""A small imaginary experiment: prepare, fan out simulate, post-process, gather.
 
-The three stages are plain ``@node`` functions.  ``pipeline`` submits them
-in order, so each stage's output becomes the next stage's dependency edge.
-Run it from the GUI with this file and ``plan.json``, or::
+The stages are plain ``@node`` functions.  ``pipeline`` prepares the data once,
+submits one simulate/post-process branch per simulation, and gathers the branch
+reports into a list.  Run it from the GUI with this file and ``plan.json``, or::
 
     PYTHONPATH=. flow-runner plan.json --module flows --flow pipeline --log _out/runs
 
@@ -17,7 +17,7 @@ import json
 import math
 from pathlib import Path
 
-from sequence_extensions.flow import node
+from sequence_extensions.flow import gather, node
 
 
 def _read_samples(raw_path: Path) -> list[dict[str, float]]:
@@ -55,8 +55,8 @@ def prepare_data(raw_path: Path, out_dir: Path) -> Path:
 
 
 @node
-def simulate(prepared_path: Path, gain: float = 0.8, damping: float = 0.8) -> Path:
-    """Apply an imaginary first-order lag model to the prepared command."""
+def simulate(prepared_path: Path, run: int = 1, gain: float = 0.8, damping: float = 0.8) -> Path:
+    """Apply the lag model for one branch and write its run output directory."""
     prepared = json.loads(Path(prepared_path).read_text(encoding="utf-8"))
     alpha = min(1.0, max(0.01, 1.0 - damping))
 
@@ -66,7 +66,9 @@ def simulate(prepared_path: Path, gain: float = 0.8, damping: float = 0.8) -> Pa
         level += (gain * sample["command"] - level) * alpha
         samples.append({**sample, "predicted": round(level, 6)})
 
-    out_path = Path(prepared_path).with_name("simulation.json")
+    out_dir = Path(prepared_path).parent / f"simulation_{run}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / "simulation.json"
     out_path.write_text(
         json.dumps(
             {
@@ -103,8 +105,13 @@ def postprocess(sim_path: Path, threshold: float = 0.1) -> dict:
 
 
 @node
-def pipeline(raw_path: Path = "data/raw_measurements.csv", out_dir: Path = "_out") -> dict:
-    """Run prepare -> simulate -> post-process and return the report."""
+def pipeline(
+    raw_path: Path = "data/raw_measurements.csv",
+    out_dir: Path = "_out",
+    simulations: int = 2,
+) -> list[dict]:
+    """Prepare once, fan out ``simulations`` branches, and gather their reports."""
     prepared = prepare_data.submit(Path(raw_path), Path(out_dir))
-    simulated = simulate.submit(prepared)
-    return postprocess.submit(simulated)
+    simulated = [simulate.submit(prepared, run=run) for run in range(simulations)]
+    reports = [postprocess.submit(sim_path) for sim_path in simulated]
+    return gather(reports)

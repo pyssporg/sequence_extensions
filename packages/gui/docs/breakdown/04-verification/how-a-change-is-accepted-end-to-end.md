@@ -17,9 +17,9 @@ The reader judging whether a GUI change is accepted uses this leaf to see the en
 
 A UI or engine change is accepted when the shipped `imaginary_flow` sample plans, runs, and renders with the expected shape and result.
 
-- Evaluate returns schema `flow-plan/3` with no `root` key, no options block, 3 nodes (each with `auto_resolve`), 2 edges, and 2 root parameters.
-- The shipped sample returns count 10, max error `0.053742`, and `passed: true` with status ok.
-- The same plan renders the `prepare_data → simulate → postprocess` chain, the log streams to done, and the console has no JS errors.
-- `test_examples.py` plans and runs the shipped sample, and the integration API tests check a real-worker evaluate.
+- Evaluate returns schema `flow-plan/3` with no `root` key, no options block, 6 nodes (each with `auto_resolve`), 6 edges, and 3 root parameters (`simulations` is int with default 2).
+- The shipped sample returns a list of 2 reports, each with count 10, max error `0.053742`, and `passed: true`, with status ok.
+- The same plan renders `root → prepare_data → two simulate/postprocess pairs → gather`, the log streams to done, and the console has no JS errors.
+- `test_examples.py` plans, runs, and re-plans the shipped sample, including changing `simulations` to 3, and the integration API tests check a real-worker evaluate.
 - The browser side is a hand walkthrough, so this bar is only as repeatable as that check.
 - A UI or engine change that breaks one of these numbers is not accepted.

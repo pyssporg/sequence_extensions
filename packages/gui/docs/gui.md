@@ -36,7 +36,9 @@ seq-ext-gui --project-root packages/gui/examples/imaginary_flow
 
 Pick `flows.py` and its `plan.json` in the left panel's file tree (expand folders
 as needed; clicking the JSON imports it), press **Evaluate**, click a node, edit
-a parameter or policy that the flow leaves unset, press **Execute**. A flow with required root inputs needs its plan
+a parameter or policy that the flow leaves unset, press **Execute**. The sample's
+root `simulations` parameter controls its branch count: change it and press
+**Evaluate** to rebuild the plan before executing. A flow with required root inputs needs its plan
 imported first; Evaluate alone cannot invent those values. Use **Export plan**
 (in the graph toolbar) to download the current document as `plan.json`.
 

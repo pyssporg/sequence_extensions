@@ -585,32 +585,63 @@ function check(value, message) {{
 const plan = JSON.parse(readFileSync({str(SAMPLE_PLAN)!r}, "utf-8"));
 const view = withRootNode(plan, "pipeline");
 const layout = computeLayout(view);
-const idByName = new Map(plan.nodes.map((node) => [node.name, String(node.id)]));
-function nodeY(name) {{
-  const id = name === "root" ? "root" : idByName.get(name);
-  const pos = layout.positions.get(id);
-  check(pos, `missing node ${{name}}`);
+const byKey = new Map(
+  plan.nodes.map((node) => [`${{node.name}}#${{node.instance}}`, String(node.id)]),
+);
+function id(key) {{
+  const found = key === "root" ? "root" : byKey.get(key);
+  check(found, `missing node ${{key}}`);
+  return found;
+}}
+function nodeY(key) {{
+  const pos = layout.positions.get(id(key));
+  check(pos, `missing position ${{key}}`);
   return pos.y;
 }}
+function link(fromKey, toKey) {{
+  return layout.links.some((edge) =>
+    edge.source === id(fromKey) && edge.target === id(toKey));
+}}
+function planEdge(fromKey, toKey) {{
+  return view.edges.some((edge) =>
+    String(edge.from) === id(fromKey) && String(edge.to) === id(toKey));
+}}
 
-check(nodeY("root") < nodeY("prepare_data"), "root above entry node");
-check(nodeY("prepare_data") < nodeY("simulate"), "prepare_data above simulate");
-check(nodeY("simulate") < nodeY("postprocess"), "simulate above postprocess");
+const simulations = plan.parameters.find((param) => param.name === "simulations");
+check(
+  simulations && simulations.type === "int" && simulations.default === 2,
+  "simulations root parameter",
+);
+const branches = plan.nodes
+  .filter((node) => node.name === "simulate")
+  .map((node) => node.instance);
+check(branches.length === 2, "two simulate branches");
+for (const instance of branches) {{
+  const sim = "simulate#" + instance;
+  const post = "postprocess#" + instance;
+  check(byKey.has(sim), `missing ${{sim}}`);
+  check(byKey.has(post), `missing ${{post}}`);
+  check(planEdge("prepare_data#1", sim), `${{sim}} waits on prepare_data`);
+  check(planEdge(sim, post), `${{post}} waits on ${{sim}}`);
+  check(planEdge(post, "gather#1"), `gather waits on ${{post}}`);
+  check(nodeY("prepare_data#1") < nodeY(sim), `prepare_data above ${{sim}}`);
+  check(nodeY(sim) < nodeY(post), `${{sim}} above ${{post}}`);
+  check(nodeY(post) < nodeY("gather#1"), `${{post}} above gather`);
+  check(link("prepare_data#1", sim), `prepare_data -> ${{sim}} link`);
+  check(link(sim, post), `${{sim}} -> ${{post}} link`);
+  check(link(post, "gather#1"), `${{post}} -> gather link`);
+  for (const other of branches) {{
+    if (other === instance) continue;
+    check(!link(sim, "postprocess#" + other), `${{sim}} cross-branch link`);
+  }}
+}}
+check(nodeY("root") < nodeY("prepare_data#1"), "root above entry node");
 const rootEdges = view.edges.filter((edge) => edge.from === "root");
 check(
-  rootEdges.length === 1 && String(rootEdges[0].to) === idByName.get("prepare_data"),
+  rootEdges.length === 1 && String(rootEdges[0].to) === id("prepare_data#1"),
   "root edge points to entry node",
 );
-check(
-  layout.links.some((link) => link.source === idByName.get("prepare_data") &&
-    link.target === idByName.get("simulate")),
-  "prepare_data -> simulate link",
-);
-check(
-  layout.links.some((link) => link.source === idByName.get("simulate") &&
-    link.target === idByName.get("postprocess")),
-  "simulate -> postprocess link",
-);
+check(layout.links.length === 1 + branches.length * 3, "root plus branch links");
 """,
         encoding="utf-8",
     )
@@ -641,22 +672,70 @@ function check(value, message) {
   if (!value) throw new Error(message);
 }
 
+const byKey = new Map(
+  state.plan.nodes.map((node) => [`${node.name}#${node.instance}`, String(node.id)]),
+);
+function id(key) {
+  const found = byKey.get(key);
+  check(found, `missing node ${key}`);
+  return found;
+}
+const prep = id("prepare_data#1");
+const sim1 = id("simulate#1");
+const sim2 = id("simulate#2");
+const post1 = id("postprocess#1");
+const post2 = id("postprocess#2");
+const gather = id("gather#1");
+
 startRunGraph();
 const deps = state.run.deps;
-check(deps.get("0").length === 0, "entry node has no dependencies");
-check(deps.get("1").length === 1 && deps.get("1")[0] === "0", "simulate depends on prepare_data");
-check(deps.get("2").length === 1 && deps.get("2")[0] === "1", "postprocess depends on simulate");
+check(deps.get(prep).length === 0, "entry node has no dependencies");
+for (const sim of [sim1, sim2]) {
+  check(
+    deps.get(sim).length === 1 && deps.get(sim)[0] === prep,
+    "simulate depends on prepare_data",
+  );
+}
+for (const post of [post1, post2]) {
+  check(deps.get(post).length === 1, "postprocess has one dependency");
+}
+check(deps.get(post1)[0] === sim1, "postprocess #1 depends on simulate #1");
+check(deps.get(post2)[0] === sim2, "postprocess #2 depends on simulate #2");
+check(
+  deps.get(gather).length === 2 &&
+    deps.get(gather).includes(post1) &&
+    deps.get(gather).includes(post2),
+  "gather depends on both postprocess branches",
+);
 refreshRunGraph();
-check(lastStates.get("0") === "running", "entry node starts running");
-check(!lastStates.has("1") && !lastStates.has("2"), "dependents wait for dependencies");
-state.run.outcomes.set("0", "ok");
+check(lastStates.get(prep) === "running", "entry node starts running");
+check(
+  ![sim1, sim2, post1, post2, gather].some((id) => lastStates.has(id)),
+  "dependents wait for dependencies",
+);
+state.run.outcomes.set(prep, "ok");
 refreshRunGraph();
-check(lastStates.get("0") === "ok", "prepare_data outcome kept");
-check(lastStates.get("1") === "running", "simulate becomes ready after prepare_data");
-check(!lastStates.has("2"), "postprocess waits for simulate");
-state.run.outcomes.set("1", "ok");
+check(lastStates.get(prep) === "ok", "prepare_data outcome kept");
+check(
+  lastStates.get(sim1) === "running" && lastStates.get(sim2) === "running",
+  "both simulate branches become ready after prepare_data",
+);
+check(
+  ![post1, post2, gather].some((id) => lastStates.has(id)),
+  "postprocess and gather wait for simulate",
+);
+state.run.outcomes.set(sim1, "ok");
 refreshRunGraph();
-check(lastStates.get("2") === "running", "postprocess becomes ready after simulate");
+check(lastStates.get(post1) === "running", "postprocess #1 becomes ready after simulate #1");
+check(!lastStates.has(post2), "postprocess #2 waits for simulate #2");
+check(!lastStates.has(gather), "gather waits for both postprocess branches");
+state.run.outcomes.set(sim2, "ok");
+refreshRunGraph();
+check(lastStates.get(post2) === "running", "postprocess #2 becomes ready after simulate #2");
+state.run.outcomes.set(post1, "ok");
+state.run.outcomes.set(post2, "ok");
+refreshRunGraph();
+check(lastStates.get(gather) === "running", "gather becomes ready after both postprocess branches");
 """,
         encoding="utf-8",
     )
