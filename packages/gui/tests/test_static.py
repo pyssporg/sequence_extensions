@@ -12,6 +12,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[3]
 STATIC = REPO_ROOT / "packages" / "gui" / "src" / "seq_ext_gui" / "static"
 STATIC_FILES = ["index.html", "styles.css", "app.js", "graph.js"]
+SAMPLE_PLAN = REPO_ROOT / "packages" / "gui" / "examples" / "imaginary_flow" / "plan.json"
 
 
 def read(name: str) -> str:
@@ -466,7 +467,8 @@ def test_synthetic_root_is_gui_only() -> None:
     assert "export function withRootNode" in graph
     assert 'kind: "root"' in graph
     assert "rootEdges" in graph
-    assert "to: ROOT_NODE_ID" in graph
+    assert "from: ROOT_NODE_ID" in graph
+    assert "to: node.id" in graph
     assert "plan.root" not in app
     assert "plan.root" not in graph
 
@@ -514,7 +516,7 @@ const raw = {{
     {{ id: 1, name: "entry" }},
     {{ id: 2, name: "dependent" }},
   ],
-  edges: [{{ from: 2, to: 1 }}],
+  edges: [{{ from: 1, to: 2 }}],
 }};
 const view = withRootNode(raw, "demo");
 check(view !== raw && raw.nodes.length === 2, "withRootNode is non-destructive");
@@ -522,8 +524,8 @@ check(view.nodes.length === 3, "root appended");
 const root = view.nodes.find((node) => node.id === "root");
 check(root && root.kind === "root" && root.name === "demo", "root node shape");
 check(root.params === raw.parameters, "root reuses plan parameters");
-check(view.edges.some((edge) => edge.from === 1 && edge.to === "root"), "entry to root");
-check(!view.edges.some((edge) => edge.from === 2 && edge.to === "root"), "only entry nodes");
+check(view.edges.some((edge) => edge.from === "root" && edge.to === 1), "root to entry");
+check(!view.edges.some((edge) => edge.from === "root" && edge.to === 2), "only entry nodes");
 const rooted = computeLayout(view);
 check(rooted.positions.get("root").y < rooted.positions.get("1").y, "root above entry");
 check(rooted.positions.get("1").y < rooted.positions.get("2").y, "entry above dependent");
@@ -542,8 +544,8 @@ const plan = {{
     {{ id: 42, name: "other" }},
   ],
   edges: [
-    {{ from: 10, to: 3 }},
-    {{ from: 42, to: 10 }},
+    {{ from: 3, to: 10 }},
+    {{ from: 10, to: 42 }},
   ],
 }};
 const laid = computeLayout(plan);
@@ -562,3 +564,101 @@ check(alias.links[0].source === "1" && alias.links[0].target === "2", "alias dir
     )
     proc = subprocess.run([node, str(script)], capture_output=True, text=True)
     assert proc.returncode == 0, f"graph layout test failed:\n{proc.stderr}"
+
+
+def test_sample_plan_layers_follow_flow_plan_direction(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    module = tmp_path / "graph.mjs"
+    module.write_text(read("graph.js"), encoding="utf-8")
+    script = tmp_path / "sample_layout.mjs"
+    script.write_text(
+        f"""
+import {{ readFileSync }} from "node:fs";
+import {{ computeLayout, withRootNode }} from {module.as_uri()!r};
+
+function check(value, message) {{
+  if (!value) throw new Error(message);
+}}
+
+const plan = JSON.parse(readFileSync({str(SAMPLE_PLAN)!r}, "utf-8"));
+const view = withRootNode(plan, "pipeline");
+const layout = computeLayout(view);
+const idByName = new Map(plan.nodes.map((node) => [node.name, String(node.id)]));
+function nodeY(name) {{
+  const id = name === "root" ? "root" : idByName.get(name);
+  const pos = layout.positions.get(id);
+  check(pos, `missing node ${{name}}`);
+  return pos.y;
+}}
+
+check(nodeY("root") < nodeY("prepare_data"), "root above entry node");
+check(nodeY("prepare_data") < nodeY("simulate"), "prepare_data above simulate");
+check(nodeY("simulate") < nodeY("postprocess"), "simulate above postprocess");
+const rootEdges = view.edges.filter((edge) => edge.from === "root");
+check(
+  rootEdges.length === 1 && String(rootEdges[0].to) === idByName.get("prepare_data"),
+  "root edge points to entry node",
+);
+check(
+  layout.links.some((link) => link.source === idByName.get("prepare_data") &&
+    link.target === idByName.get("simulate")),
+  "prepare_data -> simulate link",
+);
+check(
+  layout.links.some((link) => link.source === idByName.get("simulate") &&
+    link.target === idByName.get("postprocess")),
+  "simulate -> postprocess link",
+);
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, f"sample plan layout test failed:\n{proc.stderr}"
+
+
+def test_run_graph_dependencies_follow_flow_plan_direction(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    source = read("app.js")
+    script = tmp_path / "run_graph.mjs"
+    script.write_text(
+        'import { readFileSync } from "node:fs";\n'
+        "const state = { plan: null, run: null };\n"
+        "const ui = { graph: {} };\n"
+        "let lastStates = null;\n"
+        "function setGraphNodeStates(svg, states) { lastStates = states; }\n"
+        "function pathKey(path) {\n" + function_body(source, "pathKey") + "\n}\n"
+        "function refreshRunGraph() {\n" + function_body(source, "refreshRunGraph") + "\n}\n"
+        "function startRunGraph() {\n"
+        + function_body(source, "startRunGraph")
+        + "\n}\n"
+        + f"state.plan = JSON.parse(readFileSync({str(SAMPLE_PLAN)!r}, 'utf-8'));\n"
+        + """
+function check(value, message) {
+  if (!value) throw new Error(message);
+}
+
+startRunGraph();
+const deps = state.run.deps;
+check(deps.get("0").length === 0, "entry node has no dependencies");
+check(deps.get("1").length === 1 && deps.get("1")[0] === "0", "simulate depends on prepare_data");
+check(deps.get("2").length === 1 && deps.get("2")[0] === "1", "postprocess depends on simulate");
+refreshRunGraph();
+check(lastStates.get("0") === "running", "entry node starts running");
+check(!lastStates.has("1") && !lastStates.has("2"), "dependents wait for dependencies");
+state.run.outcomes.set("0", "ok");
+refreshRunGraph();
+check(lastStates.get("0") === "ok", "prepare_data outcome kept");
+check(lastStates.get("1") === "running", "simulate becomes ready after prepare_data");
+check(!lastStates.has("2"), "postprocess waits for simulate");
+state.run.outcomes.set("1", "ok");
+refreshRunGraph();
+check(lastStates.get("2") === "running", "postprocess becomes ready after simulate");
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, f"run graph orientation test failed:\n{proc.stderr}"

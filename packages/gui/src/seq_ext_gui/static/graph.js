@@ -1,10 +1,11 @@
 // Self-contained SVG layered DAG renderer. No dependencies, no innerHTML.
 //
-// Orientation: an edge is `from` -> `to`, where `from` depends on `to`
-// (dependent -> dependency). A node's layer is the longest dependency chain
-// below it, so a node with no dependencies is at layer 0. Layers are drawn
-// top-to-bottom: dependencies (sources of data) above, dependents (the root)
-// below. Arrows are drawn dependency -> dependent, i.e. downward data flow.
+// Orientation: an edge is `from` -> `to`, where `from` is the dependency
+// (producer) and `to` is the dependent (consumer), matching flow-plan/3. A
+// node's layer is the longest dependency chain above it, so a node with no
+// dependencies is at layer 0. Layers are drawn top-to-bottom: dependencies
+// (sources of data) above, dependents below. Arrows are drawn dependency ->
+// dependent, i.e. downward data flow.
 
 const NS = "http://www.w3.org/2000/svg";
 export const ROOT_NODE_ID = "root";
@@ -53,19 +54,19 @@ function clip(value, limit) {
 }
 
 // View-only plan: append the synthetic root (the selected flow's parameters)
-// and branch it from every entry node (a node that is never a dependent).
+// and branch it to every entry node (a node that is never a dependent).
 export function withRootNode(plan, label) {
   const nodes = Array.isArray(plan?.nodes) ? plan.nodes : [];
   const edges = Array.isArray(plan?.edges) ? plan.edges : [];
 
   const dependents = new Set();
   for (const edge of edges) {
-    const { from } = edgeEnds(edge);
-    if (from !== undefined) dependents.add(String(from));
+    const { to } = edgeEnds(edge);
+    if (to !== undefined) dependents.add(String(to));
   }
   const rootEdges = [];
   for (const node of nodes) {
-    if (!dependents.has(String(node.id))) rootEdges.push({ from: node.id, to: ROOT_NODE_ID });
+    if (!dependents.has(String(node.id))) rootEdges.push({ from: ROOT_NODE_ID, to: node.id });
   }
 
   const rootNode = {
@@ -98,7 +99,7 @@ export function computeLayout(plan) {
     const source = String(from);
     const target = String(to);
     if (!byId.has(source) || !byId.has(target)) continue;
-    deps.get(source).push(target);
+    deps.get(target).push(source);
     links.push({ source, target });
   }
 
@@ -195,15 +196,15 @@ export function renderGraph(svg, plan, options = {}) {
     );
   }
 
-  for (const { source: dependent, target: dependency } of links) {
+  for (const { source, target } of links) {
     // Draw dependency -> dependent so the arrow follows the data flow downward.
-    const source = positions.get(dependency);
-    const target = positions.get(dependent);
-    if (!source || !target) continue;
-    const x1 = source.x + NODE_W / 2;
-    const y1 = source.y + NODE_H;
-    const x2 = target.x + NODE_W / 2;
-    const y2 = target.y - 2;
+    const sourcePos = positions.get(source);
+    const targetPos = positions.get(target);
+    if (!sourcePos || !targetPos) continue;
+    const x1 = sourcePos.x + NODE_W / 2;
+    const y1 = sourcePos.y + NODE_H;
+    const x2 = targetPos.x + NODE_W / 2;
+    const y2 = targetPos.y - 2;
     const midY = (y1 + y2) / 2;
     const path = el("path", {
       class: "edge",

@@ -1175,9 +1175,10 @@ function startRunGraph() {
     const from = edge.from ?? edge.source;
     const to = edge.to ?? edge.target;
     if (from === undefined || to === undefined) continue;
-    const id = String(from);
-    if (!deps.has(id) || !deps.has(String(to))) continue;
-    deps.get(id).push(String(to));
+    const dependency = String(from);
+    const dependent = String(to);
+    if (!deps.has(dependency) || !deps.has(dependent)) continue;
+    deps.get(dependent).push(dependency);
   }
 
   state.run = {
