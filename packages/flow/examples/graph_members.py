@@ -1,0 +1,55 @@
+"""FlowGraph and FlowNode public members."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from sequence_extensions.flow import FlowExecutor
+
+from .definitions import campaign
+
+
+def graph_members(out_dir: Path, *, workers: int = 1, limit: int = 2) -> dict:
+    """Read graph nodes, find by path/instance, node members, and records."""
+    out_dir = Path(out_dir)
+    with FlowExecutor(max_workers=workers, log=out_dir / "runs") as flow:
+        graph = flow.construct(campaign, limit)
+        flow.set_auto_resolve(graph, graph.find("expand"))
+        flow.resolve(graph)
+        expand = graph.find("expand", path=("campaign", "expand"), instance=1)
+        prepare_one = graph.find("prepare", instance=1)
+        prepare_two = graph.find("prepare", instance=2)
+        blocked_before = [
+            (node.name, [dep.name for dep in missing]) for node, missing in graph.blocked
+        ]
+        node_facts = {
+            "auto_resolve": prepare_one.auto_resolve,
+            "children": [child.name for child in prepare_one.children],
+            "instance": prepare_one.instance,
+            "name": prepare_one.name,
+            "params": prepare_one.params,
+            "path": list(prepare_one.path),
+            "policy": prepare_one.policy,
+            "provisional": prepare_one.provisional,
+            "result": prepare_one.result(),
+            "value": prepare_one.value,
+        }
+        run = flow.run(graph)
+        records = graph.records
+    return {
+        "graph": {
+            "blocked_after_run": graph.blocked,
+            "blocked_before_run": blocked_before,
+            "find_by_instance": prepare_two.instance,
+            "find_by_path": expand.name,
+            "nodes": [node.name for node in graph.nodes],
+            "partial_after_run": graph.partial,
+            "partial_before_run": True,
+            "record_count": len(records),
+            "record_kinds": [records[0]["record"], records[-1]["record"]],
+        },
+        "log": str(run.log),
+        "node": node_facts,
+        "result": run.result,
+        "status": run.status,
+    }

@@ -29,7 +29,7 @@ A list of numeric results needs one summary number for a report. An empty list m
 4. `reduce` folds the list through the caller's two-argument function.
 5. The input is unchanged.
 
-**The evidence** is `packages/ext/tests/test_list_ext.py::test_average`, `test_average_empty_raises`, `test_average_non_numeric_raises`, `test_max_min`, and `test_reduce`. No test covers `reduce` on an empty list: the helper passes straight to the standard library's `reduce`, which raises, but its docstring names no empty-list contract.
+**The evidence** is `packages/ext/tests/test_list_ext.py::test_average`, `test_average_empty_raises`, `test_average_non_numeric_raises`, `test_max_min`, and `test_reduce`; `packages/ext/tests/test_examples.py:24` (`test_list_example_summaries`) also runs `packages/ext/examples/list_examples.py:25` (`mean_score`), `:36` (`moving_averages`), and `:41` (`total_score`). No test covers `reduce` on an empty list: the helper passes straight to the standard library's `reduce`, which raises, but its docstring names no empty-list contract.
 
 **Where it fits.** The values being summarized are shaped by (Chain sequence transformations) `CP-063`; the summary itself is rendered for a report by (Render and coerce for reports) `CP-074`.
 

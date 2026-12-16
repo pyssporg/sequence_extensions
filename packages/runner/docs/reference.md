@@ -48,8 +48,11 @@ print(headless.document["schema"])  # flow-plan/3
 
 The full runnable version — load `flows.py`, select `campaign`, gate the
 committed `plan.json`, run `plan_only` and a real run with scratch under
-`_out/`, and project `HeadlessRun.to_dict()` — is
-[`packages/runner/examples/flow_runner/headless_demo.py`](/packages/runner/examples/flow_runner/headless_demo.py).
-Run it from the workspace root with
-`.venv/bin/python packages/runner/examples/flow_runner/headless_demo.py`; see
+`_out/`, and project `HeadlessRun.to_dict()` — is split between the small
+functions in
+[`packages/runner/examples/flow_runner/headless_demo.py`](/packages/runner/examples/flow_runner/headless_demo.py)
+and the command-line entry point
+[`packages/runner/examples/cli.py`](/packages/runner/examples/cli.py). Run it
+from the workspace root with `.venv/bin/python packages/runner/examples/cli.py`
+(`--project-dir`, `--plan`, and `--log-dir` override the defaults); see
 [`examples/README.md`](/packages/runner/examples/README.md) for its output.

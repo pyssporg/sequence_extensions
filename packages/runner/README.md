@@ -29,12 +29,17 @@ is equivalent because it puts the current directory on `sys.path`.
 The same example also demonstrates the headless API from the workspace root:
 
 ```bash
-.venv/bin/python packages/runner/examples/flow_runner/headless_demo.py
+.venv/bin/python packages/runner/examples/cli.py
 ```
 
-It loads the module, selects `campaign`, gates `plan.json`, runs `plan_only`
-and a real run, and projects `HeadlessRun.to_dict()`. Expected output and the
-scratch layout are in [`examples/README.md`](examples/README.md).
+`examples/cli.py` parses arguments, defaults paths under the gitignored `_out/`
+beside the example, prints the summary, and dispatches to the small functions
+in `examples/flow_runner/headless_demo.py`, which take explicit project, plan,
+and log paths and return plain dictionaries. The run loads the module, selects
+`campaign`, gates `plan.json`, runs `plan_only` and a real run, and projects
+`HeadlessRun.to_dict()`. Use `--project-dir`, `--plan`, and `--log-dir` to
+override the defaults. Expected output and the scratch layout are in
+[`examples/README.md`](examples/README.md).
 
 ## Boundaries
 

@@ -2,12 +2,20 @@
 
 `sequence-extensions-engine` is the audit-first mini flow engine. Its public
 surface is seven names: `@node`, `gather`, `FlowGraph`, `FlowNode`,
-`FlowExecutor`, `Run`, and `RunLog`. Runnable tours:
-[`campaign.py`](/packages/flow/examples/campaign.py),
+`FlowExecutor`, `Run`, and `RunLog`. Runnable tours: the shared CLI
+[`cli.py`](/packages/flow/examples/cli.py) over small modules
+[`overview.py`](/packages/flow/examples/overview.py),
+[`inspection.py`](/packages/flow/examples/inspection.py),
+[`planning.py`](/packages/flow/examples/planning.py),
+[`graph_members.py`](/packages/flow/examples/graph_members.py),
+[`gather_shapes.py`](/packages/flow/examples/gather_shapes.py),
 [`policies.py`](/packages/flow/examples/policies.py),
 [`run_log.py`](/packages/flow/examples/run_log.py),
-[`process_nodes.py`](/packages/flow/examples/process_nodes.py), and the plan
-workflow [`plan_workflow.py`](/packages/flow/examples/plan_workflow/plan_workflow.py).
+[`process_nodes.py`](/packages/flow/examples/process_nodes.py),
+[`shared_pool.py`](/packages/flow/examples/shared_pool.py),
+[`cancel.py`](/packages/flow/examples/cancel.py), and
+[`campaign.py`](/packages/flow/examples/campaign.py); see
+[`examples/README.md`](/packages/flow/examples/README.md) for the ordered tour.
 The engine design is owned by the
 [flow breakdown](/packages/flow/docs/breakdown/README.md).
 

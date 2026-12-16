@@ -1,18 +1,11 @@
-"""GraphFuture attempt policy and cancellation.
+"""GraphFuture attempt policy and cancellation: one small function per behaviour.
 
-Shows a per-attempt timeout, retries with retry_delay, on_attempt statuses
-(ok/error/timeout/cancelled), guard rejection, GraphFuture.cancel() for a
-pending node and for a running node with a dependent, and a brief process-mode
-retry.
-
-Run::
-
-    python packages/futures/examples/attempts.py
+Each function returns a plain value or dict and owns no output directory.  The
+command-line runner is ``cli.py``.
 """
 
 from __future__ import annotations
 
-import tempfile
 import threading
 from concurrent.futures import CancelledError
 from pathlib import Path
@@ -21,6 +14,7 @@ from sequence_extensions import GraphFuture, GraphPool
 
 
 def _process_flaky(path, succeed_on):
+    """Module-level picklable helper: count attempts on disk and fail until target."""
     marker = Path(path)
     try:
         attempt = int(marker.read_text())
@@ -33,65 +27,70 @@ def _process_flaky(path, succeed_on):
     return attempt
 
 
-def main(argv=None):
-    outcomes = {}
-
-    # Retries with retry_delay; on_attempt reports error, error, ok.
+def retry_with_on_attempt(failures=2, retries=2, retry_delay=0.01):
+    """Retry a flaky body and report each attempt through ``on_attempt``."""
     calls = []
-    retry_statuses = []
+    statuses = []
 
     def flaky():
         calls.append(1)
-        if len(calls) < 3:
+        if len(calls) <= failures:
             raise ValueError(f"attempt {len(calls)} failed")
         return len(calls)
 
     def record(attempt, status, error, duration):
-        retry_statuses.append((attempt, status))
+        statuses.append((attempt, status))
 
     with GraphPool(max_workers=2) as pool:
-        node = GraphFuture(flaky, retries=2, retry_delay=0.01, on_attempt=record)
-        outcomes["retried"] = pool.result(node, wait_timeout=5)
-    outcomes["retry_statuses"] = retry_statuses
+        node = GraphFuture(flaky, retries=retries, retry_delay=retry_delay, on_attempt=record)
+        result = pool.result(node, wait_timeout=5)
+    return result, statuses
 
-    # Timeout is per attempt: the first attempt times out, the second succeeds.
+
+def timeout_retry(timeout=0.05, retries=1):
+    """Timeout is per attempt: the first attempt times out, the second succeeds."""
     started = threading.Event()
     release = threading.Event()
     finished = threading.Event()
-    timeout_attempts = []
-    timeout_statuses = []
+    attempts = []
+    statuses = []
 
     def slow_first():
-        timeout_attempts.append(1)
-        if len(timeout_attempts) == 1:
+        attempts.append(1)
+        if len(attempts) == 1:
             started.set()
             release.wait(5)
             finished.set()
             return "late"
         return "ok"
 
-    def record_timeout(attempt, status, error, duration):
-        timeout_statuses.append((attempt, status, type(error).__name__ if error else None))
+    def record(attempt, status, error, duration):
+        statuses.append((attempt, status, type(error).__name__ if error else None))
 
     with GraphPool(max_workers=1) as pool:
-        node = GraphFuture(slow_first, timeout=0.05, retries=1, on_attempt=record_timeout)
+        node = GraphFuture(slow_first, timeout=timeout, retries=retries, on_attempt=record)
         pool.bind(node)
         started.wait(5)
-        outcomes["timeout_retry"] = pool.result(node, wait_timeout=5)
-        release.set()
-        finished.wait(5)
-    outcomes["timeout_statuses"] = timeout_statuses
+        try:
+            result = pool.result(node, wait_timeout=5)
+        finally:
+            release.set()
+            finished.wait(5)
+    return result, statuses
 
-    # guard runs before result() blocks and may reject the wait.
+
+def guard_rejects_wait():
+    """Show ``guard`` rejecting one wait, then allowing the completed result."""
     gate = threading.Event()
-    reject = {"on": True}
+    reject = threading.Event()
+    reject.set()
 
     def guarded():
         gate.wait(5)
         return "released"
 
     def guard(node):
-        if reject["on"]:
+        if reject.is_set():
             raise RuntimeError("guard refused wait")
 
     with GraphPool(max_workers=1) as pool:
@@ -99,13 +98,18 @@ def main(argv=None):
         pool.bind(node)
         try:
             node.result(wait_timeout=1)
+            rejected = None
         except RuntimeError as exc:
-            outcomes["guard_rejected"] = str(exc)
-        reject["on"] = False
-        gate.set()
-        outcomes["guard_result"] = pool.result(node, wait_timeout=5)
+            rejected = str(exc)
+        finally:
+            reject.clear()
+            gate.set()
+        result = pool.result(node, wait_timeout=5)
+    return rejected, result
 
-    # Cancelling a pending node before dispatch means its body never runs.
+
+def cancel_pending_node():
+    """Cancel a pending node before dispatch so its body never runs."""
     blocker_started = threading.Event()
     blocker_release = threading.Event()
     pending_ran = []
@@ -121,85 +125,74 @@ def main(argv=None):
         blocker_started.wait(5)
         pending = GraphFuture(lambda: pending_ran.append(1) or "ran").set_name("pending")
         pool.bind(pending)
-        outcomes["pending_cancel"] = pending.cancel()
-        outcomes["pending_cancelled"] = pending.cancelled()
+        cancel_return = pending.cancel()
+        cancelled = pending.cancelled()
         blocker_release.set()
-        outcomes["blocker"] = pool.result(running, wait_timeout=5)
-    outcomes["pending_ran"] = bool(pending_ran)
+        blocker_result = pool.result(running, wait_timeout=5)
+    return {
+        "pending_cancel": cancel_return,
+        "pending_cancelled": cancelled,
+        "blocker": blocker_result,
+        "pending_ran": bool(pending_ran),
+    }
 
-    # Cancelling a running node reports "cancelled", discards the late result,
-    # stops retries, and cancels its dependent through the dependency cascade.
-    run_started = threading.Event()
-    run_release = threading.Event()
-    run_finished = threading.Event()
-    cancel_statuses = []
+
+def cancel_running_node(retries=3):
+    """Cancel a running node: cancel status, no retries, dependent cascade."""
+    started = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    statuses = []
     runs = []
 
     def long_body():
         runs.append(1)
-        run_started.set()
-        run_release.wait(5)
-        run_finished.set()
+        started.set()
+        release.wait(5)
+        finished.set()
         return "late-result"
 
+    def record(attempt, status, error, duration):
+        statuses.append((attempt, status))
+
     with GraphPool(max_workers=2) as pool:
-        node = GraphFuture(
-            long_body,
-            retries=3,
-            on_attempt=lambda attempt, status, error, duration: cancel_statuses.append(
-                (attempt, status)
-            ),
-        ).set_name("long")
+        node = GraphFuture(long_body, retries=retries, on_attempt=record).set_name("long")
         dependent = GraphFuture(lambda value: value, node).set_name("dependent")
         pool.bind(dependent)
-        run_started.wait(5)
-        outcomes["running_cancel"] = node.cancel()
-        outcomes["node_cancelled"] = node.cancelled()
-        outcomes["dependent_cancelled"] = dependent.cancelled()
+        started.wait(5)
+        cancel_return = node.cancel()
+        node_cancelled = node.cancelled()
+        dependent_cancelled = dependent.cancelled()
         try:
             node.result(wait_timeout=1)
-        except CancelledError:
-            outcomes["running_result"] = "CancelledError"
-        run_release.set()
-        run_finished.wait(5)
-    outcomes["cancel_statuses"] = cancel_statuses
-    outcomes["runs"] = len(runs)
-
-    # Process mode briefly: the same attempt policy crosses into a child.
-    with tempfile.TemporaryDirectory() as tmp:
-        counter = Path(tmp) / "attempts"
-        process_statuses = []
-        with GraphPool(max_workers=1) as pool:
-            node = GraphFuture(
-                _process_flaky,
-                str(counter),
-                2,
-                process=True,
-                retries=1,
-                on_attempt=lambda attempt, status, error, duration: process_statuses.append(
-                    (attempt, status)
-                ),
-            )
-            outcomes["process_retry"] = pool.result(node, wait_timeout=30)
-        outcomes["process_statuses"] = process_statuses
-
-    print("retried:         ", outcomes["retried"])
-    print("retry statuses:  ", outcomes["retry_statuses"])
-    print("timeout retry:   ", outcomes["timeout_retry"])
-    print("timeout statuses:", outcomes["timeout_statuses"])
-    print("guard:           ", outcomes["guard_rejected"], "->", outcomes["guard_result"])
-    print("pending cancel:  ", outcomes["pending_cancel"], "ran:", outcomes["pending_ran"])
-    print(
-        "running cancel:  ",
-        outcomes["running_cancel"],
-        outcomes["node_cancelled"],
-        outcomes["dependent_cancelled"],
-        outcomes["running_result"],
-    )
-    print("cancel statuses: ", outcomes["cancel_statuses"])
-    print("process retry:   ", outcomes["process_retry"], outcomes["process_statuses"])
-    return outcomes
+            result = None
+        except CancelledError as exc:
+            result = type(exc).__name__
+        finally:
+            release.set()
+            finished.wait(5)
+    return {
+        "running_cancel": cancel_return,
+        "node_cancelled": node_cancelled,
+        "dependent_cancelled": dependent_cancelled,
+        "running_result": result,
+        "cancel_statuses": statuses,
+        "runs": len(runs),
+    }
 
 
-if __name__ == "__main__":
-    main()
+def process_retry(counter_path, succeed_on=2, retries=1, retry_delay=0.01):
+    """Carry the same retry policy into a process-mode node body."""
+    statuses = []
+    with GraphPool(max_workers=1) as pool:
+        node = GraphFuture(
+            _process_flaky,
+            str(counter_path),
+            succeed_on,
+            process=True,
+            retries=retries,
+            retry_delay=retry_delay,
+            on_attempt=lambda attempt, status, error, duration: statuses.append((attempt, status)),
+        )
+        result = pool.result(node, wait_timeout=30)
+    return result, statuses

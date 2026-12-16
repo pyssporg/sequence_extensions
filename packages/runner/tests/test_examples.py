@@ -125,6 +125,14 @@ def test_flow_runner_example(tmp_path):
     assert len(list((run_dir / "_out" / "markers").glob("*.failed-once"))) == 4
 
 
+def _load_script(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def test_headless_demo_example(tmp_path, capsys):
     run_dir = tmp_path / "flow_runner"
     shutil.copytree(
@@ -132,20 +140,34 @@ def test_headless_demo_example(tmp_path, capsys):
         run_dir,
         ignore=shutil.ignore_patterns("_out", "__pycache__"),
     )
-    script = run_dir / "headless_demo.py"
-    spec = importlib.util.spec_from_file_location("headless_demo_example", script)
-    assert spec is not None and spec.loader is not None
-    demo = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(demo)
+    demo = _load_script(
+        "headless_demo_example",
+        EXAMPLES / "runner" / "examples" / "flow_runner" / "headless_demo.py",
+    )
+    cli = _load_script("runner_examples_cli", EXAMPLES / "runner" / "examples" / "cli.py")
 
-    returned = demo.main()
+    module = demo.load_example_module(run_dir)
+    document = demo.load_plan(run_dir / "plan.json")
+    assert document["schema"] == "flow-plan/3"
+    planned = demo.plan_campaign(module, "campaign", document, run_dir)
+    assert planned == {
+        "flow_name": "campaign",
+        "plan_schema": "flow-plan/3",
+        "plan_nodes": 10,
+        "plan_only_run": None,
+    }
+    assert not (run_dir / "_out").exists()
+
+    returned = cli.main(["--project-dir", str(run_dir)])
     printed = capsys.readouterr().out
 
     assert returned["flow_name"] == "campaign"
     assert returned["plan_schema"] == "flow-plan/3"
     assert returned["plan_nodes"] == 10
+    assert returned["plan_only_run"] is None
     assert returned["status"] == "ok"
     assert returned["result"] == {"cases": 4, "passed": 2, "mean": 1.565}
+    assert returned["projection_keys"] == ["flow_name", "plan", "run"]
     log = Path(returned["log"])
     assert log.is_file() and log.parent == (run_dir / "_out" / "runs").resolve()
 

@@ -25,6 +25,6 @@ members, plans, pickling, examples, and the committed e2e golden.
 - `test_plan_validation.py` proves strict `flow-plan/3` validation refusals, document loading, and value decoding.
 - `test_pickle_transport.py` proves the node-function pickle alias registration and import failure paths.
 - `test_plan_schema.py` proves draft 2020-12 validation, rejection cases, unknown-edge rejection, and checked-in artifact drift.
-- `test_examples.py` proves the `campaign`, `policies`, `run_log`, `plan_workflow`, `process_nodes`, and `cancel` examples.
+- `test_examples.py` proves the `overview`, `inspection`, `planning`, `graph_members`, `gather_shapes`, `policies`, `run_log`, `process_nodes`, `shared_pool`, `cancel`, `campaign`, and `cli` examples.
 - `packages/flow/tests/e2e/test_flows.py:86` proves the committed reference logs and artifacts, determinism, and the separate regeneration phase.
 - `packages/flow/tests/e2e/test_policy.py:77` proves the golden carries provenance and cannot be rewritten silently.

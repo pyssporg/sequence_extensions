@@ -176,38 +176,34 @@ implementation narrative and subprocess protocol.
 
 ## Examples
 
-The runnable examples live beside the package that owns them: one small,
-self-contained program per aspect, plus a plan-file `flow-runner` setup and a
-GUI sample project. They are part of the test suite, so they cannot drift from
-the code.
+The runnable examples live beside the package that owns them. Each package's
+`examples/` modules hold small, single-purpose functions that take explicit
+inputs and return plain values; `examples/cli.py` owns argument parsing,
+dispatch, and printing. The flow set is ordered as a public-interface tour,
+starting with the IMP-040 graph/executor overview. They are part of the test
+suite, so they cannot drift from the code.
 
 | Example | What it shows |
 | --- | --- |
-| [`packages/ext/examples/sequences.py`](packages/ext/examples/sequences.py) | `list_ext`, `dict_ext`, `KeyValueTuple`, `gen_ext` |
-| [`packages/futures/examples/graph_futures.py`](packages/futures/examples/graph_futures.py) | `GraphFuture` / `GraphPool`: DAGs, chaining, errors, timeouts |
-| [`packages/futures/examples/attempts.py`](packages/futures/examples/attempts.py) | `GraphFuture` attempt policy: timeout, retries, `on_attempt`, `guard`, `cancel()` |
-| [`packages/futures/examples/process_future.py`](packages/futures/examples/process_future.py) | `ProcessFuture`: process boundary, timeout kill, retries, `cancel()` / `kill()` |
-| [`packages/futures/examples/mechanics.py`](packages/futures/examples/mechanics.py) | `mechanics`: `run_with_timeout`, `errors_as_values`, `settle_result`, `chain`, `cancel_pending`, `collect`, `wait_all` |
-| [`packages/flow/examples/campaign.py`](packages/flow/examples/campaign.py) | `FlowExecutor`, `@node`, `.submit()`, dependency edges, `gather`, retries, run log |
-| [`packages/flow/examples/policies.py`](packages/flow/examples/policies.py) | retries/backoff, policy override, timeouts, skipped dependencies |
-| [`packages/flow/examples/run_log.py`](packages/flow/examples/run_log.py) | `RunLog.records` / `filter` / `summarize`, fixed clock, `log=None` |
-| [`packages/flow/examples/process_nodes.py`](packages/flow/examples/process_nodes.py) | `FlowExecutor(process_workers=...)` for CPU-bound fan-out |
-| [`packages/flow/examples/cancel.py`](packages/flow/examples/cancel.py) | `FlowExecutor.run(graph, cancel=...)` cooperative cancellation and its log |
-| [`packages/flow/examples/plan_workflow/plan_workflow.py`](packages/flow/examples/plan_workflow/plan_workflow.py) | the `flow-plan/3` document: export, override, and rerun |
-| [`packages/runner/examples/flow_runner/`](packages/runner/examples/flow_runner) | the plan-file `flow-runner` command and the headless run API (`headless_demo.py`) |
-| [`packages/gui/examples/imaginary_flow/`](packages/gui/examples/imaginary_flow) | the GUI sample project |
+| [`packages/ext/examples/`](packages/ext/examples/) | `list_ext`, `dict_ext`, `KeyValueTuple`, and `gen_ext` functions; `cli.py` groups by selector |
+| [`packages/futures/examples/`](packages/futures/examples/) | small `GraphFuture` / `GraphPool`, `ProcessFuture`, and mechanics functions across graph, attempts, process, and mechanics modules |
+| [`packages/flow/examples/`](packages/flow/examples/) | ordered public-interface tour: `overview.py` (IMP-040), `inspection.py`, `planning.py`, `graph_members.py`, `gather_shapes.py`, `policies.py`, `run_log.py`, `process_nodes.py`, `shared_pool.py`, `cancel.py`, `campaign.py` |
+| [`packages/runner/examples/`](packages/runner/examples/) | the plan-file `flow-runner` setup and the headless run API in small `headless_demo.py` functions |
+| [`packages/gui/examples/imaginary_flow/`](packages/gui/examples/imaginary_flow) | the GUI sample project, with a branching `simulations` root input |
 
 ```bash
-python packages/flow/examples/campaign.py --out /tmp/campaign
-python packages/flow/examples/policies.py --out /tmp/policies
-python packages/futures/examples/attempts.py
-python packages/runner/examples/flow_runner/headless_demo.py
+.venv/bin/python packages/ext/examples/cli.py
+.venv/bin/python packages/futures/examples/cli.py
+.venv/bin/python packages/flow/examples/cli.py
+.venv/bin/python packages/flow/examples/cli.py overview --out /tmp/flow-demo
+.venv/bin/python packages/runner/examples/cli.py
 cd packages/runner/examples/flow_runner && PYTHONPATH=. flow-runner plan.json --module flows --flow campaign --log /tmp/runner
 ```
 
-The standalone Python tours take `--out` where they write scratch files (the
-plan workflow defaults to its committed `artifacts/`); the runner takes `--log`
-and its flow writes `_out/sims` and `_out/markers` under the example directory.
+The CLIs take selectors or `--out` where useful; the flow CLI defaults to the
+gitignored `packages/flow/examples/_out/<name>` tree, the runner headless demo
+writes under `_out/runs`, and `flow-runner` writes `_out/sims` and `_out/markers`
+under the example directory. Scratch output stays under gitignored `_out` trees.
 See the examples README beside each package for the walkthrough
 and expected output: [ext](packages/ext/examples/README.md),
 [futures](packages/futures/examples/README.md), [flow](packages/flow/examples/README.md),

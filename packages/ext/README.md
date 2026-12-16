@@ -17,8 +17,12 @@ the three classes and the tuple type are re-exported from the package root.
 
 - API contract — signatures, parameters, return values, and raised errors:
   [reference](docs/reference.md).
-- Runnable tour: [`examples/sequences.py`](examples/sequences.py) and its
-  [`examples/README.md`](examples/README.md).
+- Runnable tour: [`examples/cli.py`](examples/cli.py), the single-purpose
+  modules [`examples/list_examples.py`](examples/list_examples.py),
+  [`examples/dict_examples.py`](examples/dict_examples.py), and
+  [`examples/gen_examples.py`](examples/gen_examples.py), plus their
+  [`examples/README.md`](examples/README.md). Run the tour from the repository
+  root with `.venv/bin/python packages/ext/examples/cli.py`.
 - Tests: [`tests/`](tests/).
 
 ## Boundaries

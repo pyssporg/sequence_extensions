@@ -29,7 +29,7 @@ The engineer has case names and scores as parallel columns and needs a record ke
 4. An inverse maps values back to keys; when several keys share a value, the documented last-key-wins rule applies.
 5. A keyed record renders as text with the documented separator.
 
-**The evidence** is `packages/ext/tests/test_list_ext.py::test_to_dict_key`, `test_to_dict_value`, `test_to_dict_key_mismatch_raises`, `packages/ext/tests/test_dict_ext.py::test_inverse`, `test_first`, `test_to_string`, and `packages/ext/tests/test_examples.py::test_sequences_example`.
+**The evidence** is `packages/ext/tests/test_list_ext.py::test_to_dict_key`, `test_to_dict_value`, `test_to_dict_key_mismatch_raises`, `packages/ext/tests/test_dict_ext.py::test_inverse`, `test_first`, `test_to_string`, and `packages/ext/tests/test_examples.py:37` (`test_dict_example_records_and_queries`), which runs `packages/ext/examples/dict_examples.py:10` (`keyed_scores`), `:20` (`best_record`), `:27` (`rounded_records`), `:37` (`format_mapping`), and `packages/ext/examples/list_examples.py:51` (`join_values`).
 
 **Where it fits.** Chaining transformations over the values is (Chain sequence transformations) `CP-063`; walking a recursive chain is (Walk a recursive chain with a bound) `CP-065`.
 

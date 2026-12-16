@@ -29,7 +29,7 @@ A step may finish its own work by producing more work, either another step in th
 4. A returned result that forms a cycle settles as an error rather than hanging.
 5. The caller needs no separate wait loop to unwrap the nested work.
 
-**The evidence** is `packages/futures/tests/test_graph_future.py:80` (`test_nested_future_multinested`), `:89` (`test_nested_future_multinested_2`), `:362` (`test_chained_inner_future_raising`), `:381` (`test_chained_inner_cycle_outer_settles`), and `packages/futures/tests/test_examples.py:15` (`test_graph_futures_example`), which runs the returned-future case at `packages/futures/examples/graph_futures.py:30` and the external-future case at `packages/futures/examples/graph_futures.py:51`.
+**The evidence** is `packages/futures/tests/test_graph_future.py:80` (`test_nested_future_multinested`), `:89` (`test_nested_future_multinested_2`), `:362` (`test_chained_inner_future_raising`), `:381` (`test_chained_inner_cycle_outer_settles`), and `packages/futures/tests/test_examples.py:20` (`test_graph_futures_chained_future`) and `:24` (`test_graph_futures_plain_future_dependency`), which run the returned-future case at `packages/futures/examples/graph_futures.py:25` and the external-future case at `packages/futures/examples/graph_futures.py:49`.
 
 **Where it fits.** Building the graph that supplies the inner result is (Evaluate a dependency graph) `CP-066`; reading the forwarded value is (Bound and inspect a result) `CP-068`.
 

@@ -1,10 +1,5 @@
 """Nodes driven by ``plan.json`` — the plan-file flow-runner example.
 
-Run from this directory::
-
-    PYTHONPATH=. flow-runner --module flows --list
-    PYTHONPATH=. flow-runner plan.json --module flows --flow campaign
-
 The runner imports this module, discovers the ``@node`` functions, and runs
 the root named by ``--flow`` (``campaign`` here).  The committed ``plan.json``
 is a ``flow-plan/3`` document: it carries the root inputs, every node's
@@ -24,6 +19,15 @@ from sequence_extensions.flow import gather, node
 def _load_case(case_path: Path) -> dict:
     name, value = case_path.read_text(encoding="utf-8").strip().splitlines()[1].split(",")
     return {"case": name, "value": float(value)}
+
+
+def _clear_markers(out_dir: Path) -> None:
+    for marker in (out_dir / "markers").glob("*.failed-once"):
+        marker.unlink(missing_ok=True)
+
+
+def _case_paths(cases_dir: Path) -> list[Path]:
+    return sorted(cases_dir.glob("*.csv"))
 
 
 @node(retries=1)
@@ -67,19 +71,10 @@ def summarize(evaluations: list[dict]) -> dict:
 @node
 def campaign(cases_dir: Path, out_dir: Path = "out", tolerance: float = 1.5) -> dict:
     """Run every case through simulate and evaluate; return one verdict."""
-    # The plan loader decodes typed paths; normalize defensively for callers.
     cases_dir = Path(cases_dir)
     out_dir = Path(out_dir)
-    for marker in (out_dir / "markers").glob("*.failed-once"):
-        marker.unlink(missing_ok=True)
-    cases = sorted(cases_dir.glob("*.csv"))
+    _clear_markers(out_dir)
+    cases = _case_paths(cases_dir)
     sims = [simulate.submit(case, out_dir) for case in cases]
     evaluations = [evaluate.submit(sim, tolerance) for sim in sims]
     return summarize.submit(gather(evaluations))
-
-
-if __name__ == "__main__":  # pragma: no cover - the runner is the entry point
-    raise SystemExit(
-        "run this module through the runner: "
-        "PYTHONPATH=. flow-runner plan.json --module flows --flow campaign"
-    )

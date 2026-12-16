@@ -1,13 +1,7 @@
-"""A small simulation campaign — the core flow shape.
-
-Run::
-
-    python packages/flow/examples/campaign.py --out /tmp/campaign
-"""
+"""A small simulation campaign — file I/O, fan-out, evaluation, and verdict."""
 
 from __future__ import annotations
 
-import argparse
 import json
 from pathlib import Path
 
@@ -87,37 +81,31 @@ def campaign(cases_dir: Path, out_dir: Path, tolerance: float = 0.75) -> dict:
     return summarize.submit(gather({"evaluations": evaluations, "cases": case_count}))
 
 
-def main(argv: list[str] | None = None) -> dict:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--out", type=Path, default=Path(__file__).resolve().parent / "_out" / "campaign"
-    )
-    parser.add_argument("--workers", type=int, default=4)
-    args = parser.parse_args(argv)
-
-    cases_dir = args.out / "cases"
+def run_campaign(
+    out_dir: Path,
+    *,
+    workers: int = 4,
+    tolerance: float = 0.75,
+) -> dict:
+    """Write cases, fan out simulations, evaluate, and summarize."""
+    out_dir = Path(out_dir)
+    cases_dir = out_dir / "cases"
     _write_cases(cases_dir)
-    markers = args.out / "markers"
+    markers = out_dir / "markers"
     if markers.exists():
         for marker in markers.iterdir():
             marker.unlink()
-
-    with FlowExecutor(max_workers=args.workers, log=args.out / "runs") as flow:
-        graph = flow.construct(campaign, cases_dir, args.out, 0.75)
+    with FlowExecutor(max_workers=workers, log=out_dir / "runs") as flow:
+        graph = flow.construct(campaign, cases_dir, out_dir, tolerance)
         run = flow.run(graph)
-
     summary = RunLog.summarize(run.log)
     retried = RunLog.filter(run.log, record="node", node="simulate", status="error")
-
-    print(f"status:  {run.status}")
-    print(f"result:  {run.result}")
-    print(f"attempt: {run.attempt}, duration_ms: {run.duration_ms}")
-    print(f"retried: {len(retried)} simulate attempts (one per case)")
-    print(f"log:     {run.log}")
-    print("nodes:  ", [entry["path"] for entry in summary["nodes"]])
-
-    return {"run": run, "summary": summary, "retried": len(retried)}
-
-
-if __name__ == "__main__":
-    main()
+    return {
+        "attempt": run.attempt,
+        "log": str(run.log),
+        "record_count": len(RunLog.records(run.log)),
+        "result": run.result,
+        "retried": len(retried),
+        "status": run.status,
+        "summary": summary,
+    }

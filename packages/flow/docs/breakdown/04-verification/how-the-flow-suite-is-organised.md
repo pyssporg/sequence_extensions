@@ -16,8 +16,8 @@ without it, a green suite is mistaken for evidence that the changed behaviour is
 
 ---
 
-The package suite is `packages/flow/tests/`. The current snapshot is **236 tests** (230 outside
-the 6 example tests in `test_examples.py`); refresh the number with
+The package suite is `packages/flow/tests/`. The current snapshot is **254 tests** (230 outside
+the 24 example tests in `test_examples.py`); refresh the number with
 `pytest packages/flow --collect-only -q` in the workspace virtualenv. The committed e2e golden
 fixture guard is active.
 

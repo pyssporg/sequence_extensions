@@ -1,50 +1,70 @@
 # ext examples — sequence helpers
 
-Runnable tours for `sequence-extensions-ext`.
-`packages/ext/tests/test_examples.py` executes them as part of `pytest`, so the
-examples cannot drift from the library.
+Small, runnable examples for `sequence-extensions-ext`.
+Each example module holds short functions that take explicit inputs and return
+plain values. `cli.py` owns the sample data and prints the result.
+
+`packages/ext/tests/test_examples.py` calls the example functions and the CLI
+entry point as part of `pytest`, so the examples cannot drift from the library.
 
 Run from the repository root:
 
 ```bash
-python packages/ext/examples/sequences.py
+.venv/bin/python packages/ext/examples/cli.py
 ```
 
-## `sequences.py` — sequence helpers
+## Layout
 
-A small run-report cleanup: filter the finished runs, map to scores, use a
-sliding window, reduce, convert columns to a dict, and read one pair through
-`KeyValueTuple`.
+- `list_examples.py` — minimal `list_ext` functions: `finished_runs`,
+  `case_names`, `score_values`, `mean_score`, `best_case`, `moving_averages`,
+  `total_score`, `safe_item`, and `join_values`.
+- `dict_examples.py` — minimal `dict_ext` functions: `keyed_scores`,
+  `passing_scores`, `best_record`, `rounded_records`, `inverse_records`, and
+  `format_mapping`.
+- `gen_examples.py` — minimal `gen_ext` function: `doubling_stages`.
+- `cli.py` — optional argument selector (`all`, `list`, `dict`, `gen`) and
+  printed demo output.
+
+## CLI — sequence-helper tour
+
+The default run takes no arguments and executes every example group:
 
 ```bash
-python packages/ext/examples/sequences.py
+.venv/bin/python packages/ext/examples/cli.py
 ```
 
 ```text
-metadata: solver : mock, cases : 4
 finished: c1, c2, c3
 scores:   0.82, 0.91, 0.74
 mean:     0.823
 best:     c2
 moving:   0.865, 0.825
 sum:      2.47
+missing:  missing
+metadata: solver : mock, cases : 4
 passing:  c1 : 0.82, c2 : 0.91
 first:    c2 -> 0.91
 report:   {'c1': 0.8, 'c2': 0.9, 'c3': 0.7}
 inverse:  0.82 : c1, 0.91 : c2, 0.74 : c3
-missing:  missing
 stages:   [2, 4, 8, 16, 32]
+```
+
+Run one group with a selector, for example:
+
+```bash
+.venv/bin/python packages/ext/examples/cli.py list
 ```
 
 Worth noticing:
 
-- `map`, `filter`, and `window` return `list_ext`, so calls chain.
-- `to_dict_key(cases)` turns the score column plus the case-name column into
-  a `dict_ext`; `filter(func)` there receives `(key, value)`.
-- `dict_ext.first(...)` returns a `KeyValueTuple`, so `.key` / `.value` read
-  better than tuple indexing. `list_ext.first(...)` returns the item itself.
-- `gen_ext.recursive_gen` is bounded here because `stop_f` is supplied; without
-  it the walk is unbounded unless `iter_f` raises `StopIteration`.
+- `finished_runs`, `case_names`, and `score_values` return plain lists; the
+  chained `filter`/`map` work stays inside each function.
+- `keyed_scores(cases, scores)` turns parallel columns into a `dict_ext`;
+  `passing_scores` filters it by value.
+- `best_record` returns a `KeyValueTuple`, so `.key` / `.value` read better than
+  tuple indexing.
+- `doubling_stages` bounds `gen_ext.recursive_gen` with `stop_f`; without it the
+  walk is unbounded unless `iter_f` raises `StopIteration`.
 
 ## Contract and examples
 

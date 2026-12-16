@@ -1,19 +1,15 @@
-"""Drive the committed ``plan.json`` through the public headless run API.
+"""Small functions driving the committed ``plan.json`` through the headless API.
 
-Run from the workspace root::
-
-    python packages/runner/examples/flow_runner/headless_demo.py
-
-The script loads the example module, selects ``campaign``, gates the committed
-``flow-plan/3`` document, plans without executing, runs for real with all
-scratch under the gitignored ``_out/`` beside it, and prints the
-``HeadlessRun.to_dict()`` projection.
+Each function takes its project directory, plan path, or log directory as an
+argument and returns plain data.  The command-line entry point is
+``packages/runner/examples/cli.py``.
 """
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import ModuleType
 
 from sequence_extensions.flow_runner.headless import (
     load_flow_module,
@@ -22,52 +18,49 @@ from sequence_extensions.flow_runner.headless import (
     select_flow,
 )
 
-HERE = Path(__file__).resolve().parent
+
+def load_example_module(project_dir: Path) -> ModuleType:
+    """Load the example flow module from ``project_dir``."""
+    return load_flow_module(project_dir / "flows.py")
 
 
-def _shown(path: Path) -> str:
-    try:
-        return str(path.relative_to(HERE))
-    except ValueError:
-        return str(path)
+def load_plan(plan_path: Path) -> dict:
+    """Read and gate a ``flow-plan/3`` document."""
+    return require_plan_document(json.loads(plan_path.read_text(encoding="utf-8")))
 
 
-def main() -> dict:
-    module = load_flow_module(HERE / "flows.py")
-    flow_name, _node = select_flow(module, "campaign")
-    document = require_plan_document(json.loads((HERE / "plan.json").read_text(encoding="utf-8")))
-
-    planned = run_flow(module, flow_name=flow_name, document=document, cwd=HERE, plan_only=True)
-    executed = run_flow(
-        module,
-        flow_name=flow_name,
-        document=document,
-        cwd=HERE,
-        log=HERE / "_out" / "runs",
-    )
-
-    projection = executed.to_dict()
-    run = projection["run"]
-    result = run["result"]
-
-    print(f"flow: {flow_name}")
-    print(f"plan schema: {planned.document['schema']}")
-    print(f"plan nodes: {len(planned.document['nodes'])}")
-    print(f"plan_only run: {planned.run}")
-    print(f"run status: {run['status']}")
-    print(f"result: {json.dumps(result, sort_keys=True)}")
-    print(f"log: {_shown(Path(run['log']))}")
-    print(f"projection keys: {', '.join(sorted(projection))}")
-
+def plan_campaign(module: ModuleType, flow_name: str, document: dict, cwd: Path) -> dict:
+    """Gate the plan without executing any node; return its summary."""
+    planned = run_flow(module, flow_name=flow_name, document=document, cwd=cwd, plan_only=True)
     return {
         "flow_name": flow_name,
         "plan_schema": planned.document["schema"],
         "plan_nodes": len(planned.document["nodes"]),
-        "status": run["status"],
-        "result": result,
-        "log": run["log"],
+        "plan_only_run": planned.run,
     }
 
 
-if __name__ == "__main__":  # pragma: no cover - script entry point
-    raise SystemExit(0 if main() else 1)
+def execute_campaign(
+    module: ModuleType, flow_name: str, document: dict, cwd: Path, log_dir: Path
+) -> dict:
+    """Run the campaign with its log under ``log_dir``; return the run summary."""
+    executed = run_flow(module, flow_name=flow_name, document=document, cwd=cwd, log=log_dir)
+    projection = executed.to_dict()
+    run = projection["run"]
+    return {
+        "flow_name": flow_name,
+        "status": run["status"],
+        "result": run["result"],
+        "log": run["log"],
+        "projection_keys": sorted(projection),
+    }
+
+
+def run_demo(project_dir: Path, plan_path: Path, log_dir: Path) -> dict:
+    """Plan and execute the campaign; return the combined demo summary."""
+    module = load_example_module(project_dir)
+    flow_name, _node = select_flow(module, "campaign")
+    document = load_plan(plan_path)
+    planned = plan_campaign(module, flow_name, document, project_dir)
+    executed = execute_campaign(module, flow_name, document, project_dir, log_dir)
+    return {**planned, **executed}

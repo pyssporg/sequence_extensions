@@ -3,8 +3,13 @@
 `sequence-extensions-ext` is the standalone sequence-helper layer: `list_ext`,
 `dict_ext`, `gen_ext`, and `KeyValueTuple` extend Python's built-in sequences
 with functional helpers and depend only on the standard library. The runnable
-tour is [`packages/ext/examples/sequences.py`](/packages/ext/examples/sequences.py);
-scope and verification are owned by the
+tour is the single-purpose modules
+[`list_examples.py`](/packages/ext/examples/list_examples.py),
+[`dict_examples.py`](/packages/ext/examples/dict_examples.py), and
+[`gen_examples.py`](/packages/ext/examples/gen_examples.py), with the printed
+demo in [`cli.py`](/packages/ext/examples/cli.py); run it from the repository
+root with `.venv/bin/python packages/ext/examples/cli.py [all|list|dict|gen]`.
+Scope and verification are owned by the
 [ext breakdown](/packages/ext/docs/breakdown/README.md).
 
 ## API reference

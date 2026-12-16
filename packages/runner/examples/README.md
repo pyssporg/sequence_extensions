@@ -9,15 +9,24 @@ the examples cannot drift from the library.
 One module of nodes plus a `flow-plan/3` JSON document, exercised both through
 the `flow-runner` CLI and through the public headless run API.
 
-### Headless API — `headless_demo.py`
+### Headless API — `cli.py` over `headless_demo.py`
 
 From the workspace root:
 
 ```bash
-.venv/bin/python packages/runner/examples/flow_runner/headless_demo.py
+.venv/bin/python packages/runner/examples/cli.py
+.venv/bin/python packages/runner/examples/cli.py headless-demo --project-dir DIR --plan FILE --log-dir DIR
 ```
 
-`headless_demo.py` loads `flows.py`, selects the `campaign` flow, gates the
+`cli.py` is the command-line entry point for the runner examples. It owns the
+argument parser, the default paths (`--project-dir` defaults to
+`examples/flow_runner`, `--plan` to `PROJECT_DIR/plan.json`, and `--log-dir` to
+`PROJECT_DIR/_out/runs`), the printed summary, and dispatch. The example logic
+lives in `flow_runner/headless_demo.py` as small functions that take explicit
+paths and return plain dictionaries; that module has no command-line entry
+point.
+
+The default run loads `flows.py`, selects the `campaign` flow, gates the
 committed `plan.json` as `flow-plan/3`, runs it once with `plan_only=True` (no
 execution), then runs it for real with its log under `_out/runs` and prints the
 `HeadlessRun.to_dict()` projection.
@@ -33,9 +42,9 @@ log: _out/runs/campaign-<UTC timestamp>-<run id>.jsonl
 projection keys: flow_name, plan, run
 ```
 
-The script enters the example directory so the plan's relative `cases` and
-`out_dir` paths resolve there; it writes `_out/sims/*.json`,
-`_out/markers/*.failed-once`, and `_out/runs/*.jsonl` beside itself
+The CLI enters the example project directory so the plan's relative `cases`
+and `out_dir` paths resolve there; it writes `_out/sims/*.json`,
+`_out/markers/*.failed-once`, and `_out/runs/*.jsonl` beside `flows.py`
 (gitignored) and does not modify the committed `plan.json`. The log filename
 varies per run.
 

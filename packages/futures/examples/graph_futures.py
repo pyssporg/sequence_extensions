@@ -1,12 +1,7 @@
-"""Dependency-graph futures: ``GraphFuture`` and ``GraphPool``.
+"""Dependency-graph futures: one small function per behaviour.
 
-Builds a diamond DAG, shows that a node may return another future (its
-result is forwarded), and checks the two failure modes a caller must
-handle: a node raising, and a result that is not ready in time.
-
-Run::
-
-    python packages/futures/examples/graph_futures.py
+Each function here showcases a minimal ``GraphFuture`` / ``GraphPool`` use and
+returns a plain value.  The command-line runner is ``cli.py``.
 """
 
 from __future__ import annotations
@@ -25,50 +20,53 @@ def scale(value, factor):
     return value * factor
 
 
-def outer():
-    """Returning a future chains it onto this node; the worker is freed."""
-    return GraphFuture(lambda: 20).set_name("inner")
+def outer(value=20):
+    """Return another future; the pool forwards its result through this node."""
+    return GraphFuture(lambda: value).set_name("inner")
 
 
-def main() -> dict:
-    outcomes = {}
-
+def diamond_graph(base_value=10, left_factor=2, right_factor=3):
+    """Evaluate one diamond DAG and return the total."""
     with GraphPool(max_workers=4) as pool:
-        # One diamond: base is evaluated once, left and right run in
-        # parallel, total waits for both.
-        base = GraphFuture(lambda: 10).set_name("base")
-        left = GraphFuture(scale, base, 2).set_name("left")
-        right = GraphFuture(scale, base, 3).set_name("right")
+        base = GraphFuture(lambda: base_value).set_name("base")
+        left = GraphFuture(scale, base, left_factor).set_name("left")
+        right = GraphFuture(scale, base, right_factor).set_name("right")
         total = GraphFuture(add, left, right).set_name("total")
-        outcomes["diamond"] = pool.result(total)
+        return pool.result(total)
 
-        # A returned future is forwarded as the node's result.
-        outcomes["chained"] = pool.result(GraphFuture(outer))
 
-        # Any concurrent.futures.Future is a dependency too.
+def chained_future(value=20):
+    """Return the result of a node whose body returns another future."""
+    with GraphPool(max_workers=1) as pool:
+        return pool.result(GraphFuture(outer, value))
+
+
+def plain_future_dependency(value=4, factor=5):
+    """Depend on a plain ``concurrent.futures.Future`` outside the graph."""
+    with GraphPool(max_workers=1) as pool:
         with ThreadPoolExecutor(max_workers=1) as executor:
-            plain = executor.submit(lambda: 4)
-            outcomes["plain_future"] = pool.result(GraphFuture(scale, plain, 5))
+            plain = executor.submit(lambda: value)
+            return pool.result(GraphFuture(scale, plain, factor))
 
-        # An exception from a node function propagates from result().
+
+def node_error():
+    """Show that a node's exception propagates from ``pool.result()``."""
+    with GraphPool(max_workers=1) as pool:
         try:
             pool.result(GraphFuture(lambda: 1 / 0).set_name("bad"))
-        except ZeroDivisionError:
-            outcomes["error"] = "ZeroDivisionError"
+        except ZeroDivisionError as exc:
+            return type(exc).__name__
+    raise AssertionError("node error did not propagate")
 
-        # wait_timeout= bounds the wait; the node itself keeps running.
+
+def wait_timeout(sleep_seconds=0.2, timeout=0.01):
+    """Show that ``wait_timeout`` bounds the wait, raising ``TimeoutError``."""
+    with GraphPool(max_workers=1) as pool:
         try:
-            pool.result(GraphFuture(lambda: time.sleep(0.2)).set_name("slow"), wait_timeout=0.01)
-        except TimeoutError:
-            outcomes["timeout"] = "TimeoutError"
-
-    print("diamond: ", outcomes["diamond"])
-    print("chained: ", outcomes["chained"])
-    print("plain:   ", outcomes["plain_future"])
-    print("node error:", outcomes["error"])
-    print("timeout:   ", outcomes["timeout"])
-    return outcomes
-
-
-if __name__ == "__main__":
-    main()
+            pool.result(
+                GraphFuture(lambda: time.sleep(sleep_seconds)).set_name("slow"),
+                wait_timeout=timeout,
+            )
+        except TimeoutError as exc:
+            return type(exc).__name__
+    raise AssertionError("wait_timeout did not expire")

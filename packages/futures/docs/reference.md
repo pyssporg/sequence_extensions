@@ -5,8 +5,9 @@ errors only. The public surface and import paths are owned by
 [Futures public interface](/packages/futures/docs/breakdown/02-architecture/public-interface.md);
 scheduling, lifetime, chaining, and cancellation semantics are owned by
 [Futures library mechanics](/packages/futures/docs/breakdown/02-architecture/graph-substrate.md).
-Runnable usage lives in
-[`packages/futures/examples/`](/packages/futures/examples/README.md), and
+Runnable usage lives in the small example functions under
+[`packages/futures/examples/`](/packages/futures/examples/README.md), with
+`packages/futures/examples/cli.py` as the command-line runner, and
 verification lives in `packages/futures/tests/`.
 
 ## API reference

@@ -28,4 +28,4 @@ echo
 echo "Venv ready: $(cd "$VENV" && pwd)"
 echo "  source .venv/bin/activate"
 echo "  flow-runner --help"
-echo "  seq-ext-gui --project-root packages/runner/examples/flow_runner"
+echo "  seq-ext-gui --project-root packages/gui/examples/imaginary_flow"

@@ -1,118 +1,131 @@
 # flow examples — the mini flow engine
 
-Runnable tours for `sequence-extensions-engine`.
-`packages/flow/tests/test_examples.py` executes each `main()` as part of
-`pytest`, so examples cannot drift from the library.
+Runnable, ordered tours for `sequence-extensions-engine`. Each example is a
+small function that returns plain facts; every function takes explicit paths
+and settings and contains no `argparse`, `main`, printing, or `__main__` guard.
+`cli.py` owns argument handling, printing, and dispatch, and
+`packages/flow/tests/test_examples.py` executes the functions and the CLI as
+part of `pytest`.
 
 Run from the repository root:
 
 ```bash
-python packages/flow/examples/campaign.py --out /tmp/campaign
-python packages/flow/examples/policies.py --out /tmp/policies
-python packages/flow/examples/run_log.py --out /tmp/run-log
-python packages/flow/examples/plan_workflow/plan_workflow.py --out /tmp/plan-workflow
-python packages/flow/examples/process_nodes.py --out /tmp/process-nodes
-python packages/flow/examples/cancel.py --out /tmp/cancel
+# run every example in order; outputs go to packages/flow/examples/_out/<name>
+.venv/bin/python packages/flow/examples/cli.py
+
+# named examples, explicit output root, explicit settings
+.venv/bin/python packages/flow/examples/cli.py overview --out /tmp/flow-demo --workers 1
+.venv/bin/python packages/flow/examples/cli.py inspection_frontier open_one_node
+.venv/bin/python packages/flow/examples/cli.py process_workers --out /tmp/flow-demo --size 200000
 ```
 
-File-writing scripts accept `--out` (default `<this directory>/_out/<name>`);
-that output is scratch. `plan_workflow.py` defaults to its `artifacts/`
-directory beside the example (the committed example artifacts); pass `--out`
-to write a scratch set instead. No example needs a network, simulator, or
-service. In the output blocks below, `duration_ms`, `<UTC timestamp>`, and
-`<run id>` vary per run.
+`--out` is an output root: each selected example writes under
+`<out>/<name>`. The default root is the gitignored
+`packages/flow/examples/_out`. `--workers` overrides each example's worker
+default and `--size` sets the process example's per-task work size. No example
+needs a network, simulator, or service.
 
-## `campaign.py` — the core flow shape
+## Ordered tour
 
-Discover cases, fan out simulations, evaluate each sim, and fan in one verdict.
-Each case fails its first attempt, exercising retries. It uses `FlowExecutor`
-keywords (`max_workers`, `log`), plain calls for sequential work, `.submit()`
-for concurrency, `gather` for shape-preserving fan-in, and `RunLog.summarize` /
-`RunLog.filter` to read the log. Returning a `Path` logs path plus sha256.
+1. **`overview.py` — IMP-040 graph/executor overview.** `overview()` constructs
+   the shared campaign graph (`construct(..., plan=None)`), resolves the
+   `auto_resolve` frontier, finds `train`, resolves one node transiently, marks
+   it with `set_auto_resolve`, overrides its `epochs` parameter, resolves again,
+   exports `inspection-plan.json`, and runs the graph. Returns the plan schema
+   and nodes, override/auto-resolve facts, run status/result, log path, and
+   record count. Artifact: `<out>/overview/inspection-plan.json` and
+   `<out>/overview/runs/*.jsonl`.
+2. **`inspection.py` — pre-run inspection.** `inspect_frontier()` shows the
+   provisional `prepare` value, `partial`, and `blocked` nodes including the
+   waiting `evaluate`; `open_one_node()` opens only `train` instance 1;
+   `auto_resolve_one()` marks only one occurrence; `re_inspect_override_reset()`
+   overrides `expand.limit` from 2 to 3 and resets back to 2, checking the
+   fan-out count each time.
+3. **`planning.py` — `flow-plan/3` and refusals.**
+   `export_inspection_and_values()` compares the value-free inspection export
+   with `values=True`, before and after overriding `expand.limit`;
+   `save_and_load_plan()` exports a plan to `<out>/planning/inspection-plan.json`,
+   reloads it with `construct(..., plan=path)`, resolves it, and runs it;
+   `plan_validation_refusal()` shows the schema refusal for `flow-plan/2`;
+   `read_only_param_refusal()` shows the override refusal for a code-bound
+   parameter.
+4. **`graph_members.py` — `FlowGraph` and `FlowNode`.** `graph_members()` reads
+   `nodes`, `find` by path and instance, `params`, `policy`, `auto_resolve`,
+   `value`, `provisional`, `result()`, `children`, `partial`, `blocked`, and the
+   in-memory `records` after a run.
+5. **`gather_shapes.py` — `gather` shape variants.** `gather_shapes()` resolves
+   list, tuple, namedtuple, dict, set, frozenset, bare future, and iterable
+   values in one fan-in.
+6. **`policies.py` — policy and failures.** `retry_example()` runs an explicit
+   `@node(retries=2)` to its third attempt; `policy_override_example()` applies
+   `override(..., policy=...)`; `timeout_example()` records `timeout` and raises
+   `TimeoutError`; `failure_example()` records a skipped dependent with reason
+   `dependency failed`.
+7. **`run_log.py` — reading the executed truth.** `fixed_clock_logs()` runs the
+   same flow twice with `fixed_clock=True` and checks byte-identical logs;
+   `read_run_log()` shows `RunLog.records`, `filter`, and `summarize`;
+   `summary_mode_log()` shows `summary=True` container counts;
+   `disabled_log()` shows `log=None`.
+8. **`process_nodes.py` — process-backed attempts.**
+   `process_workers_example()` uses `FlowExecutor(process_workers=N)` and
+   returns the burn results and `proc-*` worker names from the log. `cli.py`
+   carries the `if __name__ == "__main__":` guard that process spawn needs.
+9. **`shared_pool.py` — caller-owned pool.** `shared_pool_example()` passes one
+   `GraphPool` to two executors through `pool=` and runs both graphs before the
+   caller closes the pool.
+10. **`cancel.py` — cooperative cancellation.** `cancel_run()` passes a
+    caller-owned `threading.Event` to `run(..., cancel=stop)`; a gated node is
+    cancelled, queued dependents are skipped with reason `cancelled`, and the
+    run returns `status="cancelled"` with a complete log.
+11. **`campaign.py` — file I/O campaign and fan-out.** `run_campaign()` writes
+    cases, fans out retried simulations, evaluates each simulation, gathers one
+    verdict, and returns the result plus the log summary and retry count.
+    Artifact: `<out>/campaign/runs/*.jsonl` and case/simulation files under
+    `<out>/campaign/`.
+
+Shared graph definitions from IMP-045 and IMP-051 live in `definitions.py`
+(`prepare`, `expand`, `train`, `evaluate`, `campaign`, `campaign_auto`).
+
+## Representative CLI output
 
 ```text
-status:  ok
-result:  {'cases': 4, 'passed': 2, 'mean_score': 0.78}
-attempt: 1, duration_ms: <ms>
-retried: 4 simulate attempts (one per case)
-log:     /tmp/campaign/runs/campaign-<UTC timestamp>-<run id>.jsonl
-nodes:   [['campaign', 'count_cases'], ['campaign', 'simulate'], ['campaign', 'evaluate'], ['campaign', 'summarize'], ['campaign']]
+== overview ==
+{
+  "auto_resolve": true,
+  "epochs": 5,
+  "schema": "flow-plan/3",
+  "status": "ok",
+  "transient_provisional": true
+}
 ```
-
-## `policies.py` — retries, timeouts, policy override, failure
-
-Shows an explicit `@node(retries=2)`, a policy override through
-`flow.override(..., policy=...)`, a node timeout recorded as `timeout` and
-raised as `TimeoutError`, and a failed dependency recorded `skipped` with
-reason `dependency failed` while the raised exception carries `.run`.
 
 ```text
-retries:     ['error', 'error', 'ok'] -> 3
-override:    ['error', 'ok'] -> 2
-timeout:     {'error': 'TimeoutError', 'node': 'too_slow', 'statuses': ['timeout']}
-failure:     {'error': 'deliberate failure', 'run_status': 'error', 'skip_reason': 'dependency failed'}
+== inspection_frontier ==
+{
+  "evaluate_blocked": true,
+  "partial": true,
+  "prepare_provisional": true,
+  "prepare_value": {"case": "c0"}
+}
 ```
-
-## `run_log.py` — reading the executed truth
-
-Runs the same flow twice with `fixed_clock=True` and checks byte-identical
-logs. It also shows `RunLog.records`, `filter`, `summarize`, `summary=True`
-(counts instead of items), and `log=None` (no file). Run comparison is external
-on the plain JSON lines.
 
 ```text
-fixed logs byte-identical: True
-records equal:            True
-records:                  9
-ok node records:          7
-square records:           6
-summary:                  log_demo-fixed ok
-summary-mode args:        {'type': 'list', 'len': 20}
-quiet log:                None
+== process_workers ==
+{
+  "burn_attempts": 4,
+  "status": "ok",
+  "workers": ["proc-SpawnProcess-1", "proc-SpawnProcess-2", "proc-SpawnProcess-3", "proc-SpawnProcess-4"]
+}
 ```
-
-## `plan_workflow/plan_workflow.py` — inspect, override, export, load
-
-Constructs a graph, exports a `flow-plan/3` inspection document (no per-node
-values) to `plan.json`, overrides one occurrence by identity (`score` instance
-1, `scale=2`), exports the value-bearing plan to `plan.override.json`, runs it,
-and loads `plan.json` for a second run. With no `--out`, it writes under the
-example's `artifacts/` directory; `--out` redirects every artifact to scratch.
-Plans carry no executor setting and are compared with ordinary text tools.
 
 ```text
-nodes:     ['score', 'score', 'score', 'gather', 'total']
-status:  ok
-result:  {'count': 3, 'total': 14.0}
-log:     /tmp/plan-workflow/logs/campaign-fixed.jsonl
-records:  7
+== cancel ==
+{
+  "run_end_status": "cancelled",
+  "skipped": ["cancelled", "cancelled"],
+  "status": "cancelled"
+}
 ```
 
-## `process_nodes.py` — process-backed attempts
-
-`FlowExecutor(process_workers=2)` runs each submitted attempt in a fresh
-`spawn` child; the example reports the results and the per-child worker names
-from the log. The script has an `if __name__ == "__main__":` guard because of
-spawn.
-
-```text
-status:  ok
-results: [21333253333400000, 21333253333400000, 21333253333400000, 21333253333400000]
-workers: ['proc-SpawnProcess-1', 'proc-SpawnProcess-2', 'proc-SpawnProcess-3', 'proc-SpawnProcess-4']
-log:     /tmp/process-nodes/runs/cpu_campaign-<UTC timestamp>-<run id>.jsonl
-```
-
-## `cancel.py` — cooperative cancellation
-
-Passes a caller-owned `threading.Event` to `FlowExecutor.run(graph, cancel=...)`.
-A gated node starts, then the caller sets the event; the running node and root
-record `cancelled`, queued dependents record `skipped` with reason `cancelled`,
-and the `Run` returns with `status="cancelled"` instead of raising. The log
-holds the complete cancelled account.
-
-```text
-status:  cancelled
-nodes:   [('gated', 'cancelled'), ('cancel_demo', 'cancelled'), ('after', 'skipped'), ('pending', 'skipped')]
-skipped: ['cancelled', 'cancelled']
-log:     /tmp/cancel/runs/cancel_demo-<UTC timestamp>-<run id>.jsonl
-```
+Examples write only under the chosen output root; the default `_out` tree is
+scratch and gitignored. No example ships committed generated artifacts.

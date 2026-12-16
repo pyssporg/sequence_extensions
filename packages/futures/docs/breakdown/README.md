@@ -15,8 +15,8 @@ with `dependencies = []` and Python `>=3.11` (`packages/futures/pyproject.toml:6
 source lives under `packages/futures/src/sequence_extensions/futures/`, and the
 suite under `packages/futures/tests/` runs with `pytest packages/futures/tests`.
 Per-method signatures, parameters, returns, and raises are owned by the futures
-reference document (`../reference.md`); runnable usage is the examples directory
-(`packages/futures/examples/`).
+reference document (`../reference.md`); runnable usage is the examples under
+`packages/futures/examples/`, with `packages/futures/examples/cli.py` as runner.
 
 ## How to read this folder
 

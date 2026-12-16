@@ -21,9 +21,11 @@ become dependency edges. Code lives in
 ## Where to look
 
 - Semantics, run options, the plan document, and per-symbol contracts: [reference](docs/reference.md).
-- Runnable tours: [`examples/README.md`](examples/README.md) — `campaign.py`,
-  `policies.py`, `run_log.py`, `process_nodes.py`, `cancel.py`, and
-  `plan_workflow/`.
+- Runnable tours: [`examples/README.md`](examples/README.md) — the shared CLI
+  [`examples/cli.py`](examples/cli.py) and small example modules `overview.py`,
+  `inspection.py`, `planning.py`, `graph_members.py`, `gather_shapes.py`,
+  `policies.py`, `run_log.py`, `process_nodes.py`, `shared_pool.py`,
+  `cancel.py`, and `campaign.py`.
 - Current-state engine design: [flow engine — one node primitive](/packages/flow/docs/breakdown/02-architecture/flow-engine-decorators-over-the-graph-substrate.md).
 - Tests: [`tests/`](tests/).
 

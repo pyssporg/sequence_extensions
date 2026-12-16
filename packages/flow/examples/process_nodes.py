@@ -1,13 +1,7 @@
-"""CPU-bound fan-out with process-backed node attempts.
-
-Run::
-
-    python packages/flow/examples/process_nodes.py --out /tmp/process-nodes
-"""
+"""CPU-bound fan-out with process-backed node attempts."""
 
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
 
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
@@ -26,29 +20,25 @@ def cpu_campaign(sizes: list[int]) -> list[int]:
     return gather([burn.submit(size) for size in sizes])
 
 
-def main(argv: list[str] | None = None) -> dict:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--out", type=Path, default=Path(__file__).resolve().parent / "_out" / "process-nodes"
-    )
-    parser.add_argument("--size", type=int, default=400_000)
-    args = parser.parse_args(argv)
-
-    sizes = [args.size] * 4
-    with FlowExecutor(process_workers=2, log=args.out / "runs") as flow:
-        graph = flow.construct(cpu_campaign, sizes)
-        run = flow.run(graph)
-
-    workers = sorted(
-        {record["worker"] for record in RunLog.filter(run.log, record="node", node="burn")}
-    )
-    print(f"status:  {run.status}")
-    print(f"results: {run.result}")
-    print(f"workers: {workers}")
-    print(f"log:     {run.log}")
-
-    return {"run": run, "result": run.result, "workers": workers, "log": str(run.log)}
-
-
-if __name__ == "__main__":
-    main()
+def process_workers_example(
+    out_dir: Path,
+    *,
+    workers: int = 2,
+    size: int = 400_000,
+    tasks: int = 4,
+) -> dict:
+    """Run each submitted attempt in a fresh spawn child."""
+    out_dir = Path(out_dir)
+    sizes = [size] * tasks
+    with FlowExecutor(process_workers=workers, log=out_dir / "runs") as flow:
+        run = flow.run(flow.construct(cpu_campaign, sizes))
+    records = RunLog.records(run.log)
+    burn_records = RunLog.filter(records, record="node", node="burn")
+    return {
+        "burn_attempts": len(burn_records),
+        "log": str(run.log),
+        "record_count": len(records),
+        "result": run.result,
+        "status": run.status,
+        "workers": sorted({record["worker"] for record in burn_records}),
+    }
