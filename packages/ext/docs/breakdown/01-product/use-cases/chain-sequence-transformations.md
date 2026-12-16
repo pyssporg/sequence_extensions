@@ -28,14 +28,9 @@ A result set arrives as a sequence of values. The analyst needs to keep the fini
 3. An aggregation on an empty input reports the documented error.
 4. The order of the surviving values is preserved through the chain.
 
-**The evidence** is `packages/ext/tests/test_list_ext.py::test_map`,
-`test_filter`, `test_reduce`, `test_window`,
-`test_window_select_n_greater_than_len`, `test_average_empty_raises`, and
-`packages/ext/tests/test_examples.py::test_sequences_example`.
+**The evidence** is `packages/ext/tests/test_list_ext.py::test_map`, `test_filter`, `test_reduce`, `test_window`, `test_window_select_n_greater_than_len`, `test_average_empty_raises`, and `packages/ext/tests/test_examples.py::test_sequences_example`.
 
-**Where it fits.** Moving between sequences and keyed records is (Reshape
-results between sequences and keyed records) `CP-064`; following a recursive
-chain is (Walk a recursive chain with a bound) `CP-065`.
+**Where it fits.** Moving between sequences and keyed records is (Reshape results between sequences and keyed records) `CP-064`; following a recursive chain is (Walk a recursive chain with a bound) `CP-065`.
 
 **Where it strains.** The chain is in memory and eager; a caller streaming a
 very large source still owns the iteration and any back-pressure.

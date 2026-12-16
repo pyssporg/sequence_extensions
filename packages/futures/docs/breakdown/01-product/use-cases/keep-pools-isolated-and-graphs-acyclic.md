@@ -29,20 +29,8 @@ Several independent evaluations may share one process, for example two campaigns
 4. Concurrent requests on one evaluation do not corrupt each other's results.
 5. An invalid concurrency bound is rejected before any work starts, and queued work cancelled by its own evaluation does not run.
 
-**The evidence** is `packages/futures/tests/test_graph_future.py:280`
-(`test_pool_exit_spares_other_pools_nodes`), `:267`
-(`test_unbound_node_survives_unrelated_pool_exit`), `:413`
-(`test_pool_cycle_detection_public_path`), `:396`
-(`test_pool_cycle_detection_whitebox`), `:220`
-(`test_concurrent_binds_on_one_pool_are_safe`), `:250`
-(`test_pool_rejects_invalid_max_workers`), and `:229`
-(`test_cancelled_queued_node_does_not_run_its_body`).
+**The evidence** is `packages/futures/tests/test_graph_future.py:280` (`test_pool_exit_spares_other_pools_nodes`), `:267` (`test_unbound_node_survives_unrelated_pool_exit`), `:413` (`test_pool_cycle_detection_public_path`), `:396` (`test_pool_cycle_detection_whitebox`), `:220` (`test_concurrent_binds_on_one_pool_are_safe`), `:250` (`test_pool_rejects_invalid_max_workers`), and `:229` (`test_cancelled_queued_node_does_not_run_its_body`).
 
-**Where it fits.** The work being isolated is (Evaluate a dependency graph)
-`CP-066`; chained work is (Chain a returned future) `CP-067`; reading a
-cancelled or failed result is (Bound and inspect a result) `CP-068`.
+**Where it fits.** The work being isolated is (Evaluate a dependency graph) `CP-066`; chained work is (Chain a returned future) `CP-067`; reading a cancelled or failed result is (Bound and inspect a result) `CP-068`.
 
-**Where it strains.** Isolation is per evaluation inside one process, not a
-sandbox or a distributed scheduler. Cleanup stops queued work; it does not
-promise to interrupt a step already running. Cycle detection happens when an
-evaluation starts, not when a step is constructed.
+**Where it strains.** Isolation is per evaluation inside one process, not a sandbox or a distributed scheduler. Cleanup stops queued work; it does not promise to interrupt a step already running. Cycle detection happens when an evaluation starts, not when a step is constructed.

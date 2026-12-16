@@ -11,45 +11,26 @@ status: current
 
 ## Purpose
 
-The pipeline owner starting a flow from a Makefile, CI job, cron entry, or batch
-script uses this standalone shell application to launch and select it; without
-it, every run needs its own driver script.
+The pipeline owner starting a flow from a Makefile, CI job, cron entry, or batch script uses this standalone shell application to launch and select it; without it, every run needs its own driver script.
 
 ---
 
-A Makefile, CI job, cron entry, or batch script starts a flow without a driver
-script per run: it names the plan and the flow when the run starts, branches on
-the outcome, and keeps the run log as its artifact.
+A Makefile, CI job, cron entry, or batch script starts a flow without a driver script per run: it names the plan and the flow when the run starts, branches on the outcome, and keeps the run log as its artifact.
 
-**The request** is "start this flow from the shell, with no driver script per
-run."
+**The request** is "start this flow from the shell, with no driver script per run."
 
-**The goal** is to let one plan document per environment or variant carry the
-inputs and step policy, while the pipeline still decides which code, which
-plan, and which flow apply, so a variant is a different plan and not a
-different flow.
+**The goal** is to let one plan document per environment or variant carry the inputs and step policy, while the pipeline still decides which code, which plan, and which flow apply, so a variant is a different plan and not a different flow.
 
-**The observable outcome** is that the pipeline starts the selected flow from a
-plan, gets the run's verdict when the process ends, and finds a complete run log
-where it asked for one.
+**The observable outcome** is that the pipeline starts the selected flow from a plan, gets the run's verdict when the process ends, and finds a complete run log where it asked for one.
 
-1. The plan supplies the flow's inputs, so a variant is a different plan with no
-   code change.
-2. The process outcome tells the pipeline success, a failed run, or a usage or
-   configuration error before any step ran.
-3. Listing the flows in the code needs no plan, and naming one flow is enough
-   when the code holds several.
-4. A plan that is unreadable, in the wrong format, or does not fit the flow, or
-   an unknown flow, stops before any step runs and is reported as a
-   configuration error.
-5. On exit, the run's verdict and the log location are reported, and the run
-   log is complete.
+1. The plan supplies the flow's inputs, so a variant is a different plan with no code change.
+2. The process outcome tells the pipeline success, a failed run, or a usage or configuration error before any step ran.
+3. Listing the flows in the code needs no plan, and naming one flow is enough when the code holds several.
+4. A plan that is unreadable, in the wrong format, or does not fit the flow, or an unknown flow, stops before any step runs and is reported as a configuration error.
+5. On exit, the run's verdict and the log location are reported, and the run log is complete.
 
 **The evidence** is `packages/runner/tests/test_runner.py:104`.
 
-**Where it fits.** Plan format, precedence, and inputs are the engine's
-parameter-outside-code contract; embedding as a library is the engine's
-host-application contract.
+**Where it fits.** Plan format, precedence, and inputs are the engine's parameter-outside-code contract; embedding as a library is the engine's host-application contract.
 
-**Where it strains.** It starts a run on the machine where the command is typed;
-it does not itself reach HPC.
+**Where it strains.** It starts a run on the machine where the command is typed; it does not itself reach HPC.

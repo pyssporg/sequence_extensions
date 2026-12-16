@@ -1,8 +1,6 @@
 # futures — package breakdown
 
-This folder is the authoritative current-state record for the `futures`
-distribution: the awkward parts of `concurrent.futures` made usable, so a
-reader can decide what the library guarantees and where its interface ends.
+This folder is the authoritative current-state record for the `futures` distribution: the awkward parts of `concurrent.futures` made usable, so a reader can decide what the library guarantees and where its interface ends.
 
 `GraphFuture` nodes form a DAG and `GraphPool` executes them on a bounded
 thread pool; `ProcessFuture` runs one bounded attempt in a child process. The

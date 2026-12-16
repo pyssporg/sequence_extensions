@@ -11,44 +11,28 @@ status: current
 
 ## Purpose
 
-The engineer running a flaky simulator uses this capability to retry it after a
-pause and to bound each attempt with a wall-clock budget; without it, one flaky
-case crashes the run and one hung simulator hangs it.
+The engineer running a flaky simulator uses this capability to retry it after a pause and to
+bound each attempt with a wall-clock budget; without it, one flaky case crashes the run and one
+hung simulator hangs it.
 
 ---
 
-A simulator that flakes once per case is retried instead of crashing the run,
-while a hung simulator is cut off by a wall budget and a retrying step waits
-between attempts as part of its policy.
+A simulator that flakes once per case is retried instead of crashing the run, while a hung
+simulator is cut off by a wall budget and a retrying step waits between attempts as part of its
+policy. The request is to retry the flaky simulator and bound the hung one with a pause between
+attempts; the goal keeps one flaky case and one hang from stopping the run, with the pause
+declared in policy.
 
-**The request** is "retry the flaky simulator and bound the hung one, with a
-pause between attempts."
+1. Two failures then success return the third attempt's result; when every attempt fails, the
+   last error is raised and the run's verdict names the failure.
+2. A 2 s sleeper under a 0.1 s budget fails within 0.5 s; the budget bounds each attempt
+   separately so a later attempt gets a fresh one.
+3. Work that outlives its budget is abandoned with its late result never appearing in the record;
+   the pause between attempts is declared in policy, and zero delay is the default.
 
-**The goal** is to keep one flaky case from crashing the run and one hang from
-hanging it, with the pause declared as part of the policy.
+**Evidence.** `packages/flow/tests/test_node.py:102` covers retry counts, backoff wall time,
+timeout promptness, per-attempt budget, and wrapping; `packages/flow/tests/test_run.py:342`
+covers a step timeout as an error in the run's verdict.
 
-**The observable outcome** is that two failures then success return the third
-attempt's result; when every attempt fails, the last error is raised; a 2 s
-sleeper under a 0.1 s budget fails within 0.5 s; the budget bounds each attempt
-separately so a later attempt gets a fresh one; and work that outlives its
-budget is abandoned with its late result never appearing.
-
-1. Two failures then success return the third attempt's result.
-2. When every attempt fails, the last error is raised and the run's verdict
-   names the failure.
-3. A 2 s sleeper under a 0.1 s budget fails within 0.5 s, and the budget bounds
-   each attempt separately so a later attempt gets a fresh one.
-4. Work that outlives its budget is abandoned, and its late result never appears
-   in the record.
-5. The pause between attempts is declared in the policy; zero delay is the
-   default.
-
-**The evidence** is `packages/flow/tests/test_node.py` — retry counts, backoff wall
-time, timeout promptness, per-attempt budget, wrapping; `packages/flow/tests/test_run.py`
-— a step timeout is an error in the run's verdict.
-
-**Where it fits.** What each attempt writes to the record is
-(Audit a run) `CP-020`.
-
-**Where it strains.** A task that outlives its budget is abandoned; its late
-work is not awaited and its late result is never adopted.
+What each attempt writes to the record is (Audit a run) `CP-020`. A task that outlives its budget
+is abandoned; its late work is not awaited and its late result is never adopted.

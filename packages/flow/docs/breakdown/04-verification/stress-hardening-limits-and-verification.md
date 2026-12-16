@@ -15,8 +15,8 @@ The engineer reading the hardening record uses this node to see its inherent lim
 
 ---
 
-Most regression probes live in `packages/flow/tests/test_hardening.py`; the O2
-and O8 probes are recorded in `packages/runner/tests/test_runner.py`. Every item
+Most regression probes live in `packages/flow/tests/test_hardening.py:21`; the O2
+and O8 probes are recorded in `packages/runner/tests/test_runner.py:345` and `:386`. Every item
 is fixed or documented; every fix has a named regression test. The release
 decision is recorded in the product-wide decision archive.
 

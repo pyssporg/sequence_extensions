@@ -11,50 +11,30 @@ status: current
 
 ## Purpose
 
-The operator stopping a long or misconfigured campaign uses this capability to
-end one run without killing the host; without it, only a timeout or process kill
-stops further work.
+The operator stopping a long or misconfigured campaign uses this capability to end one run without
+killing the host; without it, only a timeout or process kill stops further work.
 
 ---
 
-A long or misconfigured campaign can be stopped while it runs. The run stops
-starting new work, and the operator keeps a complete account of where it ended.
+A long or misconfigured campaign can be stopped while it runs, leaving a complete account of where it ended. The request stops
+one run without killing the host; the goal stops new work, skips what has not started, and leaves a complete cancellation record.
 
-**The request** is "stop this one run without killing the host process."
+1. The run ends as cancelled after the operator asks it to stop; no new task starts, no failed task is
+   retried, and work not started is recorded as skipped.
+2. Late results do not enter the record; in thread mode a running task is not preempted, its result is
+   discarded and its attempt is recorded as cancelled, while a process child is stopped.
+3. One run can be cancelled without cancelling another in the same process; the record is complete when the
+   run returns, names cancellation as the verdict, and cancellation is a normal outcome, not an error.
+4. A hung thread still needs its timeout (`CP-019`), and a hard stop remains outside the engine.
 
-**The goal** is to stop new work, skip what has not started, and leave a
-complete record of the cancellation.
+**Evidence.** `packages/flow/tests/test_cancellation.py:17` has
+`test_cancel_before_run_returns_cancelled_complete_log` (a pre-set event yields `status="cancelled"`, no error,
+complete log), `test_cancel_during_run_stops_new_work_and_does_not_raise` (a running cancel returns `cancelled` with
+`cancelled` and `skipped` node records), and `test_cancel_affects_only_that_run` (a stopped run leaves another run `ok`).
+The mechanics are `GraphFuture.cancel()`; `packages/futures/tests/test_node_features.py:267` covers late-result discard
+and child kill in `test_cancel_running_thread_discards_late_result_and_cancels_dependent` and
+`test_cancel_running_process_kills_child_and_cancels_dependent` (`:306`).
 
-**The observable outcome** is that the run ends as cancelled after the operator
-asks it to stop. No new task starts, no failed task is retried, work that has
-not started is recorded as skipped, late results do not enter the record, and a
-task already running is not preempted in thread mode: its result is discarded
-and its attempt is recorded as cancelled, while a process child is stopped.
-
-1. The operator can cancel one run without cancelling another run in the same
-   process.
-2. The run record is complete when the run returns and names cancellation as
-   the verdict.
-3. A requested cancellation is a normal outcome, not an error.
-4. Work already running in a thread is not preempted; a process child is
-   stopped, and a hung thread still needs its timeout (`CP-019`).
-5. A hard stop remains outside the engine.
-
-**The evidence** is `packages/flow/tests/test_cancellation.py`:
-`test_cancel_before_run_returns_cancelled_complete_log` (a pre-set event yields
-`status="cancelled"`, no error, and a complete log),
-`test_cancel_during_run_stops_new_work_and_does_not_raise` (a running cancel
-returns `cancelled` with `cancelled` and `skipped` node records), and
-`test_cancel_affects_only_that_run` (a stopped run leaves another run `ok`).
-The mechanics are the futures library's `GraphFuture.cancel()`;
-`packages/futures/tests/test_node_features.py::test_cancel_running_thread_discards_late_result_and_cancels_dependent`
-and `test_cancel_running_process_kills_child_and_cancels_dependent` cover the
-late-result discard and child kill.
-
-**Where it fits.** The record the cancellation closes is (Audit a run) `CP-020`;
-keeping other runs alive is (Run flows concurrently in one process) `CP-023`; the
-shell entry point is in the runner package.
-
-**Where it strains.** A running thread body cannot be interrupted, so
-cancellation takes effect at the next safe point and its result is discarded;
-a process child is killed.
+The record the cancellation closes is (Audit a run) `CP-020`; keeping other runs alive is (Run flows concurrently in
+one process) `CP-023`; the shell entry point is in the runner package. A running thread body cannot be interrupted, so
+cancellation takes effect at the next safe point and discards its result; a process child is killed.

@@ -19,15 +19,15 @@ The dependency-graph facet is `_node.py` (one DAG node), `_pool.py` (the bounded
 
 | Concern | Guarantee |
 | --- | --- |
-| Bind vs result | `bind` reads no outcome and dispatches by default; `bind(gf, dispatch=False)` claims and records only; `result` binds then waits (`_pool.py:132`) |
+| Bind vs result | `bind` reads no outcome, dispatches by default; `result` binds then waits |
 | Cancellation | `__exit__` cancels this pool's nodes only (`_pool.py:94`) |
-| Dependency failure | The dependent is cancelled, never submitted; cancellation is transitive (`_node.py:219`) |
-| Ownership | One pool per node; the claim is checked and taken under the node lock, so a second pool raises `AlreadyBoundError` (a `ValueError`) (`_node.py:188`) |
+| Dependency failure | The dependent is cancelled, never submitted; cancellation is transitive |
+| Ownership | One pool per node |
 | Idempotence | A lock-guarded `_queued` flag runs a function once (`_node.py:239`) |
 | Chaining | A returned future is bound and forwarded without a worker (`_node.py:265`) |
 | Cycles | A DFS back-edge raises `CycleError` (a `ValueError`) (`_traversal.py:33`) |
 | Direction | No sibling import or dependency; see repository architecture document |
 
-A bind never raises a settled node's own exception, while `result(gf, wait_timeout=0)` replays it; that difference is why `node.submit()` uses `bind` (`_pool.py:142`). A claim-only bind leaves every recorded node unscheduled and creates no executor; a later dispatch-enabled `bind(gf)` still runs them.
+A bind never raises a settled node's own exception, while `result(gf, wait_timeout=0)` replays it; that difference is why `node.submit()` uses `bind` (`_pool.py:142`). `bind(gf, dispatch=False)` claims and records only, leaving every recorded node unscheduled and creating no executor; a later dispatch-enabled `bind(gf)` still runs them; `result` binds then waits (`_pool.py:132`). One pool owns each node: the claim is checked and taken under the node lock, so a second pool raises `AlreadyBoundError` (a `ValueError`) (`_node.py:188`).
 
 The extension seam is a template method and a supported subclass contract. `_submit_node` is the base method: it acquires `_bind_lock`, settles a node as cancelled when the pool is shutting down, calls `_ensure_executor`, then `_dispatch`, and settles any raised dispatch failure on the node (`_pool.py:160`). The contract has five hooks: `_submit_node`, `_ensure_executor`, `_dispatch`, `_resolve_arguments`, and `_settle`. `_ensure_executor` creates the executor in `self._executor`, and `_dispatch` hands a ready node to it, settling `node.future` exactly once and not raising (`_pool.py:74`, `_pool.py:194`). A dispatch failure is settled with `node._settle(exc)`, which delegates to the public module-level `settle_exception`, leaves a done or cancelled future untouched, and swallows the cancellation race (`_pool.py:192`). The stable surface is enumerated by (Futures public interface) `INFO-053`.

@@ -29,28 +29,8 @@ A calculation splits into steps, and some steps need the results of others befor
 4. Independent steps can overlap, and concurrency never exceeds the configured bound.
 5. Requesting one result evaluates only the steps reachable from it; unrelated steps never run.
 
-**The evidence** for ordering, shared dependencies, multi-dependency inputs, and
-reachability is `packages/futures/tests/test_graph_future.py:111`
-(`test_nested_future_split`), `:140` (`test_diamond_graph_shared_dependency`),
-`:551` (`test_multi_dependency_node`), `:178`
-(`test_unbound_node_fn_never_called`), and
-`packages/futures/tests/test_examples.py:15` (`test_graph_futures_example`),
-which runs the diamond at `packages/futures/examples/graph_futures.py:39`.
-Overlap and the bound are measured in
-`packages/futures/tests/test_contracts.py:64`
-(`test_diamond_branches_overlap_within_the_bound`), `:100`
-(`test_independent_roots_overlap_when_bound_before_read`), and `:123`
-(`test_concurrency_never_exceeds_max_workers`), each recording the peak
-in-flight count against the configured bound.
+**The evidence** for ordering, shared dependencies, multi-dependency inputs, and reachability is `packages/futures/tests/test_graph_future.py:111` (`test_nested_future_split`), `:140` (`test_diamond_graph_shared_dependency`), `:551` (`test_multi_dependency_node`), `:178` (`test_unbound_node_fn_never_called`), and `packages/futures/tests/test_examples.py:15` (`test_graph_futures_example`), which runs the diamond at `packages/futures/examples/graph_futures.py:39`. Overlap and the bound are measured in `packages/futures/tests/test_contracts.py:64` (`test_diamond_branches_overlap_within_the_bound`), `:100` (`test_independent_roots_overlap_when_bound_before_read`), and `:123` (`test_concurrency_never_exceeds_max_workers`), each recording the peak in-flight count against the configured bound.
 
-**Where it fits.** A step may hand back another pending result (Chain a
-returned future) `CP-067`; waiting or inspecting a value is (Bound and inspect
-a result) `CP-068`; running evaluations side by side is (Keep pools isolated
-and graphs acyclic) `CP-069`.
+**Where it fits.** A step may hand back another pending result (Chain a returned future) `CP-067`; waiting or inspecting a value is (Bound and inspect a result) `CP-068`; running evaluations side by side is (Keep pools isolated and graphs acyclic) `CP-069`.
 
-**Where it strains.** Parallelism is in process and bounded, not distributed.
-Independent roots overlap only when they are all in flight before the first
-result is read; reading one root at a time runs them one at a time. The
-dependency-graph facet does not declare retry or run policy, and the library
-keeps no run record; `ProcessFuture` is the path when a bounded attempt in a
-child process is needed.
+**Where it strains.** Parallelism is in process and bounded, not distributed. Independent roots overlap only when they are all in flight before the first result is read; reading one root at a time runs them one at a time. The dependency-graph facet does not declare retry or run policy, and the library keeps no run record; `ProcessFuture` is the path when a bounded attempt in a child process is needed.

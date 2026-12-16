@@ -28,28 +28,8 @@ The operator browses the project, opens a `.py` file, and selects one of the flo
 3. Evaluate and Execute refuse a missing root and name how many flow nodes are available.
 4. The chosen file and root node are sent with the plan and run request.
 
-**The evidence** is `packages/gui/tests/test_static.py:292-297`, which checks
-that clicking a `.py` selects a flow and a `.json` imports a plan;
-`:343-363`, which checks the node inventory's discovery route and card markup;
-and `:210-239`, which runs the helper that refuses Evaluate or Execute without
-a selected flow. `packages/gui/tests/test_api.py:163-172` proves `/api/discover`
-returns node cards, and `:147-160` proves an evaluate names the selected flow.
-No test drives a click through the browser to a run, so selection reaching
-`/api/execute` is not proven end to end; the source paths are
-`app.js:413-435`, `:455-471`, `:520-540`, and `:684-690`.
+**The evidence** is `packages/gui/tests/test_static.py:292-297`, which checks that clicking a `.py` selects a flow and a `.json` imports a plan; `:343-363`, which checks the node inventory's discovery route and card markup; and `:210-239`, which runs the helper that refuses Evaluate or Execute without a selected flow. `packages/gui/tests/test_api.py:163-172` proves `/api/discover` returns node cards, and `:147-160` proves an evaluate names the selected flow. No test drives a click through the browser to a run, so selection reaching `/api/execute` is not proven end to end; the source paths are `app.js:413-435`, `:455-471`, `:520-540`, and `:684-690`.
 
-**Where it fits.** It precedes (See the plan as a simple graph) `CP-038`, which
-draws the plan for the flow this leaf selects, and (Set a run's inputs in the
-browser) `CP-084`, which edits the plan that selection produces. The run it
-enables is (Start a run and read its verdict) `CP-085`, and live progress after
-that start is (Watch a run while it runs) `CP-062`.
+**Where it fits.** It precedes (See the plan as a simple graph) `CP-038`, which draws the plan for the flow this leaf selects, and (Set a run's inputs in the browser) `CP-084`, which edits the plan that selection produces. The run it enables is (Start a run and read its verdict) `CP-085`, and live progress after that start is (Watch a run while it runs) `CP-062`.
 
-**Where it strains.** The tree browser still needs an absolute project-root
-path typed once (`app.js:349-363`), lists only `.py` and `.json` files
-(`files.py:9`, `:68-69`), and treats any `.py` as a candidate flow module: a
-file that declares no flow nodes shows "No nodes found" rather than being
-filtered out (`app.js:520-539`), and a file that is not a Python module fails
-at discovery (`test_engine.py:374-383`). When a plan is imported instead
-of clicked, the root is inferred by eliminating the flows the plan already
-names and is left unset when that guess is ambiguous (`app.js:473-502`;
-`test_static.py:132-207`).
+**Where it strains.** The tree browser still needs an absolute project-root path typed once (`app.js:349-363`), lists only `.py` and `.json` files (`files.py:9`, `:68-69`), and treats any `.py` as a candidate flow module: a file that declares no flow nodes shows "No nodes found" rather than being filtered out (`app.js:520-539`), and a file that is not a Python module fails at discovery (`test_engine.py:374-383`). When a plan is imported instead of clicked, the root is inferred by eliminating the flows the plan already names and is left unset when that guess is ambiguous (`app.js:473-502`; `test_static.py:132-207`).

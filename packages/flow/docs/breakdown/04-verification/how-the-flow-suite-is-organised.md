@@ -11,15 +11,15 @@ status: current
 
 ## Purpose
 
-The engineer judging a flow change uses this node to see which test file proves which concern; without it, a green suite is mistaken for evidence that the changed behaviour is covered.
+The engineer judging a flow change uses this node to see which test file proves which concern;
+without it, a green suite is mistaken for evidence that the changed behaviour is covered.
 
 ---
 
-The package suite is `packages/flow/tests/`. The current snapshot is **236
-tests** (230 outside the 6 example tests in `test_examples.py`); refresh the
-number with `pytest packages/flow --collect-only -q` in the workspace
-virtualenv. The committed e2e golden fixture guard is active.
-
+The package suite is `packages/flow/tests/`. The current snapshot is **236 tests** (230 outside
+the 6 example tests in `test_examples.py`); refresh the number with
+`pytest packages/flow --collect-only -q` in the workspace virtualenv. The committed e2e golden
+fixture guard is active.
 
 - `test_exports.py` pins the seven-name public surface and the removed old names, and proves `RunLog` has no comparison member.
 - `test_node.py` proves decoration, inline execution, retry, timeout, submit semantics, blocking/iteration guards, plain-future return and dependency, metadata, and pickling.
@@ -35,14 +35,6 @@ virtualenv. The committed e2e golden fixture guard is active.
 - `test_settle.py` proves returned-future settlement, drain of fast/slow/fire-and-forget work, retried attempt records, and graph records matching the file.
 - `test_cancellation.py` proves cooperative cancellation before/during a run, no raise, complete cancelled log, per-run isolation, and post-timeout reuse.
 - `test_position.py` proves root-versus-wrapped position independence.
-- `test_graph.py` proves `FlowGraph`/`FlowNode` public members (`find`, `params`, `children`, `partial`, `blocked`, `result`), container reference resolution, override target forms and invalidation, and plan read-only refusals.
-- `test_plan_document.py` proves `flow-plan/3` export scope, values/read-only reasons, deterministic plain JSON, plan round-trip/path decode, unknown input/node/setting rejection, identity override/read-only refusal, overrides/reset, policy precedence, auto_resolve export/load, and root overrides.
-- `test_plan_binding.py` proves plan input binding (positional, keyword-only, defaults, reserved `plan` name), unknown node-parameter rejection, and reachable node-function discovery.
-- `test_plan_validation.py` proves strict `flow-plan/3` validation refusals, document loading, and value decoding.
-- `test_pickle_transport.py` proves the node-function pickle alias registration and import failure paths.
-- `test_plan_schema.py` proves draft 2020-12 validation, rejection cases, unknown-edge rejection, and checked-in artifact drift.
-- `test_examples.py` proves the `campaign`, `policies`, `run_log`, `plan_workflow`, `process_nodes`, and `cancel` examples.
-- `packages/flow/tests/e2e/test_flows.py` proves the committed reference logs and artifacts, determinism, and the separate regeneration phase.
-- `packages/flow/tests/e2e/test_policy.py` proves the golden carries provenance and cannot be rewritten silently.
 
-INFO-014 owns stress-hardening findings; workspace marker policy lives at root tests, not in this package.
+Planning, pickling, graph-member, example, and e2e test files are (Planning and e2e test map) `TEST-006`.
+`INFO-014` owns stress-hardening findings; workspace marker policy lives at root tests, not in this package.

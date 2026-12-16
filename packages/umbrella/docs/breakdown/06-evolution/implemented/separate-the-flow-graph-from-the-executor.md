@@ -17,18 +17,7 @@ The maintainer deciding how to cut the flow API uses this item to bound the grap
 
 The flow API splits into a value and a service. `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier. `FlowExecutor` owns the default pool, operations, and the run-cancellation contract; a caller may supply `pool=`, set `max_workers=`, or choose `process_workers=` for process-backed attempts. The graph is mutable state passed to the executor; the executor never stores it.
 
-```python
-with FlowExecutor(max_workers=1) as flow:
-    graph = flow.construct(campaign, ["c1", "c2"], plan=None)
-    flow.resolve(graph)  # auto_resolve frontier
-    train = graph.find("train")
-    flow.resolve(graph, train)  # transient, runs the closure
-    flow.set_auto_resolve(graph, train)
-    flow.override(graph, train, params={"epochs": 5})
-    flow.resolve(graph)
-    flow.export(graph, "inspection-plan.json")
-    run = flow.run(graph)
-```
+A worked example that constructs, resolves, overrides, exports, and runs a graph sits in (Flow graph and executor split example) `IMP-054`.
 
 The public surface is seven names: `@node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, and `RunLog`.
 
@@ -39,8 +28,6 @@ The public surface is seven names: `@node`, `gather`, `FlowGraph`, `FlowNode`, `
 | `FlowExecutor` | construct, resolve, set_auto_resolve, override, reset, export, run(cancel=...) |
 | `RunLog` | `records`, `filter`, `summarize` |
 
-The futures library (`sequence_extensions.futures`: `GraphFuture`, `GraphPool`, `ProcessFuture`, and the generic mechanics) stays a separate low-level package.
-
-The executor's seven operations and cancellation contract, the plan document and exports, and the worked examples live in the companion implemented items in this folder.
+The futures library (`sequence_extensions.futures`: `GraphFuture`, `GraphPool`, `ProcessFuture`, and the generic mechanics) stays a separate low-level package. The executor's seven operations and cancellation contract, the plan document and exports, and the worked examples live in the companion implemented items in this folder.
 
 Acceptance: examples run end to end; export reproduces the scope, names `flow-plan/3`, and carries no executor setting; `override` changes a settable parameter and `reset` restores it; `run()` writes a complete log and reuses no provisional value; cancel writes a complete `cancelled` log and affects only that run; only seven names are public, and neither plan nor run comparison is.

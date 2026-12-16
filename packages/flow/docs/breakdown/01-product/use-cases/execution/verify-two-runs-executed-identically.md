@@ -11,49 +11,30 @@ status: current
 
 ## Purpose
 
-The engineer re-running a campaign after a move or upgrade uses this capability
-to get execution facts that a plain comparison can verify; without it, order,
-clock, and placement noise hides whether the run really changed.
+The engineer re-running a campaign after a move or upgrade uses this capability to get execution facts
+that a plain comparison can verify; without it, order, clock, and placement noise hides whether the run
+really changed.
 
 ---
 
-A re-run of the same campaign on the same code and inputs records the same
-execution facts; comparing two runs is an ordinary external diff.
+A re-run of the same campaign on the same code and inputs records the same execution facts; comparing two runs is an ordinary
+external diff. The request is whether the re-run executed the same as before; the goal is execution facts that survive a plain
+comparison: the same code and inputs give the same facts, and timing noise never enters them.
 
-**The request** is "did this re-run execute the same as before?"
+1. The run log carries each step's execution facts — path, inputs, attempt, status, and outcome; completion
+   order, clock readings, durations, placement, and the run's own identity stay out of those facts.
+2. Two runs of the same campaign on the same code and inputs record the same execution facts; repeated identical
+   executions are counted, not collapsed, so a changed fan-out count shows as an extra or missing occurrence.
+3. The log is written by the run itself; verification never re-executes, repairs, or rewrites it.
 
-**The goal** is execution facts that survive a plain comparison: the same code
-and inputs give the same facts, and timing noise never enters them.
+**Evidence.** `packages/flow/tests/e2e/test_flows.py:91` has `test_the_same_flow_gives_the_same_bytes_twice` (same log and
+artifact bytes twice), and `test_flow_matches_the_committed_reference` proves each run matches the committed golden;
+`packages/flow/tests/e2e/golden.py:150` has the byte comparison against the stored golden; `packages/flow/tests/test_hardening.py:21`
+has `test_cyclic_and_deep_results_are_marked`, `test_non_finite_floats_are_strict_json`, and
+`test_jsonable_disambiguates_dict_key_collisions` proving awkward results serialize deterministically;
+`packages/flow/tests/test_run.py:253` has `test_dependencies_instances_and_skips_keep_identity` proving repeated submissions are
+recorded as distinct instances.
 
-**The observable outcome** is that the run log carries each step's execution
-facts — path, inputs, attempt, status, and outcome; completion order, clock
-readings, durations, placement, and the run's own identity stay out of those
-facts.
-
-1. Two runs of the same campaign on the same code and inputs record the same
-   execution facts.
-2. Completion order, clock readings, durations, placement, and the run's own
-   identity never count as execution facts.
-3. Repeated identical executions are counted, not collapsed, so a changed
-   fan-out count shows as an extra or missing occurrence.
-4. The log is written by the run itself; verification never re-executes,
-   repairs, or rewrites it.
-
-**The evidence** is `packages/flow/tests/e2e/test_flows.py` —
-`test_the_same_flow_gives_the_same_bytes_twice` proves the same flow gives the
-same log and artifact bytes twice, and `test_flow_matches_the_committed_reference`
-proves each run matches the committed golden; `packages/flow/tests/e2e/golden.py`
-— the byte comparison against the stored golden;
-`packages/flow/tests/test_hardening.py` — `test_cyclic_and_deep_results_are_marked`,
-`test_non_finite_floats_are_strict_json`, and
-`test_jsonable_disambiguates_dict_key_collisions` prove awkward results serialize
-deterministically; `packages/flow/tests/test_run.py::test_dependencies_instances_and_skips_keep_identity`
-proves repeated submissions are recorded as distinct instances.
-
-**Where it fits.** The compact account of one run is
-(See what a run did) `CP-024`; byte stability for reference storage is
-(Keep a run log byte-stable for reference storage) `CP-029`; plain JSON external
-comparison is (Compare two run logs externally) `CP-085`.
-
-**Where it strains.** Verification is done outside the engine, so the product
-cannot prove a difference harmless; re-running completed work is out of scope.
+The compact account is (See what a run did) `CP-024`; byte stability for reference storage is (Keep a run log byte-stable for
+reference storage) `CP-029`; plain JSON external comparison is (Compare two run logs externally) `CP-085`. Verification happens
+outside the engine, so the product cannot prove a difference harmless; re-running completed work is out of scope.

@@ -29,28 +29,8 @@ While a job is running, the operator presses Cancel. The server stops that job's
 4. The attempts already appended remain visible; completed work is not erased.
 5. Other jobs and the web server keep running.
 
-**The evidence** is `packages/gui/tests/test_jobs.py:100-119`, which proves
-cancel kills a running job and is idempotent; `:139-148`, which proves
-cancelling a finished job leaves it succeeded; and
-`packages/gui/tests/test_api.py:228-248`, which proves the cancel route returns
-`cancelled` and 404 for an unknown id. The cancel request path is checked only
-as a string in the source (`test_static.py:123-129`); the control and its
-handler have no test (`app.js:1490-1517`). No test runs two jobs at once, so
-other jobs continuing is source-only (`jobs.py:185-195`). The stream drains the
-log before it emits `done` (`jobs.py:235-246`), but no test
-proves that records already shown survive a cancel in the browser, and no test
-asserts what the run log holds at the moment of the kill.
+**The evidence** is `packages/gui/tests/test_jobs.py:100-119`, which proves cancel kills a running job and is idempotent; `:139-148`, which proves cancelling a finished job leaves it succeeded; and `packages/gui/tests/test_api.py:228-248`, which proves the cancel route returns `cancelled` and 404 for an unknown id. The cancel request path is checked only as a string in the source (`test_static.py:123-129`); the control and its handler have no test (`app.js:1490-1517`). No test runs two jobs at once, so other jobs continuing is source-only (`jobs.py:185-195`). The stream drains the log before it emits `done` (`jobs.py:235-246`), but no test proves that records already shown survive a cancel in the browser, and no test asserts what the run log holds at the moment of the kill.
 
-**Where it fits.** It sits during (Start a run and read its verdict) `CP-085`
-and after attempts have appeared under (Watch a run while it runs) `CP-062`;
-the plan whose run it stops is (See the plan as a simple graph) `CP-038`.
-Choosing and preparing that run is (Pick a flow to run) `CP-083` and (Set a
-run's inputs in the browser) `CP-084`, and per-node policy is (Tune per-node
-policy for one run) `CP-086`.
+**Where it fits.** It sits during (Start a run and read its verdict) `CP-085` and after attempts have appeared under (Watch a run while it runs) `CP-062`; the plan whose run it stops is (See the plan as a simple graph) `CP-038`. Choosing and preparing that run is (Pick a flow to run) `CP-083` and (Set a run's inputs in the browser) `CP-084`, and per-node policy is (Tune per-node policy for one run) `CP-086`.
 
-**Where it strains.** Cancellation is a hard stop of the job's process group
-(`jobs.py:365-379`), not a checkpoint the run can observe. A cancelled job
-returns before reading a result (`jobs.py:339-341`), so the verdict strip can
-name only `cancelled` and whatever records had already been flushed. A step
-that was running at the kill leaves no completed record, and the GUI cannot
-show what that step had done internally.
+**Where it strains.** Cancellation is a hard stop of the job's process group (`jobs.py:365-379`), not a checkpoint the run can observe. A cancelled job returns before reading a result (`jobs.py:339-341`), so the verdict strip can name only `cancelled` and whatever records had already been flushed. A step that was running at the kill leaves no completed record, and the GUI cannot show what that step had done internally.

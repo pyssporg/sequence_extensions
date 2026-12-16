@@ -28,28 +28,8 @@ The operator selects the flow's input box or a plan step and edits the values sh
 3. A parameter the flow code binds is disabled and carries a note, so the operator cannot change it in the editor.
 4. An edited value is written into the plan document and reaches the executed run; an unchanged value is not pinned as an override.
 
-**The evidence** is `packages/gui/tests/test_static.py:365-380`, which checks the
-preview and the required-input guard; `:409-417`, which checks that parameter
-edits write the plan rather than an override list; and `:427-465`, which runs
-the one-occurrence edit helper and proves a sibling keeps its value.
-`packages/gui/tests/test_engine.py:75-122` proves an edited node value is
-re-applied to one identity while its siblings keep the fresh defaults, and
-`:150-160` proves an unchanged value is not pinned; `:385-410` and
-`packages/gui/tests/test_api.py:293-327` prove an edited value reaches the run
-result. The editability heuristic is proven at `test_engine.py:57-73` and
-consumed by the editor at `app.js:855-861`; the editor itself,
-`app.js:996-1049`, has no DOM test.
+**The evidence** is `packages/gui/tests/test_static.py:365-380`, which checks the preview and the required-input guard; `:409-417`, which checks that parameter edits write the plan rather than an override list; and `:427-465`, which runs the one-occurrence edit helper and proves a sibling keeps its value. `packages/gui/tests/test_engine.py:75-122` proves an edited node value is re-applied to one identity while its siblings keep the fresh defaults, and `:150-160` proves an unchanged value is not pinned; `:385-410` and `packages/gui/tests/test_api.py:293-327` prove an edited value reaches the run result. The editability heuristic is proven at `test_engine.py:57-73` and consumed by the editor at `app.js:855-861`; the editor itself, `app.js:996-1049`, has no DOM test.
 
-**Where it fits.** It sits after (Pick a flow to run) `CP-083` has named the
-module and root, and before (Start a run and read its verdict) `CP-085`. It
-edits the plan (See the plan as a simple graph) `CP-038` draws, and the policy
-fields that share the editor are (Tune per-node policy for one run) `CP-086`;
-live progress after the start is (Watch a run while it runs) `CP-062`.
+**Where it fits.** It sits after (Pick a flow to run) `CP-083` has named the module and root, and before (Start a run and read its verdict) `CP-085`. It edits the plan (See the plan as a simple graph) `CP-038` draws, and the policy fields that share the editor are (Tune per-node policy for one run) `CP-086`; live progress after the start is (Watch a run while it runs) `CP-062`.
 
-**Where it strains.** Only the values the plan exposes can be edited: a gather
-step carries no parameters (`engine.py:429-431`), an unsupported value becomes
-read-only with a note (`engine.py:476-505`), and an imported plan whose node
-identity no longer exists is skipped with a warning rather than applied
-(`engine.py:246-276`). The editor shows those warnings in its own list, not
-beside the field (`app.js:807`, `:1143-1156`), so an operator can miss that an
-edited value was dropped until after Evaluate.
+**Where it strains.** Only the values the plan exposes can be edited: a gather step carries no parameters (`engine.py:429-431`), an unsupported value becomes read-only with a note (`engine.py:476-505`), and an imported plan whose node identity no longer exists is skipped with a warning rather than applied (`engine.py:246-276`). The editor shows those warnings in its own list, not beside the field (`app.js:807`, `:1143-1156`), so an operator can miss that an edited value was dropped until after Evaluate.

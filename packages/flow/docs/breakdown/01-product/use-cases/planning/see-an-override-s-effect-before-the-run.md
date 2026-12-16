@@ -11,43 +11,27 @@ status: current
 
 ## Purpose
 
-An operator deciding whether a change is safe uses this capability to see which
-steps the change reaches and what each receives before the run; without it, the
-only proof is to run it and inspect the result.
+An operator deciding whether a change is safe uses this capability to see which steps the change
+reaches and what each receives before the run; without it, the only proof is to run it and
+inspect the result.
 
 ---
 
-An operator deciding whether a change is safe asks which steps the change
-reaches and what each will receive. The changed plan shown against the current
-plan reveals each reached step, its old value, its new value, and the steps the
-change does not touch.
+An operator deciding whether a change is safe asks which steps the change reaches and what each
+will receive; the changed plan shown against the current plan reveals each reached step, its old
+value, its new value, and the steps the change does not touch. The request is that view; the goal
+is a comparison of the current plan and the same flow's plan with the change, showing every
+reached step's old and new value and the unchanged steps.
 
-**The request** is "show me which steps this override reaches and what each will
-receive."
+1. The comparison shows every step the change reaches, the old value and new value for each
+   changed input, and steps the change does not reach as unchanged.
+2. The same flow, inputs, and change give the same comparison every time.
+3. The old value is the plan's current value or default, not a value from an earlier run;
+   comparing completed runs is (Verify two runs executed identically) `CP-025`.
 
-**The goal** is a comparison of the current plan and the same flow's plan with
-the change, showing every step the change reaches: its old value, its new value,
-and the steps that stay unchanged.
+**Evidence.** `packages/flow/tests/test_plan_document.py:178` covers the plan comparison.
 
-**The observable outcome** is that the changed plan compared with the current
-plan shows the old and new value per changed input, and unchanged steps appear
-unchanged; the same flow, inputs, and change give the same comparison.
-
-1. The comparison shows every step the change reaches.
-2. For each changed input, both the old value and the new value are visible.
-3. Steps the change does not reach appear unchanged.
-4. The same flow, inputs, and change give the same comparison every time.
-5. The old value is the plan's current value or default, not a value from an
-   earlier run; comparing completed runs is (Verify two runs executed
-   identically) `CP-025`.
-
-**The evidence** is `packages/flow/tests/test_plan_document.py`.
-
-**Where it fits.** This leaf owns the pre-run safety need: see exactly what a
-change will do before committing to it. The plan it compares is (See a flow
-before it runs) `CP-031`, and the change it shows is (Override an input for one
-node occurrence) `CP-033`.
-
-**Where it strains.** The old value is the plan's current value or default,
-never a past run's value, so the view cannot promise what a previous run
-produced.
+This leaf owns the pre-run safety need: see exactly what a change will do before committing; the
+plan it compares is (See a flow before it runs) `CP-031`, and the change it shows is (Override an
+input for one node occurrence) `CP-033`. The old value is the current value or default, never a
+past run's value, so the view cannot promise what a previous run produced.
