@@ -12,8 +12,8 @@ from typing import Any, Literal
 from sequence_extensions.futures import GraphPool, normalise_exception
 
 from ._config.context import (
-    RunContext,
-    current_run,
+    FlowContext,
+    current_context,
     execution_scope,
     frame_scope,
     in_process_worker,
@@ -28,14 +28,14 @@ from ._config.options import (
     validate_node_policy,
 )
 from ._execution.attempt import _unwrap
-from ._execution.finalize import failed_node_paths, finalize_run, ordered_records
+from ._execution.finalize import failed_node_paths, finalize_run, ordered_node_records
 from ._execution.pass_engine import _Pass
 from ._graph import (
     FlowGraph,
     FlowNode,
     _flatten_nodes,
     _PlanError,
-    _resolve_refs,
+    _substitute_refs,
 )
 from ._params import _build_root_specs, _declared_policy
 from ._planning.binding import prepare_plan, root_inputs_from_plan
@@ -175,7 +175,7 @@ class FlowExecutor:
     def construct(self, node, *args, plan=None, **kwargs):
         if not getattr(node, "_is_node_function", False):
             raise TypeError(f"construct() expects a @node function, got {node!r}")
-        if current_run() is not None:
+        if current_context() is not None:
             raise RuntimeError(
                 "construct() is a top-level operation; a node body composes nodes "
                 "by submitting them and returning a future"
@@ -208,7 +208,7 @@ class FlowExecutor:
         root._parent_attempt = None
         graph = FlowGraph(root)
         root._graph = graph
-        ctx = RunContext(
+        ctx = FlowContext(
             run_id=f"{node.name}-construct",
             node_name=node.name,
             graph=graph,
@@ -240,13 +240,13 @@ class FlowExecutor:
         return graph
 
     # ------------------------------------------------------------ #
-    # resolve / set_auto_resolve
+    # resolve / enable_auto_resolve
     # ------------------------------------------------------------ #
     def resolve(self, graph, node=None):
         if not isinstance(graph, FlowGraph):
             raise TypeError(f"resolve() expects a FlowGraph, got {graph!r}")
         pool = self._ensure_pool()
-        ctx = RunContext(
+        ctx = FlowContext(
             run_id=f"{graph._root.name}-resolve",
             node_name=graph._root.name,
             graph=graph,
@@ -260,7 +260,7 @@ class FlowExecutor:
             process_mode=self.process_workers is not None,
         )
         if node is not None:
-            target = graph._resolve_target(node)
+            target = graph._lookup_target_node(node)
             if not target._has_value or target._needs_rebuild:
                 self._resolve_one(target, pass_, pool)
             return
@@ -295,27 +295,27 @@ class FlowExecutor:
         if node._kind == "gather":
             node._set_value(result, provisional=True)
             return
-        resolved, complete, refs = _resolve_refs(result)
+        resolved, complete, refs = _substitute_refs(result)
         node._return_refs = refs
         if complete:
             node._set_value(resolved, provisional=True)
         else:
             node._clear_value()
 
-    def set_auto_resolve(self, graph, node):
+    def enable_auto_resolve(self, graph, node):
         if not isinstance(graph, FlowGraph):
-            raise TypeError(f"set_auto_resolve() expects a FlowGraph, got {graph!r}")
-        target = graph._resolve_target(node)
+            raise TypeError(f"enable_auto_resolve() expects a FlowGraph, got {graph!r}")
+        target = graph._lookup_target_node(node)
         target.auto_resolve = True
         return target
 
     # ------------------------------------------------------------ #
-    # override / reset
+    # override / reset_overrides
     # ------------------------------------------------------------ #
     def override(self, graph, node, *, params=None, policy=None):
         if not isinstance(graph, FlowGraph):
             raise TypeError(f"override() expects a FlowGraph, got {graph!r}")
-        target = graph._resolve_target(node)
+        target = graph._lookup_target_node(node)
         if params is not None:
             if not isinstance(params, dict):
                 raise ValueError(f"params must be a dict, got {params!r}")
@@ -347,10 +347,10 @@ class FlowExecutor:
             graph._invalidate(target, rebuild=True)
         return target
 
-    def reset(self, graph, node):
+    def reset_overrides(self, graph, node):
         if not isinstance(graph, FlowGraph):
-            raise TypeError(f"reset() expects a FlowGraph, got {graph!r}")
-        target = graph._resolve_target(node)
+            raise TypeError(f"reset_overrides() expects a FlowGraph, got {graph!r}")
+        target = graph._lookup_target_node(node)
         for spec in target._specs:
             if spec.dependency is None:
                 spec.value = spec.base
@@ -362,11 +362,11 @@ class FlowExecutor:
         return target
 
     # ------------------------------------------------------------ #
-    # export
+    # export_plan
     # ------------------------------------------------------------ #
-    def export(self, graph, path=None, *, values=False):
+    def export_plan(self, graph, path=None, *, values=False):
         if not isinstance(graph, FlowGraph):
-            raise TypeError(f"export() expects a FlowGraph, got {graph!r}")
+            raise TypeError(f"export_plan() expects a FlowGraph, got {graph!r}")
         document = build_plan_document(graph, values=values)
         if path is not None:
             write_plan_document(document, path)
@@ -380,7 +380,7 @@ class FlowExecutor:
             raise TypeError(f"run() expects a FlowGraph, got {graph!r}")
         if cancel is not None and not isinstance(cancel, threading.Event):
             raise ValueError(f"cancel must be a threading.Event or None, got {cancel!r}")
-        if current_run() is not None:
+        if current_context() is not None:
             raise RuntimeError("run() is a top-level operation")
         if in_process_worker():
             raise RuntimeError("run() inside a process worker is not supported")
@@ -400,7 +400,7 @@ class FlowExecutor:
             if self.log is not None
             else None
         )
-        ctx = RunContext(
+        ctx = FlowContext(
             run_id=run_id,
             node_name=self.name or graph._root.name,
             graph=graph,
@@ -497,7 +497,7 @@ class FlowExecutor:
             failed_nodes = failed_node_paths(graph, pass_)
             ended = utcnow()
             duration_ms = int((time.perf_counter() - started_clock) * 1000)
-            ordered = ordered_records(graph, pass_, run_failed=run_failed)
+            ordered = ordered_node_records(graph, pass_, run_failed=run_failed)
             end_record = run_end_record(
                 run_id=run_id,
                 status=status,

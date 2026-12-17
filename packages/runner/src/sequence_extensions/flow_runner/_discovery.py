@@ -9,7 +9,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable
 
-__all__ = ["find_nodes", "list_nodes"]
+__all__ = ["find_nodes", "describe_nodes"]
 
 
 def find_nodes(module) -> dict[str, Callable]:
@@ -33,7 +33,7 @@ def find_nodes(module) -> dict[str, Callable]:
     return dict(sorted(nodes.items()))
 
 
-def list_nodes(module) -> list[tuple[str, str]]:
+def describe_nodes(module) -> list[tuple[str, str]]:
     """One ``(node_name, first docstring line)`` pair per node in ``module``."""
     entries = []
     for node_name, fn in find_nodes(module).items():

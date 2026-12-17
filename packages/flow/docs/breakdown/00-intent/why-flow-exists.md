@@ -34,7 +34,7 @@ so only one boundary owning the pool, policy resolution, and log keeps them atta
 
 The same guarantees serve the flow author (policy, dependency edges, one run log; scheduling, packaging,
 and a user interface stay outside) and the host embedder (the engine API in another tool; a command line
-and a user interface stay outside). Before execution, `FlowExecutor.export` yields the `flow-plan/3`
+and a user interface stay outside). Before execution, `FlowExecutor.export_plan` yields the `flow-plan/3`
 document of the graph and its resolved policy node, and `FlowExecutor.construct(node, plan=...)` rebuilds
 the graph from it to run, so the pre-run plan and post-run log describe one campaign. What the engine
 refuses and how success is measured is (What flow refuses and the success measure) `INFO-057`.

@@ -30,7 +30,7 @@ value; dependency-supplied values are not settable.
 The engine ships the normative schema at
 `packages/flow/src/sequence_extensions/schemas/flow-plan-3.schema.json:1`. The
 generator is `_planning.schema.plan_schema`, internal so the public surface
-stays seven names. `FlowExecutor.export()` produces the document;
+stays seven names. `FlowExecutor.export_plan()` produces the document;
 `FlowExecutor.construct(..., plan=...)` validates it strictly, rejects unknown
 inputs/nodes/settings, and loads the graph. The layer order and one-way rule
 live in the repository architecture document.

@@ -12,7 +12,7 @@ from .._graph import FlowNode
 from .._recording.attempts import attempt_record
 from .._recording.records import utcnow
 from .gather import _fill
-from .process import _unwrap_child as _unwrap
+from .process import _unwrap_child_result as _unwrap
 
 
 class _AttemptState:
@@ -152,7 +152,7 @@ def _make_node_record(
     args,
     kwargs,
 ):
-    policy, sources = node._resolve_policy()
+    policy, sources = node._effective_policy()
     summary = bool(ctx.runlog is not None and getattr(ctx.runlog, "summary", False))
     return attempt_record(
         run_id=ctx.run_id,
@@ -177,7 +177,7 @@ def _make_node_record(
     )
 
 
-def _attempt_record(
+def _node_attempt_record(
     ctx,
     node,
     *,
@@ -232,7 +232,7 @@ def _attempt_record(
     )
 
 
-def _pending_record(ctx, node, state, *, status, value, error, ended, duration_ms):
+def _pending_node_record(ctx, node, state, *, status, value, error, ended, duration_ms):
     return _make_node_record(
         ctx,
         node,

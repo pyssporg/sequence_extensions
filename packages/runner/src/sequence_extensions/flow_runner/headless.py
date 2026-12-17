@@ -7,7 +7,7 @@ plan-schema gate, or run projection.
 
 The engine's ``flow-plan/3`` graph document remains the only wire contract:
 ``run_flow`` builds one with :class:`~sequence_extensions.flow.FlowExecutor`'s
-``construct`` and ``export``, applies overrides with ``override``, or accepts
+``construct`` and ``export_plan``, applies overrides with ``override``, or accepts
 a supplied document through ``construct(..., plan=...)``, and then runs it
 with ``run``.
 """
@@ -56,14 +56,14 @@ class HeadlessRun:
     """
 
     flow_name: str
-    document: dict
+    plan: dict
     run: Any
 
     def to_dict(self) -> dict:
         """Plain-data projection: ``{"flow_name", "plan", "run"}``."""
         return {
             "flow_name": self.flow_name,
-            "plan": self.document,
+            "plan": self.plan,
             "run": _run_projection(self.run),
         }
 
@@ -143,32 +143,33 @@ def _import_file(path: Path, label: str) -> ModuleType:
 # ---------------------------------------------------------------- #
 # Selection and the schema gate
 # ---------------------------------------------------------------- #
-def select_flow(module: ModuleType, name: str | None = None) -> tuple[str, Any]:
-    """Return the root node to run: the only one, or the exact ``name``.
+def select_flow(module: ModuleType, flow_name: str | None = None) -> tuple[str, Any]:
+    """Return the root node to run: the only one, or the exact ``flow_name``.
 
-    Raises ``ValueError`` when no name is given and the module does not define
-    exactly one node, or when ``name`` does not match a node.
+    Raises ``ValueError`` when no flow name is given and the module does not
+    define exactly one node, or when ``flow_name`` does not match a node.
     """
     nodes = find_nodes(module)
     available = sorted(nodes)
 
-    if name is None:
+    if flow_name is None:
         if len(nodes) != 1:
             raise _selection_error(
-                f"no flow selected; {len(available)} available: {_names(available)}",
+                f"no flow selected; {len(available)} available: {_format_names(available)}",
                 available,
             )
-        flow_name, fn = next(iter(nodes.items()))
-        return flow_name, fn
+        selected_name, fn = next(iter(nodes.items()))
+        return selected_name, fn
 
-    fn = nodes.get(name)
+    fn = nodes.get(flow_name)
     if fn is None:
         module_name = getattr(module, "__name__", module)
         raise _selection_error(
-            f"no flow {name!r} in module {module_name!r}; available: {_names(available)}",
+            f"no flow {flow_name!r} in module {module_name!r}; "
+            f"available: {_format_names(available)}",
             available,
         )
-    return name, fn
+    return flow_name, fn
 
 
 def require_plan_document(document: Any) -> dict:
@@ -187,7 +188,7 @@ def run_flow(
     *,
     flow_name: str | None = None,
     document: dict | None = None,
-    seed: Mapping[str, Any] | None = None,
+    root_inputs: Mapping[str, Any] | None = None,
     overrides: Iterable[dict] = (),
     log: str | Path | None = None,
     cwd: str | Path | None = None,
@@ -206,7 +207,7 @@ def run_flow(
     ``process_workers``, ``summary``, ``fixed_clock``, ``name``); ``log`` sets
     the run-log directory when given, and a plan document never carries them.
     """
-    with _working_directory(cwd):
+    with _chdir(cwd):
         module = source if isinstance(source, ModuleType) else load_flow_module(source)
         selected, node = select_flow(module, flow_name)
         try:
@@ -218,27 +219,27 @@ def run_flow(
                     document = require_plan_document(document)
                     graph = flow.construct(node, plan=document)
                 else:
-                    graph = _construct_from_seed(flow, node, dict(seed or {}))
+                    graph = _construct_from_root_inputs(flow, node, dict(root_inputs or {}))
                 graph = _override_graph(flow, graph, node, overrides)
-                document = flow.export(graph, values=True)
+                document = flow.export_plan(graph, values=True)
                 if plan_only:
-                    return HeadlessRun(flow_name=selected, document=document, run=None)
+                    return HeadlessRun(flow_name=selected, plan=document, run=None)
                 run = flow.run(graph)
         except Exception as exc:
             if getattr(exc, "flow_name", None) is None:
                 exc.flow_name = selected
             raise
-        return HeadlessRun(flow_name=selected, document=document, run=run)
+        return HeadlessRun(flow_name=selected, plan=document, run=run)
 
 
-def _construct_from_seed(flow: FlowExecutor, node, seed: dict):
+def _construct_from_root_inputs(flow: FlowExecutor, node, root_inputs: dict):
     """Construct the graph from root inputs, respecting the reserved ``plan`` name."""
-    if "plan" not in seed:
-        return flow.construct(node, **seed)
-    return flow.construct(node, plan=_seed_document(node, seed))
+    if "plan" not in root_inputs:
+        return flow.construct(node, **root_inputs)
+    return flow.construct(node, plan=_root_inputs_document(node, root_inputs))
 
 
-def _seed_document(node, seed: dict) -> dict:
+def _root_inputs_document(node, root_inputs: dict) -> dict:
     import inspect
 
     fn = getattr(node, "fn", node)
@@ -248,7 +249,7 @@ def _seed_document(node, seed: dict) -> dict:
         for name, parameter in signature.parameters.items()
         if parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
     }
-    unknown = sorted(set(seed) - known)
+    unknown = sorted(set(root_inputs) - known)
     if unknown and not any(
         parameter.kind is parameter.VAR_KEYWORD for parameter in signature.parameters.values()
     ):
@@ -271,17 +272,17 @@ def _seed_document(node, seed: dict) -> dict:
             "required": not has_default,
             "default": None if not has_default else parameter.default,
         }
-        if name in seed:
-            entry["value"] = seed[name]
+        if name in root_inputs:
+            entry["value"] = root_inputs[name]
         parameters.append(entry)
-    for name in sorted(set(seed) - known):
+    for name in sorted(set(root_inputs) - known):
         parameters.append(
             {
                 "name": name,
                 "type": "",
                 "required": False,
                 "default": None,
-                "value": seed[name],
+                "value": root_inputs[name],
             }
         )
     return {"schema": SCHEMA_MARKER, "parameters": parameters, "nodes": [], "edges": []}
@@ -308,7 +309,7 @@ def _override_graph(flow: FlowExecutor, graph, node, overrides: Iterable[dict]):
 
     if root_params:
         flow.override(graph, None, params=root_params)
-        document = flow.export(graph, values=True)
+        document = flow.export_plan(graph, values=True)
         graph = flow.construct(node, plan=document)
 
     for entry in node_overrides:
@@ -351,7 +352,7 @@ def _override_graph(flow: FlowExecutor, graph, node, overrides: Iterable[dict]):
 # Helpers
 # ---------------------------------------------------------------- #
 @contextlib.contextmanager
-def _working_directory(cwd: str | Path | None):
+def _chdir(cwd: str | Path | None):
     if cwd is None:
         yield
         return
@@ -363,7 +364,7 @@ def _working_directory(cwd: str | Path | None):
         os.chdir(previous)
 
 
-def _names(available: list[str]) -> str:
+def _format_names(available: list[str]) -> str:
     return ", ".join(available) if available else "none"
 
 

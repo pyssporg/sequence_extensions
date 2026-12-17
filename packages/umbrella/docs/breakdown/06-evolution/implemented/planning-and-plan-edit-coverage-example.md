@@ -20,9 +20,9 @@ Planning and plan edit: the value-bearing export is the plan, listing every sett
 ```python
 with FlowExecutor() as flow:
     graph = flow.construct(campaign, 2)
-    before = flow.export(graph, values=True)
+    before = flow.export_plan(graph, values=True)
     flow.override(graph, graph.find("expand"), params={"limit": 3})
-    after = flow.export(
+    after = flow.export_plan(
         graph, values=True
     )  # before and after are plain plan documents; compare them with external tools.
 ```

@@ -62,16 +62,16 @@ def result(self, wait_timeout=None)
 - **Raises:** `UnboundNodeError` (a `RuntimeError`) when the node is not bound to a pool and is not done; `TimeoutError` on `wait_timeout` expiry; `concurrent.futures.CancelledError` when the node was cancelled (directly or because a dependency failed); the node function's exception propagates (`SystemExit`/`KeyboardInterrupt` arrive wrapped in `RuntimeError`).
 - **Description:** Block until the node's result is available and return it.
 
-### `has_result`
+### `succeeded`
 
 ```python
-def has_result(self) -> bool
+def succeeded(self) -> bool
 ```
 
 - **Parameters:** none.
 - **Returns:** `bool` — `True` only when the node completed successfully (done, not cancelled, no exception).
 - **Raises:** nothing.
-- **Description:** Check whether the node has a successful result.
+- **Description:** Check whether the node succeeded.
 
 ### `done`
 
@@ -248,17 +248,17 @@ def close(self) -> None
 
 Supported subclass contract, not public names. These five hooks are stable across minor releases and covered by the contract tests; a subclass may override them. Everything else named with a leading underscore is internal.
 
-`_submit_node` is the base method that locks, handles shutdown, ensures the executor, and calls `_dispatch`; a dispatch failure is settled on the node. `_resolve_arguments` (above) and `_settle` (below) are part of the same contract.
+`_schedule_node` is the base method that locks, handles shutdown, ensures the executor, and calls `_submit_to_executor`; a dispatch failure is settled on the node. `_resolve_arguments` (above) and `_settle_exception` (below) are part of the same contract.
 
 ```python
 def _ensure_executor(self) -> None
-def _dispatch(self, node, executor) -> None
-def _settle(self, exc) -> None
+def _submit_to_executor(self, node, executor) -> None
+def _settle_exception(self, exc) -> None
 ```
 
 - **`_ensure_executor`:** create the executor and store it in `self._executor`. The default creates a bounded `ThreadPoolExecutor`.
-- **`_dispatch`:** hand a ready `node` to `executor`; default `executor.submit(node._run)`. It must settle `node.future` exactly once and must not raise.
-- **`_settle`:** takes `exc`, the exception that failed the node, and settles this node's future with it exactly once; a done or cancelled future is left untouched, and the `concurrent.futures.InvalidStateError` from the cancellation race is swallowed. A `BaseException` (`SystemExit`, `KeyboardInterrupt`) is wrapped as `RuntimeError`. Flow calls it as `node._settle(exc)` for cancellation and bind races. Use it when you hold a `GraphFuture`; when you hold any `concurrent.futures.Future`, call the module-level `settle_exception(future, exc)` instead.
+- **`_submit_to_executor`:** hand a ready `node` to `executor`; default `executor.submit(node._run)`. It must settle `node.future` exactly once and must not raise.
+- **`_settle_exception`:** takes `exc`, the exception that failed the node, and settles this node's future with it exactly once; a done or cancelled future is left untouched, and the `concurrent.futures.InvalidStateError` from the cancellation race is swallowed. A `BaseException` (`SystemExit`, `KeyboardInterrupt`) is wrapped as `RuntimeError`. Flow calls it as `node._settle_exception(exc)` for cancellation and bind races. Use it when you hold a `GraphFuture`; when you hold any `concurrent.futures.Future`, call the module-level `settle_exception(future, exc)` instead.
 
 ---
 
@@ -331,7 +331,7 @@ def settle_exception(future, exc) -> None
 - **Parameters:** `future` — any `concurrent.futures.Future`; `exc` — the exception to settle it with.
 - **Returns:** `None`.
 - **Raises:** nothing; a done or cancelled future is left untouched, and the `concurrent.futures.InvalidStateError` from the cancellation race is swallowed.
-- **Description:** Settle `future` with `normalise_exception(exc)` at most once. Use it when you hold any `concurrent.futures.Future`; when you hold a `GraphFuture`, call its `_settle(exc)` instead. Public by design; the reason is owned by [Futures public interface](/packages/futures/docs/breakdown/02-architecture/public-interface.md).
+- **Description:** Settle `future` with `normalise_exception(exc)` at most once. Use it when you hold any `concurrent.futures.Future`; when you hold a `GraphFuture`, call its `_settle_exception(exc)` instead. Public by design; the reason is owned by [Futures public interface](/packages/futures/docs/breakdown/02-architecture/public-interface.md).
 
 ## Module: `process_future`
 
@@ -415,12 +415,12 @@ def settle_result(future, value) -> bool
 - **Parameters:** `future` — any `concurrent.futures.Future`; `value` — the value to settle it with.
 - **Returns:** `bool` — `True` when the result was set by this call, `False` when the future was already done.
 - **Raises:** nothing; a done or cancelled future is left untouched, and the `concurrent.futures.InvalidStateError` from the cancellation race is swallowed.
-- **Description:** Settle `future` with `value` at most once, the value-side twin of `settle_exception` and used beside it by `chain`. No exception normalisation is applied, because a value is not an exception. Module-level only; it is not in the facade.
+- **Description:** Settle `future` with `value` at most once, the value-side twin of `settle_exception` and used beside it by `forward_settlement`. No exception normalisation is applied, because a value is not an exception. Module-level only; it is not in the facade.
 
-### `chain`
+### `forward_settlement`
 
 ```python
-def chain(source, target)
+def forward_settlement(source, target)
 ```
 
 - **Parameters:** `source` — the future whose settlement is forwarded; `target` — the future that receives it.
@@ -439,21 +439,21 @@ def cancel_pending(futures) -> int
 - **Raises:** nothing.
 - **Description:** Cancel every not-done future in `futures`. Already-done futures are skipped, and a future that settles while the cancel is attempted is skipped without raising.
 
-### `collect`
+### `resolve_containers`
 
 ```python
-def collect(structure, *, resolve=None)
+def resolve_containers(structure, *, resolve=None)
 ```
 
 - **Parameters:** `structure` — a nested `Mapping`/`list`/`tuple`/`set`/`frozenset` of leaves and plain values; `resolve` (keyword-only, optional) — a callable applied to each non-container leaf.
 - **Returns:** the same container shape with every leaf replaced by `resolve(leaf)`. `list` stays a list; a `tuple` stays a tuple, and a namedtuple or a tuple subclass whose constructor accepts the item sequence is rebuilt as its own type, falling back to a plain tuple when that construction fails; `set` and `frozenset` keep their type; any `Mapping`, including a non-dict one such as `MappingProxyType`, becomes a plain `dict`.
 - **Raises:** whatever the resolver raises — by default a future's own exception, including `concurrent.futures.CancelledError`; it propagates.
-- **Description:** Rebuild a container shape from futures that have already been submitted. The default resolver is `Future.result()` for a `concurrent.futures.Future` and the value itself for any other leaf, so `GraphFuture` is not collected; a given `resolve` replaces that hook and is called exactly once per non-container leaf. Values are walked and keys are not, so a dict key is never resolved. Traversal order is deterministic for mappings (insertion order) and sequences (item order); a `set` or `frozenset` has no meaningful iteration order, so which of its members is resolved first is unspecified and must not be relied on.
+- **Description:** Rebuild a container shape from futures that have already been submitted. The default resolver is `Future.result()` for a `concurrent.futures.Future` and the value itself for any other leaf, so `GraphFuture` is not resolved; a given `resolve` replaces that hook and is called exactly once per non-container leaf. Values are walked and keys are not, so a dict key is never resolved. Traversal order is deterministic for mappings (insertion order) and sequences (item order); a `set` or `frozenset` has no meaningful iteration order, so which of its members is resolved first is unspecified and must not be relied on.
 
-### `wait_all`
+### `wait_all_ignoring_errors`
 
 ```python
-def wait_all(futures) -> None
+def wait_all_ignoring_errors(futures) -> None
 ```
 
 - **Parameters:** `futures` — an iterable of futures.

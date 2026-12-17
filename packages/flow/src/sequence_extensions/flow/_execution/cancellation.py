@@ -15,7 +15,7 @@ from collections import deque
 from sequence_extensions.futures.graph_future import GraphFuture
 
 
-def dependency_failure(future):
+def failed_dependency_error(future):
     """The nearest failed dependency's exception behind ``future``, or ``None``.
 
     ``future`` is a cancelled node or a future a node returned.  The walk is

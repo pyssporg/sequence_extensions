@@ -65,22 +65,22 @@ def settle_result_once(value=5, later_value=6):
     return first, second, future.result()
 
 
-def chain_outcomes(result_value=7):
+def forward_settlement_outcomes(result_value=7):
     """Forward a result, an error, and a cancellation to a target future."""
     source = Future()
-    target = mechanics.chain(source, Future())
+    target = mechanics.forward_settlement(source, Future())
     source.set_result(result_value)
 
     failing_source = Future()
-    failing_target = mechanics.chain(failing_source, Future())
+    failing_target = mechanics.forward_settlement(failing_source, Future())
     failing_source.set_exception(ValueError("boom"))
 
     cancelled_source = Future()
-    cancelled_target = mechanics.chain(cancelled_source, Future())
+    cancelled_target = mechanics.forward_settlement(cancelled_source, Future())
     cancelled_source.cancel()
     return {
-        "chain": (target.result(), type(failing_target.exception()).__name__),
-        "chain_cancelled": cancelled_target.cancelled(),
+        "forward_settlement": (target.result(), type(failing_target.exception()).__name__),
+        "forward_settlement_cancelled": cancelled_target.cancelled(),
     }
 
 
@@ -94,10 +94,10 @@ def cancel_pending_count(total=2):
     return cancelled_count, done.result(), [future.cancelled() for future in pending]
 
 
-def collect_structure(values=(1, 2, 3, 4), literal="literal"):
+def resolve_containers_structure(values=(1, 2, 3, 4), literal="literal"):
     """Rebuild a nested container shape with the settled future values."""
     first, second, third, fourth = (_settled(value) for value in values)
-    return mechanics.collect(
+    return mechanics.resolve_containers(
         {
             "first": first,
             "pair": (second, [third, {"leaf": fourth}]),
@@ -106,7 +106,7 @@ def collect_structure(values=(1, 2, 3, 4), literal="literal"):
     )
 
 
-def wait_all_settles(delay=0.01):
+def wait_all_ignoring_errors_settles(delay=0.01):
     """Wait for every future while swallowing failures and cancellations."""
     failed_future = Future()
     failed_future.set_exception(ValueError("boom"))
@@ -120,6 +120,6 @@ def wait_all_settles(delay=0.01):
 
     worker = threading.Thread(target=settle_late, daemon=True)
     worker.start()
-    wait_return = mechanics.wait_all([failed_future, cancelled_future, late])
+    wait_return = mechanics.wait_all_ignoring_errors([failed_future, cancelled_future, late])
     worker.join(timeout=5)
     return wait_return, late.result(), failed_future.done(), cancelled_future.cancelled()

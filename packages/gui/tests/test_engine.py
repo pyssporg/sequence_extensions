@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 
-from seq_ext_gui.contracts import WorkerRequest, to_document
-from seq_ext_gui.engine import _override_from_seed, discover, execute, plan
+from seq_ext_gui.contracts import WorkerRequest, encode_value, to_engine_plan
+from seq_ext_gui.engine import _override_from_plan, discover, execute, plan
 
 RELATIVE_FLOW = '''\
 """Flow that reads a sibling file through a relative path at run time."""
@@ -44,7 +45,7 @@ def test_plan_emits_the_v3_document_shape(sample_project) -> None:
 
     assert result.ok, result.error
     assert result.plan is not None
-    document = to_document(result.plan)
+    document = to_engine_plan(result.plan)
     assert document["schema"] == "flow-plan/3"
     assert "root" not in document
     assert "options" not in document
@@ -93,7 +94,7 @@ def test_plan_imports_a_hand_written_document(sample_project) -> None:
 
     assert result.ok, result.error
     assert result.plan is not None
-    document = to_document(result.plan)
+    document = to_engine_plan(result.plan)
     parameters = {param["name"]: param["value"] for param in document["parameters"]}
     assert parameters["n"] == 3
     assert "options" not in document
@@ -123,7 +124,7 @@ def test_override_targets_the_selected_identity_only(sample_project) -> None:
     fresh = plan(_request(sample_project))
     assert fresh.ok, fresh.error
     assert fresh.plan is not None
-    document = to_document(fresh.plan)
+    document = to_engine_plan(fresh.plan)
     seed = copy.deepcopy(document)
     selected = next(
         node for node in seed["nodes"] if node["name"] == "scale" and node["instance"] == 1
@@ -132,7 +133,7 @@ def test_override_targets_the_selected_identity_only(sample_project) -> None:
     factor["value"] = 10
     selected["policy"]["retries"] = 2
 
-    override, warnings = _override_from_seed(seed, document, {})
+    override, warnings = _override_from_plan(seed, document, {})
 
     assert not warnings
     assert override["nodes"] == [
@@ -150,9 +151,9 @@ def test_override_skips_unchanged_values(sample_project) -> None:
     fresh = plan(_request(sample_project))
     assert fresh.ok, fresh.error
     assert fresh.plan is not None
-    document = to_document(fresh.plan)
+    document = to_engine_plan(fresh.plan)
 
-    override, warnings = _override_from_seed(document, document, {})
+    override, warnings = _override_from_plan(document, document, {})
 
     assert not warnings
     assert "nodes" not in override
@@ -249,6 +250,23 @@ def test_plan_rejects_unknown_root_parameters(sample_project) -> None:
     assert "unknown root parameter" in (result.error or "")
 
 
+def test_encode_value_returns_json_safe_values_and_maps_unsupported_to_none(tmp_path: Path) -> None:
+    present = tmp_path / "data.txt"
+    present.write_text("hi", encoding="utf-8")
+
+    encoded = encode_value(present)
+    assert encoded == {
+        "path": str(present),
+        "sha256": hashlib.sha256(b"hi").hexdigest(),
+    }
+    assert encode_value(3) == 3
+    assert encode_value(None) is None
+    assert encode_value((1, 2)) == [1, 2]
+    assert encode_value({"nested": [True]}) == {"nested": [True]}
+    assert encode_value({1, 2}) is None
+    assert encode_value({"bad": {1, 2}}) is None
+
+
 def test_plan_round_trips_a_path_parameter(sample_project) -> None:
     seed = {
         "schema": "flow-plan/3",
@@ -277,7 +295,7 @@ def test_plan_round_trips_a_path_parameter(sample_project) -> None:
     assert parameter["value"]["path"] == "cases"
     assert parameter["value"]["sha256"] is None
 
-    document = json.loads(json.dumps(to_document(planned.plan)))
+    document = json.loads(json.dumps(to_engine_plan(planned.plan)))
     result = execute(
         WorkerRequest(
             mode="execute",
@@ -307,7 +325,7 @@ def test_flow_file_cwd_resolves_relative_paths(tmp_path: Path) -> None:
             mode="execute",
             flow_file=str(flow),
             flow_name="relative",
-            plan=to_document(planned.plan),
+            plan=to_engine_plan(planned.plan),
         )
     )
 
@@ -424,7 +442,7 @@ def test_execute_maps_flow_failure_to_result(sample_project, tmp_path: Path) -> 
             mode="execute",
             flow_file=str(sample_project.failing),
             flow_name="failing",
-            plan=to_document(planned.plan),
+            plan=to_engine_plan(planned.plan),
             log_dir=str(tmp_path / "logs"),
         )
     )

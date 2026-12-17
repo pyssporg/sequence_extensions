@@ -51,11 +51,11 @@ def _graph_dependencies(node):
     return tuple(dep for dep in node.dependencies if isinstance(dep, GraphFuture))
 
 
-def dependency_graph(futures):
+def dependency_graph(roots):
     """
     Map each reachable node to its direct graph dependencies.
 
-    ``futures`` is a root node or an iterable of root nodes.  The walk is
+    ``roots`` is a root node or an iterable of root nodes.  The walk is
     :func:`iter_postorder`: every reachable node appears exactly once, after
     its dependencies, with the declared argument order preserved, so the
     mapping is deterministic.  Values are tuples, a snapshot of the mutable
@@ -67,8 +67,8 @@ def dependency_graph(futures):
     Raises ``CycleError("dependency cycle detected")`` for a cyclic declared
     graph.
     """
-    roots = [futures] if isinstance(futures, GraphFuture) else futures
-    order = iter_postorder(roots, _graph_dependencies)
+    root_nodes = [roots] if isinstance(roots, GraphFuture) else roots
+    order = iter_postorder(root_nodes, _graph_dependencies)
     return {node: _graph_dependencies(node) for node in order}
 
 

@@ -63,8 +63,8 @@ Worth noticing:
   `passing_scores` filters it by value.
 - `best_record` returns a `KeyValueTuple`, so `.key` / `.value` read better than
   tuple indexing.
-- `doubling_stages` bounds `gen_ext.recursive_gen` with `stop_f`; without it the
-  walk is unbounded unless `iter_f` raises `StopIteration`.
+- `doubling_stages` bounds `gen_ext.iterate` with `continue_when`; without it the
+  walk is unbounded unless `next_func` raises `StopIteration`.
 
 ## Contract and examples
 

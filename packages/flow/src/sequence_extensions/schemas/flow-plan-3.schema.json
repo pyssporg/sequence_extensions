@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/pyssporg/sequence_extensions/schemas/flow-plan-3.schema.json",
   "title": "sequence_extensions flow-plan/3",
-  "description": "Strict flow-plan/3 graph document produced by FlowExecutor.export().",
+  "description": "Strict flow-plan/3 graph document produced by FlowExecutor.export_plan().",
   "type": "object",
   "required": [
     "schema",

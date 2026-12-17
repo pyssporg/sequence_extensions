@@ -34,8 +34,8 @@ def plan_campaign(module: ModuleType, flow_name: str, document: dict, cwd: Path)
     planned = run_flow(module, flow_name=flow_name, document=document, cwd=cwd, plan_only=True)
     return {
         "flow_name": flow_name,
-        "plan_schema": planned.document["schema"],
-        "plan_nodes": len(planned.document["nodes"]),
+        "plan_schema": planned.plan["schema"],
+        "plan_nodes": len(planned.plan["nodes"]),
         "plan_only_run": planned.run,
     }
 

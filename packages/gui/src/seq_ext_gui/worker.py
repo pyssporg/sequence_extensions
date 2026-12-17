@@ -47,14 +47,14 @@ def main(argv: list[str] | None = None) -> int:
             error_type=type(exc).__name__,
             traceback=traceback.format_exc(),
         )
-        _write(result_path, result)
+        _write_result(result_path, result)
         return 1
 
-    _write(result_path, result)
+    _write_result(result_path, result)
     return 0
 
 
-def _write(path: Path, result: WorkerResult) -> None:
+def _write_result(path: Path, result: WorkerResult) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(result.model_dump_json(by_alias=True, indent=2), encoding="utf-8")
 

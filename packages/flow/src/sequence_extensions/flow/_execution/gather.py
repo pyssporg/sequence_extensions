@@ -5,9 +5,9 @@ from __future__ import annotations
 import concurrent.futures
 from collections.abc import Mapping
 
-from sequence_extensions.futures.mechanics import collect
+from sequence_extensions.futures.mechanics import resolve_containers
 
-from .._config.context import current_run
+from .._config.context import current_context
 from .._graph import FlowNode
 
 _MAX_CONTAINER_DEPTH = 200
@@ -19,7 +19,7 @@ def is_dependency(value) -> bool:
     return isinstance(value, (FlowNode, GraphFuture, concurrent.futures.Future))
 
 
-def _contains_future(value, _seen=None, _depth: int = 0) -> bool:
+def _contains_dependency(value, _seen=None, _depth: int = 0) -> bool:
     if is_dependency(value):
         return True
     if _depth >= _MAX_CONTAINER_DEPTH:
@@ -32,7 +32,7 @@ def _contains_future(value, _seen=None, _depth: int = 0) -> bool:
             return False
         _seen.add(marker)
         try:
-            return any(_contains_future(v, _seen, _depth + 1) for v in value.values())
+            return any(_contains_dependency(v, _seen, _depth + 1) for v in value.values())
         finally:
             _seen.discard(marker)
     if isinstance(value, (list, tuple, set, frozenset)):
@@ -43,7 +43,7 @@ def _contains_future(value, _seen=None, _depth: int = 0) -> bool:
             return False
         _seen.add(marker)
         try:
-            return any(_contains_future(v, _seen, _depth + 1) for v in value)
+            return any(_contains_dependency(v, _seen, _depth + 1) for v in value)
         finally:
             _seen.discard(marker)
     return False
@@ -75,26 +75,29 @@ def _enter_gather(value, _seen, _depth):
     return _seen, marker
 
 
-def _plan(value, items, _seen=None, _depth: int = 0):
+def _scan_template(value, items, _seen=None, _depth: int = 0):
     if is_dependency(value):
         items.append(value)
         return _Slot(len(items) - 1)
     if isinstance(value, Mapping):
         _seen, marker = _enter_gather(value, _seen, _depth)
         try:
-            return {key: _plan(item, items, _seen, _depth + 1) for key, item in value.items()}
+            return {
+                key: _scan_template(item, items, _seen, _depth + 1)
+                for key, item in value.items()
+            }
         finally:
             _seen.discard(marker)
     if isinstance(value, list):
         _seen, marker = _enter_gather(value, _seen, _depth)
         try:
-            return [_plan(item, items, _seen, _depth + 1) for item in value]
+            return [_scan_template(item, items, _seen, _depth + 1) for item in value]
         finally:
             _seen.discard(marker)
     if isinstance(value, tuple):
         _seen, marker = _enter_gather(value, _seen, _depth)
         try:
-            planned = [_plan(item, items, _seen, _depth + 1) for item in value]
+            planned = [_scan_template(item, items, _seen, _depth + 1) for item in value]
         finally:
             _seen.discard(marker)
         if hasattr(value, "_fields"):
@@ -106,7 +109,7 @@ def _plan(value, items, _seen=None, _depth: int = 0):
     if isinstance(value, (set, frozenset)):
         _seen, marker = _enter_gather(value, _seen, _depth)
         try:
-            return type(value)(_plan(item, items, _seen, _depth + 1) for item in value)
+            return type(value)(_scan_template(item, items, _seen, _depth + 1) for item in value)
         finally:
             _seen.discard(marker)
     return value
@@ -116,12 +119,12 @@ def _fill(template, values):
     def resolve(item):
         return values[item.index] if isinstance(item, _Slot) else item
 
-    return collect(template, resolve=resolve)
+    return resolve_containers(template, resolve=resolve)
 
 
 def gather(value):
     """Return a node handle for ``value`` with its futures replaced by results."""
-    ctx = current_run()
+    ctx = current_context()
     if ctx is None or ctx.graph is None:
         raise RuntimeError("gather() requires an active flow graph")
     if is_dependency(value):
@@ -131,7 +134,7 @@ def gather(value):
         if not isinstance(value, (list, tuple, Mapping, set, frozenset)):
             value = list(value)
         deps = []
-        template = _plan(value, deps)
+        template = _scan_template(value, deps)
     node = ctx.graph._gather_node(template, deps, ctx)
     ctx.executor._on_submitted(node, ctx)
     return node

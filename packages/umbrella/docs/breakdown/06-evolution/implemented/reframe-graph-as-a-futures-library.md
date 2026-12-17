@@ -24,10 +24,10 @@ The `futures` package presents itself as the futures library: the place that wra
 | Name | Contract |
 | --- | --- |
 | `run_with_timeout` | run callable in daemon thread to deadline; report result, error, or timeout |
-| `chain` | forward a future's result into another future, exactly once |
+| `forward_settlement` | forward a future's result into another future, exactly once |
 | `cancel_pending` | cancel not-done futures, swallowing the cancellation race |
-| `collect` | rebuild a container shape from a list of futures, in order |
-| `wait_all` | wait for every future, swallowing recorded failures |
+| `resolve_containers` | rebuild a container shape from a list of futures, in order |
+| `wait_all_ignoring_errors` | wait for every future, swallowing recorded failures |
 | `settle_exception` | settle a future once, unchanged |
 
 `ProcessFuture` is the seventh: one bounded attempt in a child process. Stays in `flow`: policy precedence, run identity and attempt-record assembly, the run log, the verdict, dependency-cause derivation, plan/override/reset/export, and process-child record replay. The attempt loop, backoff scheduling, timeout, process kill, and attempt callbacks live in `GraphFuture` and `ProcessFuture`.

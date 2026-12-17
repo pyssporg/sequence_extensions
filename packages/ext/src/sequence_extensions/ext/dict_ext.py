@@ -81,7 +81,7 @@ class dict_ext(dict):
         for key, value in self.items():
             func(key, value)
 
-    def to_list(self) -> list[list[Any]]:
+    def to_items(self) -> list[list[Any]]:
         """
         [[key, value],..]
         """
@@ -143,7 +143,7 @@ class dict_ext(dict):
         """
         return tuple(KeyValueTuple(key, value) for key, value in self.items())
 
-    def get_key_from_value(self, value: Any) -> list[Any]:
+    def get_keys_from_value(self, value: Any) -> list[Any]:
         """
         Iterate over dict to find all keys corresponding to the value
         A list of all keys will be returned
@@ -175,13 +175,6 @@ class dict_ext(dict):
         t = (reduce(f, t),)
         return type(self)(t)
 
-    def extend(self, other: dict) -> "dict_ext":
-        """
-        Return a new dict_ext merging other into this one; on key conflicts,
-        other's value wins (like dict union).
-        """
-        return type(self)({**self, **other})
-
     def union(self, other: dict) -> "dict_ext":
         """
         Return a new dict_ext with the entries of both dicts (dict union `self | other`).
@@ -206,7 +199,7 @@ class dict_ext(dict):
         """
         results = self.filter(func) if func is not None else self
 
-        return KeyValueTuple(*results.to_list()[0])
+        return KeyValueTuple(*results.to_items()[0])
 
     def last(self, func: Callable[[Any, Any], bool] | None = None) -> KeyValueTuple:
         """
@@ -218,7 +211,7 @@ class dict_ext(dict):
         """
         results = self.filter(func) if func is not None else self
 
-        return KeyValueTuple(*results.to_list()[-1])
+        return KeyValueTuple(*results.to_items()[-1])
 
     def all(self, func: Callable[[Any, Any], bool] | None = None) -> bool:
         """

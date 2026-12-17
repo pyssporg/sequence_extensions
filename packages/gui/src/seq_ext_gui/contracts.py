@@ -33,7 +33,7 @@ def annotate_param(
     return annotated
 
 
-def to_document(plan_dict: dict[str, Any]) -> dict[str, Any]:
+def to_engine_plan(plan_dict: dict[str, Any]) -> dict[str, Any]:
     """Return a deep copy of *plan_dict* with GUI-only annotations stripped."""
     document = copy.deepcopy(plan_dict)
     document["parameters"] = [_strip_param(param) for param in document.get("parameters", ())]
@@ -150,7 +150,7 @@ class WorkerResult(BaseModel):
 
     @field_validator("plan", mode="before")
     @classmethod
-    def _plan_is_a_mapping(cls, value: Any) -> Any:
+    def _normalise_plan_field(cls, value: Any) -> Any:
         if value is not None and not isinstance(value, dict):
             raise ValueError("plan must be a JSON object")
         return None if value is None else _normalise_plan(value)
@@ -216,23 +216,24 @@ def _file_sha256(path: Path) -> str | None:
     return digest.hexdigest()
 
 
-def encode_value(value: Any) -> tuple[Any, bool, str | None]:
-    """Return ``(json_value, editable, note)`` for a raw Python value.
+def encode_value(value: Any) -> Any:
+    """Return the JSON-safe value for a raw Python value.
 
     ``Path`` follows the engine's JSON-safe plan form (``{"path": ...,
     "sha256": ...}``) so an exported plan can be reconstructed by
-    ``FlowExecutor.construct(..., plan=...)``.
+    ``FlowExecutor.construct(..., plan=...)``.  Values that cannot be
+    represented, including containers holding non-JSON values, become ``None``.
     """
     if isinstance(value, Path):
-        return {"path": str(value), "sha256": _file_sha256(value)}, True, None
+        return {"path": str(value), "sha256": _file_sha256(value)}
     if value is None or isinstance(value, bool | int | float | str):
-        return value, True, None
+        return value
     if isinstance(value, list | tuple | dict):
         try:
-            return json.loads(json.dumps(value)), True, None
+            return json.loads(json.dumps(value))
         except (TypeError, ValueError):
-            return None, False, f"unsupported value type: {type(value).__name__}"
-    return None, False, f"unsupported value type: {type(value).__name__}"
+            return None
+    return None
 
 
 def decode_value(value: Any, type_hint: str) -> Any:

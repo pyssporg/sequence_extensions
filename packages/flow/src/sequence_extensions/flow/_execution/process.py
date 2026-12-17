@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from sequence_extensions.futures import normalise_exception
 
-from .._config.context import RunContext, execution_scope
+from .._config.context import FlowContext, execution_scope
 from .._recording.attempts import attempt_record
 from .._recording.records import utcnow
 
@@ -32,7 +32,7 @@ class _Identity:
         self.instance = int(instance)
 
 
-def _unwrap_child(value):
+def _unwrap_child_result(value):
     while isinstance(value, _ChildResult):
         value = value.value
     return value
@@ -59,15 +59,15 @@ class _ChildFailure(Exception):
         return (_ChildFailure, (self.error, self.records, self.draft))
 
 
-def _process_entry(header, *args, **kwargs):
+def _run_child_attempt(header, *args, **kwargs):
     """Picklable target run inside a fresh child for exactly one attempt."""
     threading.current_thread().name = f"proc-{multiprocessing.current_process().name}"
     node_fn = header["node_fn"]
-    args = tuple(_unwrap_child(arg) for arg in args)
-    kwargs = {key: _unwrap_child(value) for key, value in kwargs.items()}
+    args = tuple(_unwrap_child_result(arg) for arg in args)
+    kwargs = {key: _unwrap_child_result(value) for key, value in kwargs.items()}
     path = tuple(header["path"])
     sink = _RecordBuffer(header.get("summary", False))
-    ctx = RunContext(
+    ctx = FlowContext(
         run_id=header["run_id"],
         node_name=header.get("run_name"),
         graph=None,
@@ -126,9 +126,9 @@ def _process_entry(header, *args, **kwargs):
         if error is not None:
             draft = _record("error", record_error=error)
             raise _ChildFailure(error=error, records=sink.records, draft=draft)
-        from .gather import _contains_future
+        from .gather import _contains_dependency
 
-        if _contains_future(value):
+        if _contains_dependency(value):
             error = RuntimeError("a process worker cannot return a live future")
             draft = _record("error", record_error=error)
             raise _ChildFailure(error=error, records=sink.records, draft=draft)

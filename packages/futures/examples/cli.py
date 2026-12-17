@@ -79,10 +79,10 @@ def _run_mechanics() -> dict:
         **mechanics.run_with_timeout_states(),
         **mechanics.errors_as_values_results(),
         "settle_result": mechanics.settle_result_once(),
-        **mechanics.chain_outcomes(),
+        **mechanics.forward_settlement_outcomes(),
         "cancel_pending": mechanics.cancel_pending_count(),
-        "collected": mechanics.collect_structure(),
-        "wait_all": mechanics.wait_all_settles(),
+        "resolve_containers": mechanics.resolve_containers_structure(),
+        "wait_all_ignoring_errors": mechanics.wait_all_ignoring_errors_settles(),
     }
 
 

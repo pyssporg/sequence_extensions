@@ -29,7 +29,7 @@ The author declares which steps are cheap and side-effect-free enough to open du
 4. Opening an expensive step blocks the inspection until it finishes.
 5. A wrongly declared step runs its side effects, because nothing verifies the declaration.
 
-**The evidence** is `packages/flow/tests/test_plan_document.py::test_auto_resolve_export_and_load` (declared `auto_resolve` nodes open during `resolve`), `test_set_auto_resolve_marks_only_one_node` (one chosen occurrence opens while the other stays unopened), and `test_override_propagated_parameter_and_reset` (resolving one node opens its prerequisite closure, then a wider `resolve` opens more).
+**The evidence** is `packages/flow/tests/test_plan_document.py::test_auto_resolve_export_plan_and_load` (declared `auto_resolve` nodes open during `resolve`), `test_enable_auto_resolve_marks_only_one_node` (one chosen occurrence opens while the other stays unopened), and `test_override_propagated_parameter_and_reset_overrides` (resolving one node opens its prerequisite closure, then a wider `resolve` opens more).
 
 **Where it fits.** It applies to (Inspect a flow before a run) `CP-045`.
 

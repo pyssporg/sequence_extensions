@@ -22,33 +22,34 @@ class gen_ext:
         return list(generator)
 
     @staticmethod
-    def recursive_gen(
+    def iterate(
         item: T,
-        iter_f: Callable[[T], T],
-        stop_f: Callable[[T], bool] | None = None,
+        next_func: Callable[[T], T],
+        continue_when: Callable[[T], bool] | None = None,
     ) -> Iterator[T]:
         """Iteratively walk a chain of items, yielding each next item.
 
-        Starting from ``item``, repeatedly applies ``iter_f`` to obtain the
-        next item and yields it. The walk continues until ``stop_f`` returns
-        False for a next item, or forever if ``stop_f`` is None.
+        Starting from ``item``, repeatedly applies ``next_func`` to obtain the
+        next item and yields it. The walk continues while ``continue_when``
+        returns True for the next item, or forever if ``continue_when`` is
+        None.
 
         Args:
             item: The starting item (not yielded itself).
-            iter_f: Function mapping the current item to the next item.
-            stop_f: Keep-going predicate on the *next* item: return True to
-                continue, False to stop. Default None means never stop —
-                callers must always pass a stop_f, or bound the walk with
-                itertools.islice/takewhile.
+            next_func: Function mapping the current item to the next item.
+            continue_when: Continue predicate on the *next* item: return True
+                to continue, False to stop. Default None means never stop —
+                callers must always pass a continue_when, or bound the walk
+                with itertools.islice/takewhile.
 
         Returns:
             An iterator over the yielded items.
         """
         while True:
             try:
-                item = iter_f(item)
+                item = next_func(item)
             except StopIteration:
                 return
-            if stop_f is not None and not stop_f(item):
+            if continue_when is not None and not continue_when(item):
                 return
             yield item

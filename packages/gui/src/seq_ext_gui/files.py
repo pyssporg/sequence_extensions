@@ -19,7 +19,7 @@ class ProjectFiles:
     def set_root(self, root: Path) -> None:
         self.root = Path(root).expanduser().resolve()
 
-    def resolve(self, path: str | Path | None, *, must_exist: bool = False) -> Path:
+    def confine(self, path: str | Path | None, *, must_exist: bool = False) -> Path:
         raw = Path(path) if path not in (None, "") else Path()
         candidate = raw if raw.is_absolute() else self.root / raw
         try:
@@ -37,7 +37,7 @@ class ProjectFiles:
         return "" if rel == Path(".") else rel.as_posix()
 
     def tree(self, path: str | Path | None = "") -> TreeResponse:
-        directory = self.resolve(path, must_exist=True)
+        directory = self.confine(path, must_exist=True)
         if not directory.is_dir():
             raise ValueError(f"not a directory: {path!r}")
 
@@ -92,7 +92,7 @@ class ProjectFiles:
         )
 
     def read(self, path: str | Path) -> FileContent:
-        target = self.resolve(path, must_exist=True)
+        target = self.confine(path, must_exist=True)
         if not target.is_file() or target.suffix not in TREE_SUFFIXES:
             raise ValueError(f"not a readable .py/.json file: {path!r}")
         try:

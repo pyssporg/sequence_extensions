@@ -15,7 +15,7 @@ The maintainer verifying the graph/executor split uses this item to see the work
 
 ---
 
-The worked example constructs a flow with `max_workers=1` and `plan=None`, resolves the `auto_resolve` frontier, finds `train`, and resolves it as a transient closure. The graph starts from the shared campaign definitions in (Shared flow campaign graph definitions) `IMP-045`. It then marks `train` with `set_auto_resolve`, overrides `epochs` to 5, resolves the graph, exports `inspection-plan.json`, and runs the graph. The export writes `inspection-plan.json`, and the final `run` executes the graph after the `epochs` override.
+The worked example constructs a flow with `max_workers=1` and `plan=None`, resolves the `auto_resolve` frontier, finds `train`, and resolves it as a transient closure. The graph starts from the shared campaign definitions in (Shared flow campaign graph definitions) `IMP-045`. It then marks `train` with `enable_auto_resolve`, overrides `epochs` to 5, resolves the graph, exports `inspection-plan.json`, and runs the graph. The export writes `inspection-plan.json`, and the final `run` executes the graph after the `epochs` override.
 
 ```python
 with FlowExecutor(max_workers=1) as flow:
@@ -23,9 +23,9 @@ with FlowExecutor(max_workers=1) as flow:
     flow.resolve(graph)  # auto_resolve frontier
     train = graph.find("train")
     flow.resolve(graph, train)  # transient, runs the closure
-    flow.set_auto_resolve(graph, train)
+    flow.enable_auto_resolve(graph, train)
     flow.override(graph, train, params={"epochs": 5})
     flow.resolve(graph)
-    flow.export(graph, "inspection-plan.json")
+    flow.export_plan(graph, "inspection-plan.json")
     run = flow.run(graph)
 ```

@@ -23,6 +23,6 @@ The change is implemented: plan binding validates node parameter names against t
 
 Risk: a plan that only worked because a `**kwargs` body swallowed a key is affected only when the signature does not declare `**kwargs`. The residual difference from the original acceptance is that the plan error names the parameter and node, not the occurrence's path/instance identity, and it fails at plan binding before execution rather than at injection.
 
-Acceptance: a key absent from both the signature and `**kwargs` raises before execution with node and key named, and the node body does not run; a `**kwargs` node still accepts it; plans produced by `FlowExecutor.export` and parameter edits made through `override` are unaffected.
+Acceptance: a key absent from both the signature and `**kwargs` raises before execution with node and key named, and the node body does not run; a `**kwargs` node still accepts it; plans produced by `FlowExecutor.export_plan` and parameter edits made through `override` are unaffected.
 
 Proposed status: implemented, so this item moves to `implemented/`; status is left `selected` pending the owner's move.

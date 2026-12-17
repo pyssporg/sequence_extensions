@@ -20,9 +20,9 @@ To save and load an inspection plan, export carries scope, parameters, and polic
 ```python
 with FlowExecutor(max_workers=1) as flow:
     graph = flow.construct(campaign, 2)
-    flow.set_auto_resolve(graph, graph.find("expand"))
+    flow.enable_auto_resolve(graph, graph.find("expand"))
     flow.resolve(graph)
-    plan = flow.export(graph)
+    plan = flow.export_plan(graph)
     assert plan["schema"] == "flow-plan/3"
     assert all("value" not in param for node in plan["nodes"] for param in node["params"])
     assert any(node["auto_resolve"] for node in plan["nodes"])

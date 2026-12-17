@@ -29,7 +29,7 @@ A caller may need a result now, may be willing to wait only a short time, and ma
 4. Completion, cancellation, and the successful-value check agree with the step's actual state.
 5. A callback registered before completion runs once when the step finishes.
 
-**The evidence** is `packages/futures/tests/test_graph_future.py:166` (`test_exception`), `:257` (`test_pool_result_timeout_param`), `:559` (`test_result_timeout`), `:501` (`test_future_passthroughs`), `:487` (`test_has_result`), `:457` (`test_has_result_false_after_exception`), and `:344` (`test_pool_shutdown_with_pending_nodes`).
+**The evidence** is `packages/futures/tests/test_graph_future.py:166` (`test_exception`), `:257` (`test_pool_result_timeout_param`), `:559` (`test_result_timeout`), `:501` (`test_future_passthroughs`), `:487` (`test_succeeded`), `:457` (`test_succeeded_false_after_exception`), and `:344` (`test_pool_shutdown_with_pending_nodes`).
 
 **Where it fits.** Producing the step being inspected is (Evaluate a dependency graph) `CP-066`; a step that forwards another result is (Chain a returned future) `CP-067`; cancellation scope is (Keep pools isolated and graphs acyclic) `CP-069`.
 

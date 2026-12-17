@@ -11,14 +11,14 @@ from .._recording.records import skipped_record, utcnow
 from .attempt import (
     _dependency_identities_for_log,
     _patch_child_record,
-    _pending_record,
+    _pending_node_record,
     _unwrap,
 )
-from .cancellation import dependency_failure
+from .cancellation import failed_dependency_error
 from .process import _ChildFailure, _ChildResult
 
 
-def _dependency_failure_node(node, pass_):
+def _dependency_error_for_node(node, pass_):
     """Nearest failed argument dependency's exception behind ``node``."""
     pending = list(node._argument_deps())
     seen = set()
@@ -80,7 +80,7 @@ def _finalize_pending(node, pass_, inner, group):
         ended = state.ended or utcnow()
         clock_end = state.clock_end if state.clock_end is not None else time.perf_counter()
         group.entries.append(
-            _pending_record(
+            _pending_node_record(
                 pass_.ctx,
                 node,
                 state,
@@ -104,7 +104,7 @@ def _finalize_pending(node, pass_, inner, group):
             exc = concurrent.futures.CancelledError()
         if exc is None:
             group.entries.append(
-                _pending_record(
+                _pending_node_record(
                     pass_.ctx,
                     node,
                     state,
@@ -119,9 +119,9 @@ def _finalize_pending(node, pass_, inner, group):
         cause = None
         returned = state.returned
         if isinstance(returned, GraphFuture):
-            cause = dependency_failure(returned)
+            cause = failed_dependency_error(returned)
         if cause is None:
-            cause = _dependency_failure_node(node, pass_)
+            cause = _dependency_error_for_node(node, pass_)
         if cause is None and isinstance(exc, concurrent.futures.CancelledError):
             for ref in node._return_refs:
                 if ref in pass_.final_errors:
@@ -139,7 +139,7 @@ def _finalize_pending(node, pass_, inner, group):
             and pass_.ctx.cancelled.is_set()
         ):
             group.entries.append(
-                _pending_record(
+                _pending_node_record(
                     pass_.ctx,
                     node,
                     state,
@@ -157,7 +157,7 @@ def _finalize_pending(node, pass_, inner, group):
         error = normalise_exception(error)
         pass_.final_errors[node] = error
         group.entries.append(
-            _pending_record(
+            _pending_node_record(
                 pass_.ctx,
                 node,
                 state,
@@ -220,7 +220,7 @@ def finalize_run(graph, pass_, *, run_failed=False):
         inner = root_future.future
         if inner.cancelled():
             if not pass_.ctx.cancelled.is_set():
-                cause = _dependency_failure_node(root, pass_)
+                cause = _dependency_error_for_node(root, pass_)
                 error = cause or concurrent.futures.CancelledError()
         elif inner.done():
             exc = inner.exception()
@@ -229,7 +229,7 @@ def finalize_run(graph, pass_, *, run_failed=False):
                     exc = exc.error
                 exc = normalise_exception(exc)
                 if isinstance(exc, concurrent.futures.CancelledError):
-                    cause = _dependency_failure_node(root, pass_)
+                    cause = _dependency_error_for_node(root, pass_)
                     if cause is None and root in pass_.final_errors:
                         cause = pass_.final_errors[root]
                     exc = cause or exc
@@ -252,7 +252,7 @@ def finalize_run(graph, pass_, *, run_failed=False):
     return result_value, error
 
 
-def ordered_records(graph, pass_, *, run_failed):
+def ordered_node_records(graph, pass_, *, run_failed):
     lines = []
     ordered_nodes = [
         node
@@ -281,7 +281,7 @@ def ordered_records(graph, pass_, *, run_failed):
         ):
             continue
         if inner is not None and inner.cancelled():
-            cause = _dependency_failure_node(node, pass_)
+            cause = _dependency_error_for_node(node, pass_)
             if cause is not None:
                 reason, err = "dependency failed", cause
             elif pass_.ctx.cancelled.is_set():
@@ -328,7 +328,7 @@ def failed_node_paths(graph, pass_):
             if inner.done():
                 if inner.cancelled():
                     if not pass_.ctx.cancelled.is_set():
-                        cause = _dependency_failure_node(node, pass_)
+                        cause = _dependency_error_for_node(node, pass_)
                         if cause is not None:
                             out.add(tuple(node.path))
                     continue

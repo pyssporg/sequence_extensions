@@ -172,7 +172,7 @@ def test_exception():
         # future state after the exception
         assert future_1.done() is True
         assert future_1.exception() is not None
-        assert future_1.has_result() is False
+        assert future_1.succeeded() is False
 
 
 def test_unbound_node_fn_never_called():
@@ -255,7 +255,7 @@ def test_pool_rejects_invalid_max_workers():
 
 
 def test_pool_result_timeout_param():
-    """GraphPool.result(gf, wait_timeout=None) — wait_timeout param exists and works."""
+    """GraphPool.result(graph_future, wait_timeout=None) — wait_timeout exists and works."""
     with GraphPool(max_workers=2) as p:
         gf = GraphFuture(lambda: (time.sleep(0.2), 42)[1])
         with pytest.raises(_TIMEOUT_ERRORS):
@@ -329,8 +329,8 @@ def test_bind_raises_on_cycle():
 
 def test_bind_never_raises_settled_nodes_exception():
     """A pure bind: a node that fails before the bind call must not raise
-    through bind() — unlike result(gf, wait_timeout=0), which replays the
-    node's own exception."""
+    through bind() — unlike result(graph_future, wait_timeout=0), which replays
+    the node's own exception."""
     with GraphPool(max_workers=2) as p:
         boom = GraphFuture(_instantly_raises)
         p.bind(boom)
@@ -375,7 +375,7 @@ def test_chained_inner_future_raising():
             p.result(outer)
         assert outer.done() is True
         assert outer.exception() is not None
-        assert outer.has_result() is False
+        assert outer.succeeded() is False
 
 
 def test_body_may_return_a_plain_future():
@@ -463,13 +463,13 @@ def test_double_wire_double_submit_idempotent():
         assert len(calls) == 1
 
 
-def test_has_result_false_after_exception():
+def test_succeeded_false_after_exception():
     gf = GraphFuture(fn_exception, 1)
     with GraphPool(max_workers=2) as p:
         with pytest.raises(RuntimeError):
             p.result(gf)
     assert gf.done() is True
-    assert gf.has_result() is False
+    assert gf.succeeded() is False
 
 
 def test_graph_future_pool_smoke():
@@ -493,12 +493,12 @@ def test_set_name():
     assert gf.name == "my_node"
 
 
-def test_has_result():
+def test_succeeded():
     gf = GraphFuture(lambda: 1)
-    assert gf.has_result() is False
+    assert gf.succeeded() is False
     with GraphPool(max_workers=2) as p:
         p.result(gf)
-    assert gf.has_result() is True
+    assert gf.succeeded() is True
 
 
 def test_str_repr_contain_name():
@@ -619,7 +619,7 @@ def test_dependent_of_a_failed_node_is_cancelled():
             dependent.exception(wait_timeout=2)
         assert dependent.done() is True
         assert dependent.cancelled() is True
-        assert dependent.has_result() is False
+        assert dependent.succeeded() is False
         assert settled.wait(2) is True
         assert seen == [dependent.future]
     assert ran == []
@@ -695,7 +695,7 @@ class _ConstructOnlyPool(GraphPool):
     def _ensure_executor(self):
         return
 
-    def _dispatch(self, node, executor):
+    def _submit_to_executor(self, node, executor):
         self.dispatched.append(node)
 
 

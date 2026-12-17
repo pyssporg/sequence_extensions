@@ -145,7 +145,7 @@ def test_prepare_plan_rejects_unknown_node_parameter_and_accepts_varkw(tmp_path)
 
     with FlowExecutor(log=None) as flow:
         graph = flow.construct(root)
-        plan = flow.export(graph)
+        plan = flow.export_plan(graph)
         leaf_entry = next(n for n in plan["nodes"] if n["name"] == "leaf")
         leaf_entry["params"].append(
             {"name": "nope", "type": "", "required": False, "default": None, "value": 1}
@@ -154,7 +154,7 @@ def test_prepare_plan_rejects_unknown_node_parameter_and_accepts_varkw(tmp_path)
             flow.construct(root, plan=plan)
 
         graph2 = flow.construct(loose_root)
-        plan2 = flow.export(graph2)
+        plan2 = flow.export_plan(graph2)
         loose_entry = next(n for n in plan2["nodes"] if n["name"] == "loose")
         loose_entry["params"].append(
             {"name": "extra", "type": "", "required": False, "default": None, "value": 2}

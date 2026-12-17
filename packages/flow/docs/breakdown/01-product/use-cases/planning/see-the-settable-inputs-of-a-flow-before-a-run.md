@@ -27,8 +27,8 @@ input surface with type, required flag, and default, without naming a dependency
    runs) `CP-031`.
 
 **Evidence.** `packages/flow/tests/test_plan_document.py:46` has
-`test_export_is_flow_plan_3_without_executor_settings`; `packages/flow/tests/test_plan_document.py:78` has
-`test_export_values_true_keeps_node_values_and_read_only_reasons`; `:139` has
+`test_export_plan_is_flow_plan_3_without_executor_settings`; `packages/flow/tests/test_plan_document.py:78` has
+`test_export_plan_values_true_keeps_node_values_and_read_only_reasons`; `:139` has
 `test_construct_plan_rejects_unknown_input_node_setting_and_missing_required`;
 `packages/flow/tests/test_plan_schema.py:33` covers published schema validation.
 

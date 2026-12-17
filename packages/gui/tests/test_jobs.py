@@ -42,7 +42,7 @@ def terminal_status(manager: JobManager, job_id: str):
 def test_execute_job_succeeds(tmp_path: Path, fake_worker: Path) -> None:
     async def run() -> None:
         manager = make_manager(tmp_path, fake_worker)
-        job_id = await manager.start(JobRequest(flow_file="flow.py"))
+        job_id = await manager.start_execute(JobRequest(flow_file="flow.py"))
         assert manager.status(job_id) is not None
 
         status = await wait_for(lambda: terminal_status(manager, job_id))
@@ -70,7 +70,7 @@ def test_execute_job_succeeds(tmp_path: Path, fake_worker: Path) -> None:
 def test_stream_replays_remaining_records(tmp_path: Path, fake_worker: Path) -> None:
     async def run() -> None:
         manager = make_manager(tmp_path, fake_worker)
-        job_id = await manager.start(JobRequest(flow_file="flow.py"))
+        job_id = await manager.start_execute(JobRequest(flow_file="flow.py"))
         await wait_for(lambda: terminal_status(manager, job_id))
 
         full = [event async for event in manager.stream(job_id)]
@@ -88,7 +88,7 @@ def test_stream_replays_remaining_records(tmp_path: Path, fake_worker: Path) -> 
 def test_failed_result_marks_job_failed(tmp_path: Path, fake_worker: Path) -> None:
     async def run() -> None:
         manager = make_manager(tmp_path, fake_worker)
-        job_id = await manager.start(JobRequest(flow_file="fail.py"))
+        job_id = await manager.start_execute(JobRequest(flow_file="fail.py"))
         status = await wait_for(lambda: terminal_status(manager, job_id))
         assert status.state == "failed"
         assert status.error == "boom"
@@ -100,7 +100,7 @@ def test_failed_result_marks_job_failed(tmp_path: Path, fake_worker: Path) -> No
 def test_cancel_kills_and_is_idempotent(tmp_path: Path, fake_worker: Path) -> None:
     async def run() -> None:
         manager = make_manager(tmp_path, fake_worker, job_timeout=60.0)
-        job_id = await manager.start(JobRequest(flow_file="slow.py"))
+        job_id = await manager.start_execute(JobRequest(flow_file="slow.py"))
         await wait_for(lambda: manager.status(job_id).state == "running")
 
         first = await manager.cancel(job_id)
@@ -122,7 +122,7 @@ def test_cancel_kills_and_is_idempotent(tmp_path: Path, fake_worker: Path) -> No
 def test_shutdown_cancels_unfinished_jobs(tmp_path: Path, fake_worker: Path) -> None:
     async def run() -> None:
         manager = make_manager(tmp_path, fake_worker, job_timeout=60.0)
-        job_id = await manager.start(JobRequest(flow_file="slow.py"))
+        job_id = await manager.start_execute(JobRequest(flow_file="slow.py"))
         await wait_for(lambda: manager.status(job_id).state == "running")
 
         await manager.shutdown()
@@ -139,7 +139,7 @@ def test_shutdown_cancels_unfinished_jobs(tmp_path: Path, fake_worker: Path) -> 
 def test_cancel_finished_job_is_a_noop(tmp_path: Path, fake_worker: Path) -> None:
     async def run() -> None:
         manager = make_manager(tmp_path, fake_worker)
-        job_id = await manager.start(JobRequest(flow_file="flow.py"))
+        job_id = await manager.start_execute(JobRequest(flow_file="flow.py"))
         status = await wait_for(lambda: terminal_status(manager, job_id))
         assert status.state == "succeeded"
         again = await manager.cancel(job_id)
@@ -151,7 +151,7 @@ def test_cancel_finished_job_is_a_noop(tmp_path: Path, fake_worker: Path) -> Non
 def test_job_timeout_marks_failed(tmp_path: Path, fake_worker: Path) -> None:
     async def run() -> None:
         manager = make_manager(tmp_path, fake_worker, job_timeout=0.3)
-        job_id = await manager.start(JobRequest(flow_file="slow.py"))
+        job_id = await manager.start_execute(JobRequest(flow_file="slow.py"))
         status = await wait_for(
             lambda: terminal_status(manager, job_id),
             timeout=10.0,
@@ -195,7 +195,7 @@ def test_execute_worker_crash_marks_failed(tmp_path: Path) -> None:
             root,
             worker_cmd=[sys.executable, "-c", "import sys; sys.exit(3)"],
         )
-        job_id = await manager.start(JobRequest(flow_file="flow.py"))
+        job_id = await manager.start_execute(JobRequest(flow_file="flow.py"))
         status = await wait_for(lambda: terminal_status(manager, job_id))
         assert status.state == "failed"
         assert status.error is not None and "exited with code 3" in status.error
@@ -239,7 +239,9 @@ def test_request_file_is_worker_contract(tmp_path: Path, fake_worker: Path) -> N
             "nodes": [],
             "edges": [],
         }
-        job_id = await manager.start(JobRequest(flow_file="flow.py", flow_name="root", plan=plan))
+        job_id = await manager.start_execute(
+            JobRequest(flow_file="flow.py", flow_name="root", plan=plan)
+        )
         status = await wait_for(lambda: terminal_status(manager, job_id))
         request = json.loads((Path(status.log_dir).parent / "request.json").read_text())
         assert request["mode"] == "execute"

@@ -43,10 +43,10 @@ def _format_sse(event: str, data: dict[str, Any], event_id: int | None = None) -
     return "\n".join(lines) + "\n\n"
 
 
-def _confined_job(files: ProjectFiles, payload: JobRequest) -> JobRequest:
+def _resolve_job_flow_file(files: ProjectFiles, payload: JobRequest) -> JobRequest:
     # model_copy keeps ``model_fields_set`` so the worker can tell an absent
     # optional field from one explicitly set to None.
-    return payload.model_copy(update={"flow_file": str(files.resolve(payload.flow_file))})
+    return payload.model_copy(update={"flow_file": str(files.confine(payload.flow_file))})
 
 
 def _parse_last_event_id(request: Request) -> int:
@@ -127,15 +127,15 @@ def create_app(
 
     @app.post("/api/evaluate", response_model=WorkerResult)
     async def evaluate(payload: JobRequest) -> WorkerResult:
-        return await jobs.evaluate(_confined_job(files, payload))
+        return await jobs.evaluate(_resolve_job_flow_file(files, payload))
 
     @app.post("/api/discover", response_model=WorkerResult)
     async def discover(payload: JobRequest) -> WorkerResult:
-        return await jobs.discover(_confined_job(files, payload))
+        return await jobs.discover(_resolve_job_flow_file(files, payload))
 
     @app.post("/api/execute")
     async def execute(payload: JobRequest) -> dict[str, str]:
-        job_id = await jobs.start(_confined_job(files, payload))
+        job_id = await jobs.start_execute(_resolve_job_flow_file(files, payload))
         return {"job_id": job_id}
 
     def status_or_404(job_id: str) -> JobStatus:

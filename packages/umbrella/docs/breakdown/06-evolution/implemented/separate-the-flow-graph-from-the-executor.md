@@ -23,11 +23,11 @@ The public surface is seven names: `@node`, `gather`, `FlowGraph`, `FlowNode`, `
 
 | Type | Public members |
 |---|---|
-| `FlowGraph` | `nodes`, `find`, `records`, `blocked`, `partial` |
-| `FlowNode` | name, path, instance, params, policy, auto_resolve, value, provisional, children |
-| `FlowExecutor` | construct, resolve, set_auto_resolve, override, reset, export, run(cancel=...) |
+| `FlowGraph` | `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes` |
+| `FlowNode` | name, path, instance, params, policy, auto_resolve, value, provisional, dependents |
+| `FlowExecutor` | construct, resolve, enable_auto_resolve, override, reset_overrides, export_plan, run(cancel=...) |
 | `RunLog` | `records`, `filter`, `summarize` |
 
 The futures library (`sequence_extensions.futures`: `GraphFuture`, `GraphPool`, `ProcessFuture`, and the generic mechanics) stays a separate low-level package. The executor's seven operations and cancellation contract, the plan document and exports, and the worked examples live in the companion implemented items in this folder.
 
-Acceptance: examples run end to end; export reproduces the scope, names `flow-plan/3`, and carries no executor setting; `override` changes a settable parameter and `reset` restores it; `run()` writes a complete log and reuses no provisional value; cancel writes a complete `cancelled` log and affects only that run; only seven names are public, and neither plan nor run comparison is.
+Acceptance: examples run end to end; export reproduces the scope, names `flow-plan/3`, and carries no executor setting; `override` changes a settable parameter and `reset_overrides` restores it; `run()` writes a complete log and reuses no provisional value; cancel writes a complete `cancelled` log and affects only that run; only seven names are public, and neither plan nor run comparison is.

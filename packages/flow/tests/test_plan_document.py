@@ -1,4 +1,4 @@
-"""flow-plan/3 graph documents: export, override, reset, load, validation."""
+"""flow-plan/3 graph documents: export_plan, override, reset_overrides, load, validation."""
 
 from __future__ import annotations
 
@@ -43,13 +43,13 @@ def _write_cases(tmp_path, *names):
         (tmp_path / name).write_text("x")
 
 
-def test_export_is_flow_plan_3_without_executor_settings(tmp_path):
+def test_export_plan_is_flow_plan_3_without_executor_settings(tmp_path):
     _write_cases(tmp_path, "a.csv", "b.csv")
     campaign, ran = _campaign()
     out_dir = tmp_path / "out"
     with FlowExecutor(log=tmp_path / "logs") as flow:
         graph = flow.construct(campaign, tmp_path, 0.5, out_dir)
-        doc = flow.export(graph)
+        doc = flow.export_plan(graph)
 
     assert doc["schema"] == "flow-plan/3"
     assert "options" not in doc
@@ -75,13 +75,13 @@ def test_export_is_flow_plan_3_without_executor_settings(tmp_path):
     )
 
 
-def test_export_values_true_keeps_node_values_and_read_only_reasons(tmp_path):
+def test_export_plan_values_true_keeps_node_values_and_read_only_reasons(tmp_path):
     _write_cases(tmp_path, "a.csv")
     campaign, _ = _campaign()
     out_dir = tmp_path / "out"
     with FlowExecutor(log=None) as flow:
         graph = flow.construct(campaign, tmp_path, 0.5, out_dir)
-        doc = flow.export(graph, values=True)
+        doc = flow.export_plan(graph, values=True)
     evaluate = next(n for n in doc["nodes"] if n["name"] == "evaluate")
     eparams = {p["name"]: p for p in evaluate["params"]}
     assert eparams["sim"]["read_only"] is True
@@ -96,16 +96,16 @@ def test_export_values_true_keeps_node_values_and_read_only_reasons(tmp_path):
     assert "value" in params["case"]
 
 
-def test_export_deterministic_and_writes_plain_json(tmp_path):
+def test_export_plan_deterministic_and_writes_plain_json(tmp_path):
     _write_cases(tmp_path, "a.csv", "b.csv")
     campaign, _ = _campaign()
     with FlowExecutor(log=None) as flow:
         g1 = flow.construct(campaign, tmp_path, 0.5, tmp_path / "out")
         g2 = flow.construct(campaign, tmp_path, 0.5, tmp_path / "out")
-        first = flow.export(g1)
-        second = flow.export(g2)
+        first = flow.export_plan(g1)
+        second = flow.export_plan(g2)
         path = tmp_path / "plan.json"
-        flow.export(g1, path)
+        flow.export_plan(g1, path)
     assert first == second
     assert json.loads(path.read_text(encoding="utf-8")) == first
 
@@ -116,7 +116,7 @@ def test_construct_from_plan_round_trips_and_decodes_paths(tmp_path):
     out_dir = tmp_path / "out"
     with FlowExecutor(log=None) as flow:
         graph = flow.construct(campaign, tmp_path, 0.5, out_dir)
-        plan = flow.export(graph)
+        plan = flow.export_plan(graph)
         loaded = flow.construct(campaign, plan=json.loads(json.dumps(plan)))
         run = flow.run(loaded)
     assert run.result == out_dir / "verdict.txt"
@@ -131,7 +131,7 @@ def test_construct_from_plan_path_and_root_input_named_plan(tmp_path):
     with FlowExecutor(log=None) as flow:
         graph = flow.construct(flow_root, 21)
         plan_path = tmp_path / "plan.json"
-        flow.export(graph, plan_path)
+        flow.export_plan(graph, plan_path)
         loaded = flow.construct(flow_root, plan=plan_path)
         assert flow.run(loaded).result == 42
 
@@ -142,7 +142,7 @@ def test_construct_plan_rejects_unknown_input_node_setting_and_missing_required(
     out_dir = tmp_path / "out"
     with FlowExecutor(log=None) as flow:
         graph = flow.construct(campaign, tmp_path, 0.5, out_dir)
-        base = flow.export(graph)
+        base = flow.export_plan(graph)
         with pytest.raises(ValueError, match="schema"):
             flow.construct(campaign, plan={**base, "schema": "flow-plan/2"})
         with pytest.raises(ValueError, match="unknown setting"):
@@ -191,7 +191,7 @@ def test_override_targets_identity_and_rejects_bare_name(tmp_path):
         second = graph.find("compute", instance=2)
         flow.override(graph, second, params={"scale": 10})
         assert flow.run(graph).result == [1, 20]
-        flow.reset(graph, second)
+        flow.reset_overrides(graph, second)
         assert flow.run(graph).result == [1, 2]
 
 
@@ -213,7 +213,7 @@ def test_override_names_parameter_read_only_refused(tmp_path):
         assert flow.run(graph).result == 15
 
 
-def test_override_propagated_parameter_and_reset(tmp_path):
+def test_override_propagated_parameter_and_reset_overrides(tmp_path):
     @node(auto_resolve=True)
     def prepare(case):
         return {"case": case}
@@ -235,7 +235,7 @@ def test_override_propagated_parameter_and_reset(tmp_path):
         flow.resolve(graph, graph.find("expand"))
         flow.resolve(graph)
         assert len([n for n in graph.nodes if n.name == "prepare"]) == 3
-        flow.reset(graph, graph.find("expand"))
+        flow.reset_overrides(graph, graph.find("expand"))
         flow.resolve(graph, graph.find("expand"))
         flow.resolve(graph)
         assert len([n for n in graph.nodes if n.name == "prepare"]) == 2
@@ -260,7 +260,7 @@ def test_override_root_params_and_unknown_keys(tmp_path):
             flow.override(graph, graph.find("compute"), policy={"retries": -1})
         flow.override(graph, None, params={"scale": 5})
         assert flow.run(graph).result == 10
-        flow.reset(graph, None)
+        flow.reset_overrides(graph, None)
         assert flow.run(graph).result == 2
 
 
@@ -280,7 +280,7 @@ def test_plan_loaded_policy_and_override_precedence(tmp_path):
         graph = flow.construct(flow_root)
         assert graph.find("flaky").policy["retries"] == 0
         flow.override(graph, graph.find("flaky"), policy={"retries": 1})
-        plan = flow.export(graph, values=True)
+        plan = flow.export_plan(graph, values=True)
         assert plan["nodes"][0]["policy"]["retries"] == 1
         loaded = flow.construct(flow_root, plan=plan)
         assert loaded.find("flaky").policy["retries"] == 1
@@ -293,7 +293,7 @@ def test_plan_loaded_policy_and_override_precedence(tmp_path):
         assert recs[0]["policy"]["source"]["retries"] == "plan"
 
 
-def test_auto_resolve_export_and_load(tmp_path):
+def test_auto_resolve_export_plan_and_load(tmp_path):
     @node(auto_resolve=True)
     def prepare(case):
         return {"case": case}
@@ -308,9 +308,9 @@ def test_auto_resolve_export_and_load(tmp_path):
 
     with FlowExecutor(log=None) as flow:
         graph = flow.construct(campaign, 2)
-        flow.set_auto_resolve(graph, graph.find("expand"))
+        flow.enable_auto_resolve(graph, graph.find("expand"))
         flow.resolve(graph)
-        plan = flow.export(graph)
+        plan = flow.export_plan(graph)
         assert any(n["auto_resolve"] for n in plan["nodes"])
         loaded = flow.construct(campaign, plan=plan)
         flow.resolve(loaded)
@@ -318,7 +318,7 @@ def test_auto_resolve_export_and_load(tmp_path):
         assert loaded.find("prepare", instance=1).value == {"case": "c0"}
 
 
-def test_set_auto_resolve_marks_only_one_node(tmp_path):
+def test_enable_auto_resolve_marks_only_one_node(tmp_path):
     @node
     def leaf(x):
         return x
@@ -330,7 +330,7 @@ def test_set_auto_resolve_marks_only_one_node(tmp_path):
     with FlowExecutor(log=None) as flow:
         graph = flow.construct(root)
         leaf1 = graph.find("leaf", instance=1)
-        flow.set_auto_resolve(graph, leaf1)
+        flow.enable_auto_resolve(graph, leaf1)
         assert leaf1.auto_resolve is True
         assert graph.find("leaf", instance=2).auto_resolve is False
         flow.resolve(graph)
@@ -338,7 +338,7 @@ def test_set_auto_resolve_marks_only_one_node(tmp_path):
         assert graph.find("leaf", instance=2).value is None
 
 
-def test_export_values_and_plan_load_with_node_override(tmp_path):
+def test_export_plan_values_and_plan_load_with_node_override(tmp_path):
     @node
     def compute(x, scale=1):
         return x * scale
@@ -351,6 +351,6 @@ def test_export_values_and_plan_load_with_node_override(tmp_path):
         graph = flow.construct(flow_root)
         node1 = graph.find("compute", instance=1)
         flow.override(graph, node1, params={"scale": 10})
-        plan = flow.export(graph, values=True)
+        plan = flow.export_plan(graph, values=True)
         loaded = flow.construct(flow_root, plan=plan)
         assert flow.run(loaded).result == [20, 3]

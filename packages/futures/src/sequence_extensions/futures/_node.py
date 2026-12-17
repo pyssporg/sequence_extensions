@@ -10,9 +10,9 @@ from ._settlement import _finish_cancelled, settle_exception
 from .mechanics import run_with_timeout
 from .process_future import (
     ProcessFuture,
-    _attempt_count,
     _non_negative,
     _positive_or_none,
+    _validate_retries,
 )
 
 
@@ -132,7 +132,7 @@ class GraphFuture:
 
         self._process = bool(process)
         self._timeout = _positive_or_none(timeout, "timeout")
-        self._retries = _attempt_count(retries)
+        self._retries = _validate_retries(retries)
         self._retry_delay = _non_negative(retry_delay, "retry_delay")
         self._on_attempt = on_attempt
         self._guard = guard
@@ -188,8 +188,8 @@ class GraphFuture:
         Return this node's result, blocking until it is available.
 
         A node that has not been bound to a ``GraphPool`` raises immediately
-        instead of blocking forever: evaluate it with ``pool.result(gf)`` or
-        ``pool.bind(gf)`` first.  ``wait_timeout`` (seconds) bounds the wait; on
+        instead of blocking forever: evaluate it with ``pool.result(graph_future)``
+        or ``pool.bind(graph_future)`` first.  ``wait_timeout`` (seconds) bounds the wait; on
         expiry a ``TimeoutError`` is raised.  Raises ``CancelledError`` if the
         node was cancelled (directly or because a dependency failed), and
         propagates the node's function exception if it failed.
@@ -199,11 +199,11 @@ class GraphFuture:
         if self._bound_pool is None and not self.future.done():
             raise UnboundNodeError(
                 "GraphFuture is not bound to a GraphPool; evaluate it with "
-                "pool.result(gf) or pool.bind(gf)"
+                "pool.result(graph_future) or pool.bind(graph_future)"
             )
         return self.future.result(timeout=wait_timeout)
 
-    def has_result(self) -> bool:
+    def succeeded(self) -> bool:
         """True only when the node completed successfully (done, not cancelled, no exception)."""
         return (
             self.future.done() and not self.future.cancelled() and self.future.exception() is None
@@ -342,12 +342,12 @@ class GraphFuture:
                 self.future.cancel()
                 return
             self._pool = pool
-        pool._submit_node(self)
+        pool._schedule_node(self)
 
     # ------------------------------------------------------------ #
     # Execution (runs on a pool worker thread)
     # ------------------------------------------------------------ #
-    def _settle(self, exc) -> None:
+    def _settle_exception(self, exc) -> None:
         """Settle this node's future unless it is already done."""
         settle_exception(self.future, exc)
 
@@ -386,7 +386,7 @@ class GraphFuture:
                     # completion — the completion is discarded.
                     pass
         except BaseException as e:
-            self._settle(e)
+            self._settle_exception(e)
 
     def _run(self) -> None:
         """Execute this node on a worker thread and settle ``future``."""
@@ -404,7 +404,7 @@ class GraphFuture:
             # Settlement normalises SystemExit/KeyboardInterrupt, so a hung
             # future is impossible; the attempt's own layer decides what to
             # report.
-            self._settle(e)
+            self._settle_exception(e)
             return
         if self._process:
             self._run_process(args, kwargs)
@@ -465,7 +465,7 @@ class GraphFuture:
                 self._complete_result(value)
                 return
             if attempt == attempts:
-                self._settle(error)
+                self._settle_exception(error)
                 return
             if self._retry_delay and self._cancel_event.wait(self._retry_delay):
                 return
@@ -505,7 +505,7 @@ class GraphFuture:
         try:
             value = process_future.result()
         except BaseException as e:
-            self._settle(e)
+            self._settle_exception(e)
         else:
             try:
                 self.future.set_result(value)
@@ -520,7 +520,7 @@ class GraphFuture:
             except concurrent.futures.InvalidStateError:
                 pass
         except BaseException as e:
-            self._settle(e)
+            self._settle_exception(e)
 
     def _resolve_arguments(self):
         """

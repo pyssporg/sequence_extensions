@@ -16,10 +16,10 @@ concern; without it, changes land in the wrong seam and duplicate responsibiliti
 
 ---
 
-- The flow package is one public `__init__` over private modules plus the packaged schema; `packages/flow/src/sequence_extensions/flow/_graph.py:124` owns `FlowGraph`, `FlowNode`, graph value, identity lookup, policy resolution, invalidation, blocked/children, and pruning.
+- The flow package is one public `__init__` over private modules plus the packaged schema; `packages/flow/src/sequence_extensions/flow/_graph.py:124` owns `FlowGraph`, `FlowNode`, graph value, identity lookup, policy resolution, invalidation, blocked_frontier/dependents, and pruning.
 - `packages/flow/src/sequence_extensions/flow/_params.py:11` owns parameter specs, root specs, call layout, and declared `@node` policy extraction.
 - `packages/flow/src/sequence_extensions/flow/_executor.py:94` owns `FlowExecutor` operations, `Run`, run lifecycle, cancellation watcher, run-log lifecycle, and the plan load/export bridge.
-- `packages/flow/src/sequence_extensions/flow/_config` owns internal `UNSET`, defaults and validation/signature helpers, `RunContext`, execution `ContextVar`, frame and execution scopes.
+- `packages/flow/src/sequence_extensions/flow/_config` owns internal `UNSET`, defaults and validation/signature helpers, `FlowContext`, execution `ContextVar`, frame and execution scopes.
 - `packages/flow/src/sequence_extensions/flow/_planning` owns `flow-plan/3` document build/validate/load/decode/write (`document.py`), strict plan binding and validation (`binding.py`), and the schema builder (`schema.py`).
 - `packages/flow/src/sequence_extensions/flow/_execution/node.py:12` owns `@node`, `NodeFunction`, and `.submit()`.
 - `packages/flow/src/sequence_extensions/flow/_execution/gather.py:122` owns gather container planning/fill and shape preservation.
@@ -33,7 +33,7 @@ concern; without it, changes land in the wrong seam and duplicate responsibiliti
 - `packages/flow/src/sequence_extensions/flow/_recording` owns `RunLog` writer/reader (`runlog.py`), record constructors (`records.py`), attempt-record assembly (`attempts.py`), serialization (`serialize.py`) with strict JSON and fixed-clock reference mode.
 - `packages/flow/src/sequence_extensions/schemas` owns the checked-in normative `flow-plan/3` JSON Schema.
 
-The node and graph modules share submission through `RunContext`; the pass engine builds a `GraphFuture`
+The node and graph modules share submission through `FlowContext`; the pass engine builds a `GraphFuture`
 per node occurrence with resolved policy and process flag, passes the generic guard hook, and collects
 attempt records from `on_attempt` (or process child replay); the executor owns the run lifecycle around
 the pass. Recording stays free of execution imports except the `GraphFuture` type in serialization; the

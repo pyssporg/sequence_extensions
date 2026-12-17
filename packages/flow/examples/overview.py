@@ -24,11 +24,11 @@ def overview(
         train = graph.find("train", instance=1)
         flow.resolve(graph, train)
         transient_provisional = train.provisional
-        flow.set_auto_resolve(graph, train)
+        flow.enable_auto_resolve(graph, train)
         flow.override(graph, train, params={"epochs": epochs})
         flow.resolve(graph)
         plan_path = out_dir / "inspection-plan.json"
-        plan = flow.export(graph, plan_path)
+        plan = flow.export_plan(graph, plan_path)
         run = flow.run(graph)
     records = RunLog.records(run.log)
     return {

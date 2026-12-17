@@ -142,10 +142,10 @@ def test_mechanics_settle_result_once():
     assert mechanics.settle_result_once() == (True, False, 5)
 
 
-def test_mechanics_chain_outcomes():
-    assert mechanics.chain_outcomes() == {
-        "chain": (7, "ValueError"),
-        "chain_cancelled": True,
+def test_mechanics_forward_settlement_outcomes():
+    assert mechanics.forward_settlement_outcomes() == {
+        "forward_settlement": (7, "ValueError"),
+        "forward_settlement_cancelled": True,
     }
 
 
@@ -153,16 +153,16 @@ def test_mechanics_cancel_pending_count():
     assert mechanics.cancel_pending_count() == (2, 1, [True, True])
 
 
-def test_mechanics_collect_structure():
-    assert mechanics.collect_structure() == {
+def test_mechanics_resolve_containers_structure():
+    assert mechanics.resolve_containers_structure() == {
         "first": 1,
         "pair": (2, [3, {"leaf": 4}]),
         "plain": "literal",
     }
 
 
-def test_mechanics_wait_all_settles():
-    assert mechanics.wait_all_settles() == (None, "late", True, True)
+def test_mechanics_wait_all_ignoring_errors_settles():
+    assert mechanics.wait_all_ignoring_errors_settles() == (None, "late", True, True)
 
 
 def test_cli_dispatches_one_section(capsys):
@@ -191,7 +191,7 @@ def test_cli_runs_all_sections_and_writes_out(capsys, tmp_path):
     assert result["graph_futures"]["diamond"] == 50
     assert result["attempts"]["process_retry"] == 2
     assert result["process_future"]["children_left"] == 0
-    assert result["mechanics"]["collected"] == {
+    assert result["mechanics"]["resolve_containers"] == {
         "first": 1,
         "pair": (2, [3, {"leaf": 4}]),
         "plain": "literal",

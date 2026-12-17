@@ -299,7 +299,7 @@ def test_cancel_running_thread_discards_late_result_and_cancels_dependent():
         release.set()
         assert finished.wait(5)
         assert node.cancelled() is True
-        assert not node.has_result()
+        assert not node.succeeded()
     assert calls == [1]
 
 

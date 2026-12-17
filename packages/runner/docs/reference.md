@@ -31,10 +31,10 @@ loads a module, selects a flow, gates the plan, and runs it, returning a
 [flow-plan/3 is the graph contract](/packages/flow/docs/breakdown/02-architecture/flow-plan-3-is-the-wire-contract.md).
 
 - `load_flow_module(source)` — import a dotted module, a `.py` file (by path, under a synthetic module name), or a package directory (dotted import with its parent on `sys.path`). Raises `ValueError` for a non-`.py` file, `FileNotFoundError` for a missing path, and `ImportError` on a load failure.
-- `select_flow(module, name=None)` — the module's only node, or the exact `name`; raises `ValueError` with the available names otherwise.
+- `select_flow(module, flow_name=None)` — the module's only node, or the exact `flow_name`; raises `ValueError` with the available names otherwise.
 - `require_plan_document(document)` — return `document` unchanged when its `schema` is `flow-plan/3`; raises `ValueError` otherwise.
-- `run_flow(source, *, flow_name=None, document=None, seed=None, overrides=(), log=None, cwd=None, plan_only=False, executor_options=None)` — load, select, build the graph with `FlowExecutor.construct` from the seed or a supplied document (`construct(..., plan=...)`), apply overrides through `FlowExecutor.override`, export the `flow-plan/3` document, and (unless `plan_only`) run it. `executor_options` are `FlowExecutor` keywords (`max_workers`, `process_workers`, `summary`, `fixed_clock`, `name`); `log` sets the log directory. `cwd` is process-global and restored on exit. Returns a `HeadlessRun`.
-- `HeadlessRun` — frozen dataclass with `flow_name`, `document`, and `run` (`None` for plan-only); `to_dict()` returns `{"flow_name", "plan", "run"}` with the run's `result` projected to deterministic plain data.
+- `run_flow(source, *, flow_name=None, document=None, root_inputs=None, overrides=(), log=None, cwd=None, plan_only=False, executor_options=None)` — load, select, build the graph with `FlowExecutor.construct` from the root inputs or a supplied document (`construct(..., plan=...)`), apply overrides through `FlowExecutor.override`, export the `flow-plan/3` document with `FlowExecutor.export_plan`, and (unless `plan_only`) run it. `executor_options` are `FlowExecutor` keywords (`max_workers`, `process_workers`, `summary`, `fixed_clock`, `name`); `log` sets the log directory. `cwd` is process-global and restored on exit. Returns a `HeadlessRun`.
+- `HeadlessRun` — frozen dataclass with `flow_name`, `plan`, and `run` (`None` for plan-only); `to_dict()` returns `{"flow_name", "plan", "run"}` with the run's `result` projected to deterministic plain data.
 
 ```python
 from sequence_extensions.flow_runner.headless import run_flow
@@ -43,7 +43,7 @@ headless = run_flow(
     "packages/runner/examples/flow_runner/flows.py", flow_name="campaign", plan_only=True
 )
 print(headless.flow_name)  # campaign
-print(headless.document["schema"])  # flow-plan/3
+print(headless.plan["schema"])  # flow-plan/3
 ```
 
 The full runnable version — load `flows.py`, select `campaign`, gate the

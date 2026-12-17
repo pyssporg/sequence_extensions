@@ -19,7 +19,7 @@ Both exports carry `flow-plan/3`, a graph document: schema marker, root input va
 
 Executor keywords carry the execution settings — `pool`, `max_workers`, `process_workers`, `log`, `summary`, `fixed_clock`, `name`. Precedence is an explicit value in code, then plan policy, then an `@node` keyword, then the built-in default.
 
-Plan and run comparison are external: plans and run logs are plain JSON, and `RunLog` ships no comparison member. `find(...)` selects a node by identity; `blocked` pairs stopped nodes with unresolved dependencies; `partial` is true while any node lacks a value; `children` returns a node's direct dependents by identity — the nodes whose arguments hold its value, the forward complement to `blocked`.
+Plan and run comparison are external: plans and run logs are plain JSON, and `RunLog` ships no comparison member. `find(...)` selects a node by identity; `blocked_frontier` pairs stopped nodes with unresolved dependencies; `has_unresolved_nodes` is true while any node lacks a value; `dependents` returns a node's direct dependents by identity — the nodes whose arguments hold its value, the forward complement to `blocked_frontier`.
 
 The old entry points leave the public surface:
 
@@ -30,6 +30,6 @@ The old entry points leave the public surface:
 | `execute_plan` | `construct(..., plan=...)` plus `run` |
 | `apply_override` | `override` |
 | `diff_plans` | none; exported plans are compared with external tools |
-| `plan_manifest` | none; the inspection `export` is the plan |
+| `plan_manifest` | none; the inspection `export_plan` is the plan |
 | `RunOptions`, `NodePolicy` | `FlowExecutor` keywords, `@node` keywords, plan fields |
 | `NodeIdentity` | `FlowNode` |

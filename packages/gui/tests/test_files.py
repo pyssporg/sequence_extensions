@@ -62,7 +62,7 @@ def test_absolute_paths_confined_to_root(files: ProjectFiles, root: Path, tmp_pa
         files.read(tmp_path / "outside.txt")
     with pytest.raises(ValueError):
         files.read("../outside.txt")
-    assert files.resolve("flow.py") == root.resolve() / "flow.py"
+    assert files.confine("flow.py") == root.resolve() / "flow.py"
 
 
 def test_symlink_escape_rejected(files: ProjectFiles, root: Path, tmp_path: Path) -> None:

@@ -44,7 +44,7 @@ def validate_plan(document: Any) -> None:
         raise PlanValidationError(errors)
 
 
-def is_complete_document(document: Any) -> bool:
+def has_required_keys(document: Any) -> bool:
     """True when *document* carries every key a fully emitted plan carries.
 
     Partial seeds are a supported import format; they are validated only after
@@ -178,13 +178,13 @@ def _validator() -> Draft202012Validator:
 
 def _format_errors(errors: list[ValidationError]) -> str:
     shown = errors[:_MAX_ERRORS]
-    lines = [f"{_path(error)}: {error.message}" for error in shown]
+    lines = [f"{_error_path(error)}: {error.message}" for error in shown]
     if len(errors) > len(shown):
         lines.append(f"... and {len(errors) - len(shown)} more error(s)")
     return "invalid flow-plan/3 document:\n" + "\n".join(lines)
 
 
-def _path(error: ValidationError) -> str:
+def _error_path(error: ValidationError) -> str:
     parts = ["data"]
     for part in error.absolute_path:
         if isinstance(part, int):

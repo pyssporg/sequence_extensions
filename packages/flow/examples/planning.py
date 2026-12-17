@@ -27,11 +27,11 @@ def export_inspection_and_values(
     """Export the inspection plan, override expand, and export values."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
         graph = flow.construct(campaign, limit)
-        inspection = flow.export(graph)
-        before_values = flow.export(graph, values=True)
+        inspection = flow.export_plan(graph)
+        before_values = flow.export_plan(graph, values=True)
         expand = graph.find("expand")
         flow.override(graph, expand, params={"limit": new_limit})
-        after_values = flow.export(graph, values=True)
+        after_values = flow.export_plan(graph, values=True)
     before_entry = _node_entry(before_values, "expand")
     after_entry = _node_entry(after_values, "expand")
     return {
@@ -59,9 +59,9 @@ def save_and_load_plan(
     plan_path = out_dir / "inspection-plan.json"
     with FlowExecutor(max_workers=workers, log=out_dir / "runs") as flow:
         graph = flow.construct(campaign, limit)
-        flow.set_auto_resolve(graph, graph.find("expand"))
+        flow.enable_auto_resolve(graph, graph.find("expand"))
         flow.resolve(graph)
-        plan = flow.export(graph, plan_path)
+        plan = flow.export_plan(graph, plan_path)
         loaded = flow.construct(campaign, plan=plan_path)
         flow.resolve(loaded)
         loaded_run = flow.run(loaded)
@@ -84,7 +84,7 @@ def plan_validation_refusal(*, workers: int = 1, limit: int = 2) -> dict:
     """Show the strict flow-plan/3 validation refusal for a bad schema."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
         graph = flow.construct(campaign, limit)
-        bad = flow.export(graph)
+        bad = flow.export_plan(graph)
         bad["schema"] = "flow-plan/2"
         try:
             flow.construct(campaign, plan=bad)
@@ -99,7 +99,7 @@ def read_only_param_refusal(*, workers: int = 1, limit: int = 2) -> dict:
     """Show the override refusal for a code-bound read-only parameter."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
         graph = flow.construct(campaign, limit)
-        flow.set_auto_resolve(graph, graph.find("expand"))
+        flow.enable_auto_resolve(graph, graph.find("expand"))
         flow.resolve(graph)
         prepare = graph.find("prepare", instance=1)
         try:

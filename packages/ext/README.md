@@ -10,7 +10,7 @@ the three classes and the tuple type are re-exported from the package root.
 
 - `list_ext` — an extended `list` with `map`, `filter`, `reduce`, `window`, …
 - `dict_ext` — an extended `dict` with the same functional style.
-- `gen_ext` — static helpers for generators and iterables (`to_list`, `recursive_gen`).
+- `gen_ext` — static helpers for generators and iterables (`to_list`, `iterate`).
 - `KeyValueTuple` — a `NamedTuple` with `.key` and `.value`.
 
 ## Where to look

@@ -19,7 +19,7 @@ concern; without it, a green suite is mistaken for evidence that the changed beh
 The runtime test map is (How the flow suite is organised) `TEST-005`; these files cover graph
 members, plans, pickling, examples, and the committed e2e golden.
 
-- `test_graph.py` proves `FlowGraph`/`FlowNode` public members (`find`, `params`, `children`, `partial`, `blocked`, `result`), container reference resolution, override target forms and invalidation, and plan read-only refusals.
+- `test_graph.py` proves `FlowGraph`/`FlowNode` public members (`find`, `params`, `dependents`, `has_unresolved_nodes`, `blocked_frontier`, `result`), container reference resolution, override target forms and invalidation, and plan read-only refusals.
 - `test_plan_document.py` proves `flow-plan/3` export scope, values/read-only reasons, deterministic plain JSON, plan round-trip/path decode, unknown input/node/setting rejection, identity override/read-only refusal, overrides/reset, policy precedence, auto_resolve export/load, and root overrides.
 - `test_plan_binding.py` proves plan input binding (positional, keyword-only, defaults, reserved `plan` name), unknown node-parameter rejection, and reachable node-function discovery.
 - `test_plan_validation.py` proves strict `flow-plan/3` validation refusals, document loading, and value decoding.

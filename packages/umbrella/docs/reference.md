@@ -90,16 +90,16 @@ __version__ = "4.0.0"
 | `settle_exception` | Settle a `concurrent.futures.Future` with an exception at most once, swallowing the cancellation race |
 | `node` | Decorator: retry, backoff, timeout, and `auto_resolve` policy around a function; callable inline and `.submit()` |
 | `gather` | Resolve a container of node/future dependencies into one value, preserving container shape |
-| `FlowGraph` | Mutable graph value: `nodes`, `find`, `records`, `blocked`, `partial` |
-| `FlowNode` | One node occurrence: `name`, `path`, `instance`, `params`, `policy`, `auto_resolve`, `value`, `provisional`, `children`, `result()` |
-| `FlowExecutor` | Executor service: `construct`, `resolve`, `set_auto_resolve`, `override`, `reset`, `export`, `run(cancel=...)`; owns its pool and log settings |
+| `FlowGraph` | Mutable graph value: `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes` |
+| `FlowNode` | One node occurrence: `name`, `path`, `instance`, `params`, `policy`, `auto_resolve`, `value`, `provisional`, `dependents`, `result()` |
+| `FlowExecutor` | Executor service: `construct`, `resolve`, `enable_auto_resolve`, `override`, `reset_overrides`, `export_plan`, `run(cancel=...)`; owns its pool and log settings |
 | `Run` | One run's account: `result`, `run_id`, `node`, `status`, `log`, `duration_ms`, `attempt`, `started`, `ended`, `error`, `failed_nodes` |
 | `RunLog` | JSON-lines run-log writer and reader (`records`, `filter`, `summarize`) |
-| `HeadlessRun` | One headless outcome: `flow_name`, plan `document`, `run` (`None` for plan-only), `to_dict()` |
+| `HeadlessRun` | One headless outcome: `flow_name`, `plan`, `run` (`None` for plan-only), `to_dict()` |
 | `find_nodes` | Scan a module for `@node` callables, keyed by node name |
 | `load_flow_module` | Import a flow module from a dotted name, a `.py` file, or a directory |
 | `main` | The `flow-runner` CLI entry point |
 | `require_plan_document` | Return `document` unchanged when its `schema` is `flow-plan/3`; raise `ValueError` otherwise |
 | `run_flow` | Load, select, gate, plan/override, and optionally execute a flow; return a `HeadlessRun` |
-| `select_flow` | Choose the root flow by exact `name` or the module's only node |
+| `select_flow` | Choose the root flow by exact `flow_name` or the module's only node |
 | `__version__` | `"4.0.0"` |

@@ -66,7 +66,7 @@ EXIT_USAGE = 2
 # ---------------------------------------------------------------- #
 # Entry point
 # ---------------------------------------------------------------- #
-def _fail(message: str) -> int:
+def _usage_error(message: str) -> int:
     print(f"flow-runner: {message}", file=sys.stderr)
     return EXIT_USAGE
 
@@ -137,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
             module = load_flow_module(args.module)
             entries = [(name, _first_doc_line(fn)) for name, fn in find_nodes(module).items()]
         except (ImportError, OSError, ValueError) as e:
-            return _fail(str(e))
+            return _usage_error(str(e))
         print(f"flows in {args.module}:")
         for node_name, summary in entries:
             print(f"  {node_name}" + (f"  — {summary}" if summary else ""))
@@ -146,12 +146,12 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
 
     if args.plan is None:
-        return _fail("no plan given — pass PLAN.json (or - for stdin)")
+        return _usage_error("no plan given — pass PLAN.json (or - for stdin)")
 
     try:
         document = _read_plan(args.plan)
     except ValueError as e:
-        return _fail(str(e))
+        return _usage_error(str(e))
 
     try:
         headless = run_flow(args.module, flow_name=args.flow, document=document, log=args.log)
@@ -159,12 +159,12 @@ def main(argv: list[str] | None = None) -> int:
         # A document/config violation raises before anything runs; an
         # executed failure carries the run account (``.run``).
         if getattr(exc, "run", None) is None:
-            return _fail(str(exc))
+            return _usage_error(str(exc))
         traceback.print_exc()
         _report_run(exc.run, getattr(exc, "flow_name", args.flow or "?"))
         return EXIT_RUN_ERROR
     except (ImportError, OSError) as exc:
-        return _fail(str(exc))
+        return _usage_error(str(exc))
     except Exception as exc:
         traceback.print_exc()
         _report_run(getattr(exc, "run", None), getattr(exc, "flow_name", args.flow or "?"))

@@ -30,7 +30,7 @@ artifact.
   `note`. Node — `id`, `name`, `kind`, `path`, `instance`, `auto_resolve`,
   `policy`, `params`; edge — `from`/`to` and optional `param`; policy —
   `retries`, `retry_delay_seconds`, `timeout`.
-- `to_document()` strips `editable`/`note` and returns the pure engine document
+- `to_engine_plan()` strips `editable`/`note` and returns the pure engine document
   for export/execute. Annotations are never schema-validated.
 - `JobRequest` — `flow_file`, optional `flow_name`, optional `plan` (a raw
   imported or edited `flow-plan/3` document). `WorkerRequest` adds `mode` and
@@ -79,12 +79,12 @@ from `find_nodes`; it executes no node body.
 2. `load_flow_module` imports the flow file by path and `select_flow` picks
    `request.flow_name` or the only node. Ambiguity returns `ok=false` with
    `available_flows` from the shared selection error.
-3. `_root_values` decodes the seed's root `parameters` with `decode_value`; a
+3. `_root_parameters` decodes the seed's root `parameters` with `decode_value`; a
    missing required or unknown root parameter is `ok=false`.
-4. `run_flow(..., seed=root_kwargs, cwd=flow_parent, plan_only=True)` constructs
+4. `run_flow(..., root_inputs=root_kwargs, cwd=flow_parent, plan_only=True)` constructs
    the graph with `FlowExecutor.construct` and returns the base `flow-plan/3`
-   document from `export`.
-5. `_override_from_seed` diffs the seed against that fresh document by exact
+   document from `export_plan`.
+5. `_override_from_plan` diffs the seed against that fresh document by exact
    node identity `(name, path, instance)`, decoding values through the fresh
    parameter type. Only values or policy fields that differ from the fresh plan
    are emitted; read-only parameters and stale identities are skipped with a
@@ -96,7 +96,7 @@ from `find_nodes`; it executes no node body.
 `execute`:
 
 7. Require `request.plan`; otherwise `EngineError("execute requires a plan")`.
-8. `require_plan_document` then `validate_plan` gate the document; `to_document`
+8. `require_plan_document` then `validate_plan` gate the document; `to_engine_plan`
    strips the wire annotations.
 9. `run_flow(..., document=document, log=request.log_dir, cwd=flow_parent)` calls
    `FlowExecutor.construct(..., plan=document)` and `FlowExecutor.run`, so the
@@ -173,4 +173,4 @@ downloads `planDocument(state.plan)` as `plan.json`. Import requires
 `schema === "flow-plan/3"` and re-runs Evaluate so the engine validates and
 refreshes the document against the selected workflow. Export and execution
 strip the GUI-only `editable`/`note` annotations (`planDocument()` in the
-browser; `to_document()` in the Python worker).
+browser; `to_engine_plan()` in the Python worker).

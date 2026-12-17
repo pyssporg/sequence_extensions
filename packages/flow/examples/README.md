@@ -30,13 +30,13 @@ needs a network, simulator, or service.
 1. **`overview.py` — IMP-040 graph/executor overview.** `overview()` constructs
    the shared campaign graph (`construct(..., plan=None)`), resolves the
    `auto_resolve` frontier, finds `train`, resolves one node transiently, marks
-   it with `set_auto_resolve`, overrides its `epochs` parameter, resolves again,
+   it with `enable_auto_resolve`, overrides its `epochs` parameter, resolves again,
    exports `inspection-plan.json`, and runs the graph. Returns the plan schema
    and nodes, override/auto-resolve facts, run status/result, log path, and
    record count. Artifact: `<out>/overview/inspection-plan.json` and
    `<out>/overview/runs/*.jsonl`.
 2. **`inspection.py` — pre-run inspection.** `inspect_frontier()` shows the
-   provisional `prepare` value, `partial`, and `blocked` nodes including the
+   provisional `prepare` value, `has_unresolved_nodes`, and `blocked_frontier` nodes including the
    waiting `evaluate`; `open_one_node()` opens only `train` instance 1;
    `auto_resolve_one()` marks only one occurrence; `re_inspect_override_reset()`
    overrides `expand.limit` from 2 to 3 and resets back to 2, checking the
@@ -51,7 +51,7 @@ needs a network, simulator, or service.
    parameter.
 4. **`graph_members.py` — `FlowGraph` and `FlowNode`.** `graph_members()` reads
    `nodes`, `find` by path and instance, `params`, `policy`, `auto_resolve`,
-   `value`, `provisional`, `result()`, `children`, `partial`, `blocked`, and the
+   `value`, `provisional`, `result()`, `dependents`, `has_unresolved_nodes`, `blocked_frontier`, and the
    in-memory `records` after a run.
 5. **`gather_shapes.py` — `gather` shape variants.** `gather_shapes()` resolves
    list, tuple, namedtuple, dict, set, frozenset, bare future, and iterable

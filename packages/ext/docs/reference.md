@@ -84,10 +84,10 @@ def window(self, n: int = 2) -> "list_ext"
 - **Raises:** `ValueError` if `n < 1`.
 - **Description:** Return a list of sliding/rolling windows of size `n` over the list.
 
-### `window_select`
+### `window_map`
 
 ```python
-def window_select(self, func: Callable, n: int = 2) -> "list_ext"
+def window_map(self, func: Callable, n: int = 2) -> "list_ext"
 ```
 
 - **Parameters:** `func` (`Callable`) — called with the items of each window **as positional args**; `n` (`int`, default `2`) — window size.
@@ -95,17 +95,17 @@ def window_select(self, func: Callable, n: int = 2) -> "list_ext"
 - **Raises:** `ValueError` if `n < 1` (via `window`).
 - **Description:** Apply `func` to each sliding window of size `n`.
 
-### `execute_or_default` *(staticmethod)*
+### `call_or_default` *(staticmethod)*
 
 ```python
 @staticmethod
-def execute_or_default(func: Callable, default: Any = None, exception: Any = (IndexError, KeyError)) -> Any
+def call_or_default(func: Callable, default: Any = None, exception: Any = (IndexError, KeyError)) -> Any
 ```
 
 - **Parameters:** `func` (`Callable`) — zero-arg callable to try; `default` (`Any`, default `None`) — returned when an expected error is raised; `exception` (`Any`, default `(IndexError, KeyError)`) — exception type(s) to catch.
 - **Returns:** `Any` — `func()` result, or `default` if one of the expected errors is raised.
 - **Raises:** any exception not in `exception`.
-- **Description:** Try to execute `func`, return `default` if one of the expected lookup errors is raised.
+- **Description:** Call `func`, return `default` if one of the expected lookup errors is raised.
 
 ### `get_item_or_default`
 
@@ -228,10 +228,10 @@ def to_tuple(self) -> tuple
 - **Raises:** nothing.
 - **Description:** Convert the list to a tuple.
 
-### `to_dict_key`
+### `to_dict_with_keys`
 
 ```python
-def to_dict_key(self, keys: Iterable) -> "dict_ext"
+def to_dict_with_keys(self, keys: Iterable) -> "dict_ext"
 ```
 
 - **Parameters:** `keys` (`Iterable`) — iterable of dict keys; the list items become the values.
@@ -239,10 +239,10 @@ def to_dict_key(self, keys: Iterable) -> "dict_ext"
 - **Raises:** `ValueError` on length mismatch between the list and `keys`.
 - **Description:** Convert to a dict using `keys` as keys and the list items as values.
 
-### `to_dict_value`
+### `to_dict_with_values`
 
 ```python
-def to_dict_value(self, values: Iterable) -> "dict_ext"
+def to_dict_with_values(self, values: Iterable) -> "dict_ext"
 ```
 
 - **Parameters:** `values` (`Iterable`) — iterable of dict values; the list items become the keys.
@@ -250,10 +250,10 @@ def to_dict_value(self, values: Iterable) -> "dict_ext"
 - **Raises:** `ValueError` on length mismatch between the list and `values`.
 - **Description:** Convert to a dict using the list items as keys and `values` as values.
 
-### `to_dict_fn`
+### `to_dict_with_functions`
 
 ```python
-def to_dict_fn(self, key_func: Optional[Callable[[T], Any]] = None, value_func: Optional[Callable[[T], Any]] = None) -> "dict_ext"
+def to_dict_with_functions(self, key_func: Optional[Callable[[T], Any]] = None, value_func: Optional[Callable[[T], Any]] = None) -> "dict_ext"
 ```
 
 - **Parameters:** `key_func` (`Optional[Callable[[T], Any]]`, default `None`) — key function; **identity is used when `None`**; `value_func` (`Optional[Callable[[T], Any]]`, default `None`) — value function; **identity is used when `None`**.
@@ -432,10 +432,10 @@ def for_each(self, func: Callable[[Any, Any], Any]) -> None
 - **Raises:** whatever `func` raises.
 - **Description:** Execute `func(key, value)` on each entry.
 
-### `to_list`
+### `to_items`
 
 ```python
-def to_list(self) -> "list_ext"
+def to_items(self) -> "list_ext"
 ```
 
 - **Parameters:** none.
@@ -509,10 +509,10 @@ def to_named_tuple(self) -> Tuple[KeyValueTuple, ...]
 - **Raises:** nothing.
 - **Description:** Convert the dict to a tuple of `KeyValueTuple`.
 
-### `get_key_from_value`
+### `get_keys_from_value`
 
 ```python
-def get_key_from_value(self, value: Any) -> "list_ext"
+def get_keys_from_value(self, value: Any) -> "list_ext"
 ```
 
 - **Parameters:** `value` (`Any`) — value to search for.
@@ -530,17 +530,6 @@ def reduce(self, func: Callable[[KeyValueTuple, KeyValueTuple], Tuple[Any, Any]]
 - **Returns:** `dict_ext` — reduced dict; an **empty dict returns an empty `dict_ext`**.
 - **Raises:** `TypeError` if `func` does not return a 2-element tuple/list; any other exception from `func` propagates.
 - **Description:** Reduce the dict's `(key, value)` pairs.
-
-### `extend`
-
-```python
-def extend(self, other: dict) -> "dict_ext"
-```
-
-- **Parameters:** `other` (`dict`) — dict to merge in.
-- **Returns:** `dict_ext` — new merged dict; on key conflicts **`other`'s value wins**.
-- **Raises:** nothing.
-- **Description:** Return a new `dict_ext` merging `other` into this one (other wins on conflicts).
 
 ### `union`
 
@@ -636,14 +625,14 @@ def to_list(generator: Iterable[T]) -> list[T]
 - **Raises:** nothing.
 - **Description:** Convert an iterable into a plain list.
 
-### `recursive_gen` *(staticmethod)*
+### `iterate` *(staticmethod)*
 
 ```python
 @staticmethod
-def recursive_gen(item: T, iter_f: Callable[[T], T], stop_f: Optional[Callable[[T], bool]] = None) -> Iterator[T]
+def iterate(item: T, next_func: Callable[[T], T], continue_when: Optional[Callable[[T], bool]] = None) -> Iterator[T]
 ```
 
-- **Parameters:** `item` (`T`) — the starting item (**never yielded**); `iter_f` (`Callable[[T], T]`) — maps the current item to the next item; `stop_f` (`Optional[Callable[[T], bool]]`, default `None`) — keep-going predicate on the *next* item: `True` continues, `False` stops.
+- **Parameters:** `item` (`T`) — the starting item (**never yielded**); `next_func` (`Callable[[T], T]`) — maps the current item to the next item; `continue_when` (`Optional[Callable[[T], bool]]`, default `None`) — keep-going predicate on the *next* item: `True` continues, `False` stops.
 - **Returns:** `Iterator[T]` — an iterator over the yielded items.
-- **Raises:** nothing from the walk itself — a `StopIteration` raised by `iter_f` is **caught and stops the walk cleanly**.
-- **Description:** Iteratively walk a chain of items, yielding each next item. **Warning: if `stop_f` is `None` the walk is unbounded unless `iter_f` raises `StopIteration`** — use `itertools.islice` or pass a `stop_f` to bound it.
+- **Raises:** nothing from the walk itself — a `StopIteration` raised by `next_func` is **caught and stops the walk cleanly**.
+- **Description:** Iteratively walk a chain of items, yielding each next item. **Warning: if `continue_when` is `None` the walk is unbounded unless `next_func` raises `StopIteration`** — use `itertools.islice` or pass a `continue_when` to bound it.

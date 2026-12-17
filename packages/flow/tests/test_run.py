@@ -239,7 +239,7 @@ def test_node_policy_records_values_and_sources(tmp_path):
 
     with FlowExecutor(log=tmp_path / "plan") as flow:
         graph = flow.construct(root)
-        plan = flow.export(graph)
+        plan = flow.export_plan(graph)
         for entry in plan["nodes"]:
             if entry["name"] == "plain":
                 entry["policy"]["timeout"] = 1.0
@@ -418,7 +418,7 @@ def test_run_clears_provisional_values_and_recomputes(tmp_path):
 
     with FlowExecutor(log=None) as flow:
         graph = flow.construct(campaign)
-        flow.set_auto_resolve(graph, graph.find("leaf"))
+        flow.enable_auto_resolve(graph, graph.find("leaf"))
         flow.resolve(graph)
         assert graph.find("leaf").provisional is True
         calls.clear()

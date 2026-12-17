@@ -25,7 +25,7 @@ with FlowExecutor(max_workers=1) as flow:
     flow.resolve(graph, expand)
     flow.resolve(graph)
     assert len([n for n in graph.nodes if n.name == "train"]) == 3
-    flow.reset(graph, expand)
+    flow.reset_overrides(graph, expand)
     flow.resolve(graph, expand)
     flow.resolve(graph)
     assert len([n for n in graph.nodes if n.name == "train"]) == 2

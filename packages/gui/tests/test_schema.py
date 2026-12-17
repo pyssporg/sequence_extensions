@@ -99,10 +99,10 @@ def test_policy_and_param_forms_come_from_the_published_schema() -> None:
     assert schema.schema_marker() == "flow-plan/3"
 
 
-def test_partial_seed_is_not_treated_as_a_complete_document(
+def test_partial_seed_is_not_treated_as_a_complete_plan(
     sample_plan: dict[str, Any],
 ) -> None:
-    assert schema.is_complete_document(sample_plan)
+    assert schema.has_required_keys(sample_plan)
     partial = copy.deepcopy(sample_plan)
     partial["nodes"] = [{"name": "scale", "path": ["root", "scale"], "instance": 1}]
-    assert not schema.is_complete_document(partial)
+    assert not schema.has_required_keys(partial)

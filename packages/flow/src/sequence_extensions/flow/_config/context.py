@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 
-class RunContext:
+class FlowContext:
     """One construct, resolve, or run operation over a graph."""
 
     def __init__(
@@ -33,12 +33,12 @@ class RunContext:
         self.pass_obj = None
 
     def __repr__(self):
-        return f"<RunContext {self.run_id!r} mode={self.mode!r}>"
+        return f"<FlowContext {self.run_id!r} mode={self.mode!r}>"
 
 
 @dataclass(frozen=True)
 class _ContextState:
-    run: RunContext | None = None
+    run: FlowContext | None = None
     node_path: tuple = ()
     node: object = None
     node_attempt: int | None = None
@@ -61,7 +61,7 @@ def _replace(**fields):
     return _context.set(dataclasses.replace(_state(), **fields))
 
 
-def current_run():
+def current_context():
     return _state().run
 
 

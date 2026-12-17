@@ -155,12 +155,12 @@ def test_plan_only_returns_a_document_without_a_run(tmp_path):
     with pytest.raises(dataclasses.FrozenInstanceError):
         headless.flow_name = "other"
     assert headless.flow_name == "solo"
-    assert headless.document["schema"] == "flow-plan/3"
+    assert headless.plan["schema"] == "flow-plan/3"
     assert headless.run is None
     assert not (tmp_path / "logs").exists()
     assert headless.to_dict() == {
         "flow_name": "solo",
-        "plan": headless.document,
+        "plan": headless.plan,
         "run": None,
     }
 
@@ -172,9 +172,9 @@ def test_overrides_are_applied_in_order():
     fresh = run_flow(
         "runner.flows",
         flow_name="echo",
-        seed={"value": 1, "factor": 1},
+        root_inputs={"value": 1, "factor": 1},
         plan_only=True,
-    ).document
+    ).plan
 
     edited = run_flow(
         "runner.flows",
@@ -185,7 +185,7 @@ def test_overrides_are_applied_in_order():
             {"parameters": [{"name": "value", "value": 5}]},
         ],
         plan_only=True,
-    ).document
+    ).plan
 
     root = {entry["name"]: entry["value"] for entry in edited["parameters"]}
 
@@ -199,9 +199,9 @@ def test_plan_overrides_reject_executor_options():
     fresh = run_flow(
         "runner.flows",
         flow_name="echo",
-        seed={"value": 1, "factor": 2},
+        root_inputs={"value": 1, "factor": 2},
         plan_only=True,
-    ).document
+    ).plan
 
     with pytest.raises(ValueError, match="unsupported override key"):
         run_flow(
@@ -267,7 +267,7 @@ def test_to_dict_projects_flow_plan_and_run(tmp_path):
     headless = run_flow(
         "runner.flows",
         flow_name="echo",
-        seed={"value": 2, "factor": 3},
+        root_inputs={"value": 2, "factor": 3},
         log=logs,
     )
 
@@ -314,7 +314,7 @@ def test_result_is_projected_through_the_json_safe_projection(tmp_path):
 
 
 # ---------------------------------------------------------------- #
-# Import failures, seed documents, overrides, and projection
+# Import failures, root-input documents, overrides, and projection
 # ---------------------------------------------------------------- #
 def test_load_reports_directory_and_file_exec_failures(tmp_path):
     package = tmp_path / "badpkg"
@@ -346,10 +346,10 @@ def test_load_rejects_a_file_without_a_module_spec(tmp_path, monkeypatch):
         load_flow_module(solo)
 
 
-def test_seed_with_a_plan_parameter_builds_the_document(tmp_path):
+def test_root_inputs_with_a_plan_parameter_build_the_document(tmp_path):
     module = write_module(
         tmp_path,
-        "seeded.py",
+        "root_inputs.py",
         "from sequence_extensions.flow import node\n"
         "@node\n"
         "def flow_root(plan, plain, typed: int = 1, text: 'str' = 'a'):\n"
@@ -358,16 +358,16 @@ def test_seed_with_a_plan_parameter_builds_the_document(tmp_path):
     headless = run_flow(
         module,
         flow_name="flow_root",
-        seed={"plan": 3, "plain": 4, "typed": 5, "text": "b"},
+        root_inputs={"plan": 3, "plain": 4, "typed": 5, "text": "b"},
         log=tmp_path / "logs",
     )
     assert headless.run.result == {"plan": 3, "plain": 4, "typed": 5, "text": "b"}
 
 
-def test_seed_with_plan_parameter_rejects_unknown_input(tmp_path):
+def test_root_inputs_with_plan_parameter_reject_unknown_input(tmp_path):
     module = write_module(
         tmp_path,
-        "seeded.py",
+        "root_inputs.py",
         "from sequence_extensions.flow import node\n"
         "@node\n"
         "def flow_root(plan, plain):\n"
@@ -377,15 +377,15 @@ def test_seed_with_plan_parameter_rejects_unknown_input(tmp_path):
         run_flow(
             module,
             flow_name="flow_root",
-            seed={"plan": 1, "plain": 2, "tag": "x"},
+            root_inputs={"plan": 1, "plain": 2, "tag": "x"},
             plan_only=True,
         )
 
 
-def test_seed_with_plan_parameter_maps_var_keyword_extras(tmp_path):
+def test_root_inputs_with_plan_parameter_map_var_keyword_extras(tmp_path):
     module = write_module(
         tmp_path,
-        "seeded.py",
+        "root_inputs.py",
         "from sequence_extensions.flow import node\n"
         "@node\n"
         "def flow_root(plan, **extra):\n"
@@ -394,23 +394,23 @@ def test_seed_with_plan_parameter_maps_var_keyword_extras(tmp_path):
     headless = run_flow(
         module,
         flow_name="flow_root",
-        seed={"plan": 1, "tag": "x"},
+        root_inputs={"plan": 1, "tag": "x"},
         log=tmp_path / "logs",
     )
     assert headless.run.result == {"plan": 1, "extra": {"tag": "x"}}
 
 
-def test_seed_document_records_var_keyword_extras(tmp_path):
+def test_root_inputs_document_records_var_keyword_extras(tmp_path):
     module = write_module(
         tmp_path,
-        "seeded.py",
+        "root_inputs.py",
         "from sequence_extensions.flow import node\n"
         "@node\n"
         "def flow_root(plan, **extra):\n"
         "    return plan\n",
     )
     _, fn = select_flow(load_flow_module(module), "flow_root")
-    doc = headless_api._seed_document(fn, {"plan": 1, "tag": "x"})
+    doc = headless_api._root_inputs_document(fn, {"plan": 1, "tag": "x"})
     tag = next(entry for entry in doc["parameters"] if entry["name"] == "tag")
     assert tag == {
         "name": "tag",
@@ -425,9 +425,9 @@ def test_node_override_by_path_instance_and_by_name():
     fresh = run_flow(
         "runner.flows",
         flow_name="double",
-        seed={"values": [1, 2]},
+        root_inputs={"values": [1, 2]},
         plan_only=True,
-    ).document
+    ).plan
     edited = run_flow(
         "runner.flows",
         flow_name="double",
@@ -445,23 +445,23 @@ def test_node_override_by_path_instance_and_by_name():
             }
         ],
         plan_only=True,
-    ).document
+    ).plan
     target = next(n for n in edited["nodes"] if n["name"] == "bump" and n["instance"] == 2)
     assert target["policy"]["retries"] == 1
 
     echo_plan = run_flow(
         "runner.flows",
         flow_name="echo",
-        seed={"value": 2, "factor": 3},
+        root_inputs={"value": 2, "factor": 3},
         plan_only=True,
-    ).document
+    ).plan
     edited_echo = run_flow(
         "runner.flows",
         flow_name="echo",
         document=echo_plan,
         overrides=[{"nodes": [{"name": "echo", "params": [{"name": "value", "value": 9}]}]}],
         plan_only=True,
-    ).document
+    ).plan
     params = {entry["name"]: entry["value"] for entry in edited_echo["parameters"]}
     assert params["value"] == 9
 
@@ -492,9 +492,9 @@ def test_override_validation_refusals(overrides, match):
     fresh = run_flow(
         "runner.flows",
         flow_name="echo",
-        seed={"value": 2},
+        root_inputs={"value": 2},
         plan_only=True,
-    ).document
+    ).plan
     with pytest.raises(ValueError, match=match):
         run_flow(
             "runner.flows",

@@ -13,7 +13,7 @@ become dependency edges. Code lives in
 - `@node` — retry, backoff, timeout, and `auto_resolve` policy around a function, plus `.submit()`.
 - `gather` — one node handle for a value with every handle replaced by its result.
 - `FlowGraph` / `FlowNode` — mutable graph state and one node occurrence by identity.
-- `FlowExecutor` — construct, resolve, set_auto_resolve, override, reset, export, and run.
+- `FlowExecutor` — construct, resolve, enable_auto_resolve, override, reset_overrides, export_plan, and run.
 - `Run` — one run's result, identity, status, log, duration, error, and failed nodes.
 - `RunLog` — the JSON-lines run log reader/writer: `records`, `filter`, `summarize`.
 - The plan document (`flow-plan/3`) and the published JSON Schema under `sequence_extensions.schemas`.

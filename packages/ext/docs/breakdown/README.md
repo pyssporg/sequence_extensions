@@ -15,7 +15,7 @@ The package owns `list_ext`, `dict_ext`, `gen_ext`, and `KeyValueTuple`. It depe
 
 Per-method signatures, parameters, and return values stay in `/packages/ext/docs/reference.md`; runnable usage stays in `/packages/ext/examples/`. This breakdown does not duplicate them.
 
-Three source modules carry the package: `list_ext.py` defines `list_ext` over the built-in `list`, `dict_ext.py` defines `dict_ext` and `KeyValueTuple` over the built-in `dict`, and `gen_ext.py` defines the static `gen_ext` helpers; `__init__.py` re-exports the four public names. Helpers return the extended type, not a plain built-in (`list_ext.map`, `list_ext.filter`, and `list_ext.window` return `list_ext`; `dict_ext.filter`, `dict_ext.extend`, and `dict_ext.inverse` return `dict_ext`). The package uses the standard library and its own modules only and declares no dependency.
+Three source modules carry the package: `list_ext.py` defines `list_ext` over the built-in `list`, `dict_ext.py` defines `dict_ext` and `KeyValueTuple` over the built-in `dict`, and `gen_ext.py` defines the static `gen_ext` helpers; `__init__.py` re-exports the four public names. Helpers return the extended type, not a plain built-in (`list_ext.map`, `list_ext.filter`, and `list_ext.window` return `list_ext`; `dict_ext.filter`, `dict_ext.union`, and `dict_ext.inverse` return `dict_ext`). The package uses the standard library and its own modules only and declares no dependency.
 
 Source lives at `/packages/ext/src/sequence_extensions/ext/`. Distribution `sequence-extensions-ext` version `4.0.0` is declared in `/packages/ext/pyproject.toml` with `dependencies = []` and `requires-python = ">=3.11"`. Install with `pip install sequence-extensions-ext`; both import paths expose the same classes.
 

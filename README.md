@@ -31,9 +31,9 @@ today, and the package boundaries live in
 
 - `ext.list_ext` — an extended `list` class with functional helpers (`map`, `filter`, `reduce`, `window`, ...)
 - `ext.dict_ext` — an extended `dict` class with functional helpers (`map`, `filter`, `reduce`, ...)
-- `ext.gen_ext` — static helpers for generators (`to_list`, `recursive_gen`)
+- `ext.gen_ext` — static helpers for generators (`to_list`, `iterate`)
 - `futures` — the futures library: `GraphFuture` / `GraphPool` dependency graphs, `ProcessFuture`, and the future mechanics (`sequence_extensions.futures`)
-- `flow` — the flow engine: `@node` (retry, backoff, timeout, `auto_resolve`, `.submit()`), `gather`, the mutable `FlowGraph`, `FlowExecutor` (construct, resolve, override, export, run, audit log), and `RunLog`
+- `flow` — the flow engine: `@node` (retry, backoff, timeout, `auto_resolve`, `.submit()`), `gather`, the mutable `FlowGraph`, `FlowExecutor` (construct, resolve, override, export_plan, run, audit log), and `RunLog`
 - `flow_runner` — the `flow-runner` command: run a `flow-plan/3` JSON plan against a module
 
 `ext` and `futures` names are re-exported from the package root; `flow` is imported

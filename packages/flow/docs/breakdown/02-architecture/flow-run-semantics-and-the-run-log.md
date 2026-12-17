@@ -27,7 +27,7 @@ in (Flow engine — graph value, executor service, and the run log) `INFO-011`.
   `cancelled (run failed)` for run-cancelled pending work; `failed_nodes` lists non-root error/skipped paths, including fire-and-forget failures.
 - Cancellation uses a caller-owned `threading.Event`; pending work is skipped, running bodies are not
   preempted in thread mode, child processes stop through `GraphFuture.cancel()`, late results stay out of the log, and the run record ends `cancelled` without raising.
-- `blocked` pairs stopped nodes with unresolved dependencies; `children` is the forward complement over argument edges.
+- `blocked_frontier` pairs stopped nodes with unresolved dependencies; `dependents` is the forward complement over argument edges.
 - Run-log records are `run_start`, one `node` record per attempt (`ok`, `error`, `timeout`, `cancelled`, or
   `skipped` at attempt 0), and `run_end`; a node record carries path, instance, attempt, parent attempt, dependencies, effective policy with sources, inputs, timing, worker, and result/error.
 - Serialization: paths log path plus sha256; `summary=True` logs counts; cyclic/over-deep containers become markers; non-finite floats become typed markers; strict JSON (`allow_nan=False`) survives lone surrogates.

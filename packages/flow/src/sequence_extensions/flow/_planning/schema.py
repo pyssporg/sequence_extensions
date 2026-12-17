@@ -92,7 +92,7 @@ def plan_schema() -> dict:
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": _SCHEMA_ID,
         "title": "sequence_extensions flow-plan/3",
-        "description": "Strict flow-plan/3 graph document produced by FlowExecutor.export().",
+        "description": "Strict flow-plan/3 graph document produced by FlowExecutor.export_plan().",
         "type": "object",
         "required": list(PLAN_KEYS),
         "additionalProperties": False,

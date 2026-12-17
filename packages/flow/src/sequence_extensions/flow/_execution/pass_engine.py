@@ -11,17 +11,17 @@ from sequence_extensions.futures import GraphFuture
 from .._config.context import execution_scope
 from .._graph import FlowNode, _flatten_nodes
 from .attempt import (
-    _attempt_record,
     _collect_unwrapped,
     _deadlock_guard,
     _dependency_identities_for_log,
     _new_state,
+    _node_attempt_record,
     _patch_child_record,
     _run_body,
     _unwrap_args,
 )
-from .gather import _contains_future, _plan
-from .process import _ChildFailure, _process_entry
+from .gather import _contains_dependency, _scan_template
+from .process import _ChildFailure, _run_child_attempt
 
 
 class _Pending:
@@ -55,7 +55,7 @@ class _Pass:
         self.final_errors = {}
         self.node_call_args = {}
 
-    def touch_group(self, node):
+    def record_group(self, node):
         group = self.groups.get(node)
         if group is None:
             group = _RecordGroup()
@@ -63,12 +63,12 @@ class _Pass:
         return group
 
     def add_record(self, node, record):
-        self.touch_group(node).entries.append(record)
+        self.record_group(node).entries.append(record)
 
-    def states_for(self, node):
+    def attempt_states_for(self, node):
         return self.states.setdefault(node, [])
 
-    def resolve_dep(self, dep):
+    def resolve_dependency(self, dep):
         if not isinstance(dep, FlowNode):
             return dep
         if self.mode == "resolve" and dep._has_value and not dep._needs_rebuild:
@@ -93,7 +93,7 @@ class _Pass:
             if not future.future.done():
                 future.cancel()
 
-    def _future(self, node, fn, args, kwargs, *, process, timeout, retries, delay):
+    def _make_future(self, node, fn, args, kwargs, *, process, timeout, retries, delay):
         future = GraphFuture(
             fn,
             *args,
@@ -110,11 +110,11 @@ class _Pass:
 
     def _build_future(self, node):
         ctx = self.ctx
-        policy, sources = node._resolve_policy()
+        policy, sources = node._effective_policy()
         timeout = policy["timeout"]
         retries = int(policy["retries"])
         delay = float(policy["retry_delay_seconds"])
-        raw_args, raw_kwargs = node._build_execution_call(self.resolve_dep)
+        raw_args, raw_kwargs = node._build_execution_call(self.resolve_dependency)
         self.node_call_args[node] = (raw_args, raw_kwargs)
         if node._kind == "gather":
 
@@ -129,7 +129,7 @@ class _Pass:
                 ):
                     return _collect_unwrapped(args[0], *args[1:])
 
-            return self._future(
+            return self._make_future(
                 node,
                 gather_body,
                 raw_args,
@@ -161,9 +161,9 @@ class _Pass:
                     for d in _dependency_identities_for_log(node)
                 ],
             }
-            return self._future(
+            return self._make_future(
                 node,
-                _process_entry,
+                _run_child_attempt,
                 (header, *raw_args),
                 raw_kwargs,
                 process=True,
@@ -171,7 +171,7 @@ class _Pass:
                 retries=retries,
                 delay=delay,
             )
-        states = self.states_for(node)
+        states = self.attempt_states_for(node)
 
         def before():
             if node._needs_rebuild:
@@ -194,7 +194,7 @@ class _Pass:
                 return self._convert_result_for_run(node, result, state)
             return result
 
-        return self._future(
+        return self._make_future(
             node,
             body,
             raw_args,
@@ -213,9 +213,9 @@ class _Pass:
             returned = self.ensure_future(result)
         elif isinstance(result, (GraphFuture, concurrent.futures.Future)):
             returned = result
-        elif _contains_future(result):
+        elif _contains_dependency(result):
             deps = []
-            template = _plan(result, deps)
+            template = _scan_template(result, deps)
             dep_futures = [
                 self.ensure_future(dep) if isinstance(dep, FlowNode) else dep for dep in deps
             ]
@@ -228,13 +228,13 @@ class _Pass:
 
     def _arm_returned_timeout(self, node, future, state):
         # GraphFuture bounds one body attempt; a returned future needs its own budget.
-        timeout = node._resolve_policy()[0]["timeout"]
+        timeout = node._effective_policy()[0]["timeout"]
         if timeout is None:
             return
         timeout = float(timeout)
         remaining = timeout - (time.perf_counter() - state.clock)
 
-        def done(_future):
+        def done(_settled_future):
             timer = state.timer
             if timer is not None:
                 timer.cancel()
@@ -277,7 +277,7 @@ class _Pass:
         return None
 
     def _record_attempt(self, node, attempt, status, error, duration):
-        group = self.touch_group(node)
+        group = self.record_group(node)
         state = self._state_for(node, attempt)
         process_child = self.process_mode and node is not self.graph._root
         if status == "ok":
@@ -285,7 +285,7 @@ class _Pass:
                 group.pending = _Pending(attempt, state)
                 return
             group.entries.append(
-                _attempt_record(
+                _node_attempt_record(
                     self.ctx,
                     node,
                     state=state,
@@ -302,7 +302,7 @@ class _Pass:
             return
         fallback_args, fallback_kwargs = self.node_call_args.get(node, ((), {}))
         group.entries.append(
-            _attempt_record(
+            _node_attempt_record(
                 self.ctx,
                 node,
                 state=state,

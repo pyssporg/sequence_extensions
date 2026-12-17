@@ -30,7 +30,7 @@ def test_old_schema_file_is_gone():
     assert not old.exists()
 
 
-def test_schema_names_flow_plan_3_and_validates_exports(tmp_path):
+def test_schema_names_flow_plan_3_and_validates_export_plan(tmp_path):
     @node
     def leaf(x, scale=1):
         return x * scale
@@ -41,7 +41,7 @@ def test_schema_names_flow_plan_3_and_validates_exports(tmp_path):
 
     with FlowExecutor(log=None) as flow_exec:
         graph = flow_exec.construct(flow)
-        doc = flow_exec.export(graph, values=True)
+        doc = flow_exec.export_plan(graph, values=True)
     assert doc["schema"] == "flow-plan/3"
     jsonschema.validate(doc, _schema())
 
@@ -56,7 +56,7 @@ def test_construct_rejects_unknown_edge_target(tmp_path):
         return leaf.submit(x)
 
     with FlowExecutor(log=None) as flow_exec:
-        doc = flow_exec.export(flow_exec.construct(flow), values=True)
+        doc = flow_exec.export_plan(flow_exec.construct(flow), values=True)
     doc["edges"].append({"from": 0, "to": 99})
     with pytest.raises(ValueError, match="unknown node id"):
         FlowExecutor(log=None).construct(flow, plan=doc)
@@ -83,7 +83,7 @@ def test_schema_rejects_invalid_documents(tmp_path, mutate):
         return leaf.submit(x)
 
     with FlowExecutor(log=None) as flow_exec:
-        doc = flow_exec.export(flow_exec.construct(flow), values=True)
+        doc = flow_exec.export_plan(flow_exec.construct(flow), values=True)
     mutate(doc)
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(doc, _schema())

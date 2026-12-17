@@ -29,7 +29,7 @@ The developer has a starting item and a rule that produces the next item, such a
 4. Omitting the predicate leaves the walk unbounded unless the rule raises `StopIteration`; the caller can bound it with the standard library.
 5. The caller owns cycle detection when the next-step rule can revisit an item.
 
-**The evidence** is `packages/ext/tests/test_gen_ext.py::test_recursive`, `test_recursive_stop_f_stops_immediately`, `test_recursive_stop_iteration_terminated_iter_f`, and `test_recursive_stop_f_none_infinite_bounded`; `packages/ext/tests/test_examples.py:52` (`test_gen_example_bounded_walk`) also runs `packages/ext/examples/gen_examples.py:8` (`doubling_stages`).
+**The evidence** is `packages/ext/tests/test_gen_ext.py::test_iterate`, `test_iterate_continue_when_stops_immediately`, `test_iterate_stop_iteration_terminated_next_func`, and `test_iterate_continue_when_none_infinite_bounded`; `packages/ext/tests/test_examples.py:52` (`test_gen_example_bounded_walk`) also runs `packages/ext/examples/gen_examples.py:8` (`doubling_stages`).
 
 **Where it fits.** Chaining transformations over the yielded values is (Chain sequence transformations) `CP-063`; reshaping the result is (Reshape results between sequences and keyed records) `CP-064`.
 

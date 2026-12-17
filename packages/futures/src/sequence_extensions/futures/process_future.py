@@ -126,7 +126,7 @@ def _non_negative(value, name):
     return float(value)
 
 
-def _attempt_count(value):
+def _validate_retries(value):
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ValueError(f"retries must be a non-negative integer, got {value!r}")
     return value
@@ -179,7 +179,7 @@ class ProcessFuture(concurrent.futures.Future):
         self._args = args
         self._kwargs = kwargs
         self._timeout = _positive_or_none(timeout, "timeout")
-        self._retries = _attempt_count(retries)
+        self._retries = _validate_retries(retries)
         self._retry_delay = _non_negative(retry_delay, "retry_delay")
         self._on_attempt = on_attempt
         self.attempts = 0

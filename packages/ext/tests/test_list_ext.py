@@ -171,44 +171,44 @@ def test_to_tuple(simple_int_list):
     assert (1, 2, 3, 4) == simple_int_list.to_tuple()
 
 
-def test_to_dict_key(simple_int_list):
-    d = simple_int_list.to_dict_key(["a", "b", "c", "d"])
+def test_to_dict_with_keys(simple_int_list):
+    d = simple_int_list.to_dict_with_keys(["a", "b", "c", "d"])
 
     assert d == {"a": 1, "b": 2, "c": 3, "d": 4}
 
 
-def test_to_dict_value(simple_int_list):
-    v = simple_int_list.to_dict_value(["a", "b", "c", "d"])
+def test_to_dict_with_values(simple_int_list):
+    v = simple_int_list.to_dict_with_values(["a", "b", "c", "d"])
 
     assert v == {1: "a", 2: "b", 3: "c", 4: "d"}
 
 
-def test_to_dict_key_mismatch_raises():
-    # contract: to_dict_key raises ValueError when len(keys) != len(self)
+def test_to_dict_with_keys_mismatch_raises():
+    # contract: to_dict_with_keys raises ValueError when len(keys) != len(self)
     with pytest.raises(ValueError):
-        list_ext([1, 2, 3, 4]).to_dict_key(["a", "b"])
+        list_ext([1, 2, 3, 4]).to_dict_with_keys(["a", "b"])
 
 
-def test_to_dict_value_mismatch_raises():
-    # contract: to_dict_value raises ValueError when len(values) != len(self)
+def test_to_dict_with_values_mismatch_raises():
+    # contract: to_dict_with_values raises ValueError when len(values) != len(self)
     with pytest.raises(ValueError):
-        list_ext([1, 2, 3, 4]).to_dict_value(["a", "b"])
+        list_ext([1, 2, 3, 4]).to_dict_with_values(["a", "b"])
 
 
-def test_to_dict_fn(simple_int_list):
-    d = simple_int_list.to_dict_fn(value_func=lambda x: x * 2)
+def test_to_dict_with_functions(simple_int_list):
+    d = simple_int_list.to_dict_with_functions(value_func=lambda x: x * 2)
 
     assert d == {1: 2, 2: 4, 3: 6, 4: 8}
 
 
-def test_to_dict_fn_key_func_only(simple_int_list):
-    d = simple_int_list.to_dict_fn(key_func=lambda x: x * 10)
+def test_to_dict_with_functions_key_func_only(simple_int_list):
+    d = simple_int_list.to_dict_with_functions(key_func=lambda x: x * 10)
 
     assert d == {10: 1, 20: 2, 30: 3, 40: 4}
 
 
-def test_to_dict_fn_no_funcs(simple_int_list):
-    d = simple_int_list.to_dict_fn()
+def test_to_dict_with_functions_no_funcs(simple_int_list):
+    d = simple_int_list.to_dict_with_functions()
 
     assert d == {1: 1, 2: 2, 3: 3, 4: 4}
 
@@ -266,19 +266,19 @@ def test_single(simple_int_list):
         simple_int_list.single(lambda x: x > 100)
 
 
-def test_execute_or_default_default_exception_tuple():
+def test_call_or_default_default_exception_tuple():
     # contract: default exception is (IndexError, KeyError) — IndexError caught
-    assert list_ext.execute_or_default(lambda: [][0]) is None
-    assert list_ext.execute_or_default(lambda: {}["missing"]) is None
+    assert list_ext.call_or_default(lambda: [][0]) is None
+    assert list_ext.call_or_default(lambda: {}["missing"]) is None
 
 
-def test_execute_or_default_typeerror_propagates():
+def test_call_or_default_typeerror_propagates():
     # contract: a TypeError from a buggy fn PROPAGATES with the default
     def buggy():
         return 1 + "a"
 
     with pytest.raises(TypeError):
-        list_ext.execute_or_default(buggy)
+        list_ext.call_or_default(buggy)
 
 
 def test_get_item_or_default_direct():
@@ -322,20 +322,20 @@ def test_chainmap_non_dict_items_raise():
         list_ext([{"a": 1}, [1, 2]]).chainmap()
 
 
-def test_window_select(simple_int_list):
+def test_window_map(simple_int_list):
     def f(a, b):
         return a + b
 
-    assert simple_int_list.window_select(f) == [3, 5, 7]
+    assert simple_int_list.window_map(f) == [3, 5, 7]
 
     def f(a, b, c):
         return a + b + c
 
-    assert simple_int_list.window_select(f, n=3) == [6, 9]
+    assert simple_int_list.window_map(f, n=3) == [6, 9]
 
 
-def test_window_select_n_greater_than_len(simple_int_list):
-    assert simple_int_list.window_select(lambda a, b: a + b, n=5) == []
+def test_window_map_n_greater_than_len(simple_int_list):
+    assert simple_int_list.window_map(lambda a, b: a + b, n=5) == []
 
 
 def test_window(simple_int_list):
@@ -356,11 +356,11 @@ def test_window_inner_windows_are_list_ext():
     assert isinstance(windows[1], list_ext)
 
 
-def test_execute_or_default_default_on_exception():
-    assert list_ext.execute_or_default(lambda: 1 / 0, default=5, exception=ZeroDivisionError) == 5
+def test_call_or_default_default_on_exception():
+    assert list_ext.call_or_default(lambda: 1 / 0, default=5, exception=ZeroDivisionError) == 5
 
 
-def test_execute_or_default_custom_exception_class():
+def test_call_or_default_custom_exception_class():
     class MyError(Exception):
         pass
 
@@ -368,7 +368,7 @@ def test_execute_or_default_custom_exception_class():
         raise e
 
     assert (
-        list_ext.execute_or_default(
+        list_ext.call_or_default(
             lambda: _raise(MyError("x")),
             default="d",
             exception=MyError,
@@ -378,15 +378,15 @@ def test_execute_or_default_custom_exception_class():
 
     # a different exception type is NOT caught
     with pytest.raises(MyError):
-        list_ext.execute_or_default(
+        list_ext.call_or_default(
             lambda: _raise(MyError("x")),
             default="d",
             exception=KeyError,
         )
 
 
-def test_execute_or_default_no_exception_passthrough():
-    assert list_ext.execute_or_default(lambda: 42) == 42
+def test_call_or_default_no_exception_passthrough():
+    assert list_ext.call_or_default(lambda: 42) == 42
 
 
 def test_intersect_basic():
@@ -448,9 +448,9 @@ def test_window_zero_raises():
         list_ext([1, 2, 3]).window(n=0)
 
 
-def test_window_select_requires_func():
+def test_window_map_requires_func():
     with pytest.raises(TypeError):
-        list_ext([1, 2, 3]).window_select()
+        list_ext([1, 2, 3]).window_map()
 
 
 def test_single_empty_and_zero_match():

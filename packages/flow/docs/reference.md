@@ -114,10 +114,10 @@ the executor never stores it.
 | --- | --- |
 | `construct(node, *args, plan=None, **kwargs)` | Run the root body and return a `FlowGraph`. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, and apply its scope and settings. |
 | `resolve(graph, node=None)` | Run the `auto_resolve` frontier, or one node's prerequisite closure. Updates `value`/`provisional` in place, recomputes after fan-out, writes no run log. |
-| `set_auto_resolve(graph, node)` | Mark only that node for inspection resolution. |
+| `enable_auto_resolve(graph, node)` | Mark only that node for inspection resolution. |
 | `override(graph, node, *, params=None, policy=None)` | Target one node by identity (or the root with `node=None`); refuse a bare name and any read-only parameter with its reason; invalidate that node and its descendants. Policy keys are `retries`, `retry_delay_seconds`, `timeout`. |
-| `reset(graph, node)` | Restore declared/base parameters and policy, invalidating the same subtree. |
-| `export(graph, path=None, *, values=False)` | Return (and optionally write) a `flow-plan/3` graph document. Default omits per-node parameter values; `values=True` keeps bound values. |
+| `reset_overrides(graph, node)` | Restore declared/base parameters and policy, invalidating the same subtree. |
+| `export_plan(graph, path=None, *, values=False)` | Return (and optionally write) a `flow-plan/3` graph document. Default omits per-node parameter values; `values=True` keeps bound values. |
 | `run(graph, *, cancel=None)` | Execute everything, ignore `auto_resolve`, clear provisional values, write a complete log. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
 
 Policy precedence is explicit code override (`override(policy=...)`), then
@@ -129,14 +129,14 @@ parameter remains settable.
 ### `FlowGraph` and `FlowNode`
 
 `FlowGraph` public members: `nodes`, `find(name, *, path=None, instance=None)`,
-`records`, `blocked`, `partial`. `nodes` lists the root and every discovered
+`records`, `blocked_frontier`, `has_unresolved_nodes`. `nodes` lists the root and every discovered
 node occurrence. `find` selects by name and optional path/instance identity.
-`records` is the complete in-memory log of the last run. `blocked` pairs
-stopped nodes with their unresolved dependencies; `partial` is true while any
+`records` is the complete in-memory log of the last run. `blocked_frontier` pairs
+stopped nodes with their unresolved dependencies; `has_unresolved_nodes` is true while any
 node lacks a value.
 
 `FlowNode` public members: `name`, `path`, `instance`, `params`, `policy`,
-`auto_resolve`, `value`, `provisional`, `result()`, `children`. `children`
+`auto_resolve`, `value`, `provisional`, `result()`, `dependents`. `dependents`
 returns direct dependents whose arguments or returned references depend on this
 node. `params` and `policy` expose current effective values. `result()` returns
 the node's resolved value; outside a graph with no value it raises
@@ -161,7 +161,7 @@ fire-and-forget failures.
 
 ## Plans — `flow-plan/3`
 
-`flow.export(graph)` returns the graph document: schema marker, root input
+`flow.export_plan(graph)` returns the graph document: schema marker, root input
 values, per-node entries (id, name, kind `node`/`gather`, path, instance,
 `auto_resolve`, policy, parameters), and edges. It carries no executor
 setting. Parameter entries carry `name`, `type`, `required`, `default`, and
@@ -173,7 +173,7 @@ document so an inspection plan can be loaded and run later.
 ```python
 with FlowExecutor(log="runs") as flow:
     graph = flow.construct(campaign, Path("cases"), 0.5)
-    copy = flow.construct(campaign, plan=flow.export(graph))
+    copy = flow.construct(campaign, plan=flow.export_plan(graph))
     run = flow.run(copy)
 ```
 

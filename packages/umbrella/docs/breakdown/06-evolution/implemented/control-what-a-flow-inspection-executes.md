@@ -20,10 +20,10 @@ To control what an inspection may execute, mark one cheap body and open one chos
 ```python
 with FlowExecutor(max_workers=1) as flow:
     graph = flow.construct(campaign, 2)
-    flow.set_auto_resolve(graph, graph.find("expand"))
+    flow.enable_auto_resolve(graph, graph.find("expand"))
     flow.resolve(graph)
     flow.resolve(
         graph, graph.find("train", instance=1)
     )  # train 1 resolves; the gather still waits for train 2, so evaluate stays blocked.
-    assert any(n.name == "evaluate" for n, _ in graph.blocked)
+    assert any(n.name == "evaluate" for n, _ in graph.blocked_frontier)
 ```

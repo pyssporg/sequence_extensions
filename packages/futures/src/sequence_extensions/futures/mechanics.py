@@ -27,12 +27,12 @@ __all__ = [
     "ErrorValue",
     "TimedRun",
     "cancel_pending",
-    "chain",
-    "collect",
     "errors_as_values",
+    "forward_settlement",
+    "resolve_containers",
     "run_with_timeout",
     "settle_result",
-    "wait_all",
+    "wait_all_ignoring_errors",
 ]
 
 
@@ -152,7 +152,7 @@ def settle_result(future, value) -> bool:
     return True
 
 
-def chain(source, target):
+def forward_settlement(source, target):
     """Settle ``target`` with ``source``'s outcome when ``source`` settles.
 
     Exactly one settlement crosses: a cancelled source cancels the target, a
@@ -202,7 +202,7 @@ def _default_resolve(value):
     return value
 
 
-def collect(structure, *, resolve=None):
+def resolve_containers(structure, *, resolve=None):
     """Rebuild ``structure`` with every non-container leaf passed to ``resolve``.
 
     ``resolve`` is called exactly once per leaf, in traversal order, and its
@@ -248,7 +248,7 @@ def _collect(value, resolve):
     return resolve(value)
 
 
-def wait_all(futures) -> None:
+def wait_all_ignoring_errors(futures) -> None:
     """Wait for every future, swallowing the failures already recorded.
 
     An exception or cancellation is dropped here on purpose: the caller holds

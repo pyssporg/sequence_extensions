@@ -62,7 +62,7 @@ class GraphPool:
         self._node_ids = set()
         # Serializes binding and pool lifecycle: public binds, binds from
         # node bodies returning futures, and shutdown all touch _visiting /
-        # _nodes / _node_ids.  It is an RLock because _wire -> _submit_node
+        # _nodes / _node_ids.  It is an RLock because _wire -> _schedule_node
         # runs while the binder holds it.
         self._bind_lock = threading.RLock()
         # Pool-level DFS state; protected by _bind_lock.
@@ -127,19 +127,19 @@ class GraphPool:
         with self._bind_lock:
             self._entered = True
 
-    def result(self, gf: GraphFuture, wait_timeout=None):
+    def result(self, graph_future: GraphFuture, wait_timeout=None):
         """
-        Evaluate the graph reachable from ``gf`` and return its result.
+        Evaluate the graph reachable from ``graph_future`` and return its result.
 
         Blocks until the result is available; ``wait_timeout`` (seconds) bounds
         the wait and raises ``TimeoutError`` on expiry.
         """
-        self._bind_graph(gf)
-        return gf.result(wait_timeout=wait_timeout)
+        self._bind_graph(graph_future)
+        return graph_future.result(wait_timeout=wait_timeout)
 
-    def bind(self, gf: GraphFuture, *, dispatch: bool = True) -> None:
+    def bind(self, graph_future: GraphFuture, *, dispatch: bool = True) -> None:
         """
-        Bind the graph reachable from ``gf`` without touching any result.
+        Bind the graph reachable from ``graph_future`` without touching any result.
 
         With ``dispatch=True`` (the default) this is claim-and-submit: it
         claims every reachable node for this pool, submits every ready leaf,
@@ -147,22 +147,22 @@ class GraphPool:
         on a dependency cycle.  With ``dispatch=False`` it is claim-only: the
         same walk, ownership claim, wiring, and cycle detection, but no
         executor is created and nothing is scheduled.  The nodes are recorded,
-        and a later ``bind(gf)`` with the default still dispatches them.  A
+        and a later ``bind(graph_future)`` with the default still dispatches them.  A
         pure bind: unlike
-        ``result(gf, wait_timeout=0)``, it never raises a settled node's own
+        ``result(graph_future, wait_timeout=0)``, it never raises a settled node's own
         exception.
         """
-        self._bind_graph(gf, dispatch=dispatch)
+        self._bind_graph(graph_future, dispatch=dispatch)
 
     # ------------------------------------------------------------ #
     # Scheduling support
     # ------------------------------------------------------------ #
-    def _submit_node(self, node: GraphFuture) -> None:
+    def _schedule_node(self, node: GraphFuture) -> None:
         """Hand a ready ``node`` to this pool's executor (dispatch base method).
 
         The base method acquires ``_bind_lock``, settles the node as
         cancelled when the pool is shutting down, ensures the executor exists,
-        then delegates the actual hand-off to :meth:`_dispatch`.  The node's
+        then delegates the actual hand-off to :meth:`_submit_to_executor`.  The node's
         ``future`` is settled exactly once, and a failure raised by dispatch is
         settled on the node instead of propagating.
 
@@ -172,7 +172,7 @@ class GraphPool:
         - :meth:`_ensure_executor` creates the executor and stores it in
           ``self._executor`` (a thread pool by default, a process pool in a
           subclass).
-        - :meth:`_dispatch` hands the ready node to that executor.  It must
+        - :meth:`_submit_to_executor` hands the ready node to that executor.  It must
           settle ``node.future`` exactly once and must not raise.
         """
         with self._bind_lock:
@@ -183,28 +183,30 @@ class GraphPool:
             self._ensure_executor()
             executor = self._executor
         try:
-            self._dispatch(node, executor)
+            self._submit_to_executor(node, executor)
         except Exception as exc:
-            node._settle(exc)
+            node._settle_exception(exc)
 
-    def _dispatch(self, node: GraphFuture, executor) -> None:
+    def _submit_to_executor(self, node: GraphFuture, executor) -> None:
         """Submit ``node._run`` to ``executor`` (default dispatch hook).
 
         A subclass overrides this to dispatch work elsewhere (a process, an
         HPC job).  It must settle ``node.future`` exactly once and must not
         raise; an exception it does raise is settled on the node by
-        :meth:`_submit_node`.
+        :meth:`_schedule_node`.
         """
         executor.submit(node._run)
 
-    def _bind_graph(self, gf: GraphFuture, *, source=None, dispatch: bool = True) -> None:
+    def _bind_graph(
+        self, graph_future: GraphFuture, *, source=None, dispatch: bool = True
+    ) -> None:
         """
         Walk the dependency graph (post-order) and wire every node.
 
         Cycle detection: a node seen again while still being visited (a DFS
         back-edge) means the graph is cyclic, and a ValueError is raised
         instead of deadlocking forever in ``result()``.  ``source`` is the
-        node whose body is chaining ``gf``; keeping it in the visit set
+        node whose body is chaining ``graph_future``; keeping it in the visit set
         catches a node that returns itself.
 
         All binds on one pool are serialized.  Without this, concurrent
@@ -229,7 +231,7 @@ class GraphPool:
                     return (dep for dep in node.dependencies if isinstance(dep, GraphFuture))
 
                 visited_nodes = []
-                for node in iter_postorder([gf], deps_of, visiting=self._visiting):
+                for node in iter_postorder([graph_future], deps_of, visiting=self._visiting):
                     # ``_wire`` claims the node for this pool under its lock and
                     # raises AlreadyBoundError when another pool owns it.
                     node._wire(self, dispatch=dispatch)

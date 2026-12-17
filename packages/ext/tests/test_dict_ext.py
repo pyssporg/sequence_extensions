@@ -133,18 +133,18 @@ def test_to_string_custom_separator(int_dict):
     assert string_dict == "a : 1|b : 2|c : 3|d : 4"
 
 
-def test_get_key_from_value(int_dict):
-    key = int_dict.get_key_from_value(3)
+def test_get_keys_from_value(int_dict):
+    key = int_dict.get_keys_from_value(3)
     assert key == ["c"]
 
 
-def test_get_key_from_value_multi_match():
+def test_get_keys_from_value_multi_match():
     d = dict_ext({"a": 1, "b": 1})
-    assert d.get_key_from_value(1) == ["a", "b"]
+    assert d.get_keys_from_value(1) == ["a", "b"]
 
 
-def test_get_key_from_value_no_match(int_dict):
-    assert int_dict.get_key_from_value(99) == []
+def test_get_keys_from_value_no_match(int_dict):
+    assert int_dict.get_keys_from_value(99) == []
 
 
 def test_get_keys(int_dict):
@@ -159,13 +159,13 @@ def test_get_values(int_dict):
     assert isinstance(values, list_ext)
 
 
-def test_to_list(int_dict):
-    result = int_dict.to_list()
+def test_to_items(int_dict):
+    result = int_dict.to_items()
     assert result == [["a", 1], ["b", 2], ["c", 3], ["d", 4]]
 
 
-def test_to_list_empty(empty_dict):
-    assert empty_dict.to_list() == []
+def test_to_items_empty(empty_dict):
+    assert empty_dict.to_items() == []
 
 
 def test_to_tuple(int_dict):
@@ -203,26 +203,9 @@ def test_reduce_single_item():
     assert dict_ext({"a": 1}).reduce(red) == {"a": 1}
 
 
-def test_extend(int_dict):
+def test_dict_union_returns_new_dict(int_dict):
 
-    new_dict = int_dict.extend({"e": 5})
-
-    assert new_dict == {"a": 1, "b": 2, "c": 3, "d": 4, "e": 5}
-    # extend returns a NEW dict; the original is unmodified
-    assert int_dict == {"a": 1, "b": 2, "c": 3, "d": 4}
-
-
-def test_extend_overwrite(int_dict):
-
-    new_dict = int_dict.extend({"d": 5})
-
-    assert new_dict == {"a": 1, "b": 2, "c": 3, "d": 5}
-    assert int_dict == {"a": 1, "b": 2, "c": 3, "d": 4}
-
-
-def test_extend_other_wins(int_dict):
-
-    new_dict = int_dict.extend({"d": 5, "e": 6})
+    new_dict = int_dict.union({"d": 5, "e": 6})
 
     assert new_dict == {"a": 1, "b": 2, "c": 3, "d": 5, "e": 6}
     assert int_dict == {"a": 1, "b": 2, "c": 3, "d": 4}

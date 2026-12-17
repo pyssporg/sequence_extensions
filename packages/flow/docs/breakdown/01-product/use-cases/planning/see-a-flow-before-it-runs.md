@@ -32,8 +32,8 @@ written.
 
 The settable inputs with their type, required flag, and default are (See the settable inputs of a
 flow before a run) `CP-086`. **Evidence:** `packages/flow/tests/test_plan_document.py:99` has
-`test_export_deterministic_and_writes_plain_json`; `packages/flow/tests/test_plan_schema.py:33`
-has `test_schema_names_flow_plan_3_and_validates_exports`.
+`test_export_plan_deterministic_and_writes_plain_json`; `packages/flow/tests/test_plan_schema.py:33`
+has `test_schema_names_flow_plan_3_and_validates_export_plan`.
 
 This leaf owns the pre-execution visibility need: the complete shape and copy count before any
 step runs; choosing values is (Override an input for one node occurrence) `CP-033`. The plan is

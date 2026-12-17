@@ -21,7 +21,7 @@ These findings belong to (Stress-hardening findings and dispositions) `INFO-014`
 - C1 (critical): a run hangs in drain when attempt finalization raises; triggers are cyclic/deep result,
   lone surrogate, non-UTF-8 path, broken `__str__`, log I/O error. Attempts settle unconditionally; log
   failure fails the attempt; `jsonable` marks cycles/depth and describes unprintables; safe UTF-8 bytes;
-  `_contains_future` guards. Evidence: `test_cyclic_result_returns_and_is_marked`,
+  `_contains_dependency` guards. Evidence: `test_cyclic_result_returns_and_is_marked`,
   `test_submitted_cyclic_child_does_not_hang`, `test_unencodable_surrogate_result_is_logged`,
   `test_non_utf8_path_result_is_logged`, `test_deep_result_is_marked_instead_of_crashing`,
   `test_broken_str_result_is_described`, `test_log_write_failure_fails_the_run_instead_of_hanging`.

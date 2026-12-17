@@ -4,20 +4,20 @@ from __future__ import annotations
 
 from sequence_extensions.futures import GraphFuture
 
-from .._config.context import current_node_attempt, current_node_path, current_run
+from .._config.context import current_context, current_node_attempt, current_node_path
 from .._graph import FlowNode
 from .._params import _build_param_specs, _declared_policy
 from .attempt import (
-    _attempt_record,
     _deadlock_guard,
     _new_state,
+    _node_attempt_record,
     _run_body,
     _unwrap_args,
 )
 
 
 def _run_direct_node(nf, args, kwargs):
-    ctx = current_run()
+    ctx = current_context()
     if ctx is not None:
         path = current_node_path() + (nf.name,)
         parent_attempt = current_node_attempt()
@@ -44,22 +44,22 @@ def _run_direct_node(nf, args, kwargs):
         declared_policy=_declared_policy(nf),
     )
     direct_node._parent_attempt = parent_attempt
-    values, _sources = direct_node._resolve_policy()
+    values, _sources = direct_node._effective_policy()
     timeout = values["timeout"]
     retries = int(values["retries"])
     delay = float(values["retry_delay_seconds"])
     pass_ = ctx.pass_obj if ctx is not None else None
 
-    def resolve(value):
+    def resolve_value(value):
         if isinstance(value, FlowNode):
             if pass_ is not None and ctx.mode == "run":
-                return pass_.resolve_dep(value)
+                return pass_.resolve_dependency(value)
             if value._has_value:
                 return value._value
         return value
 
-    call_args = [resolve(value) for value in args]
-    call_kwargs = {key: resolve(value) for key, value in kwargs.items()}
+    call_args = [resolve_value(value) for value in args]
+    call_kwargs = {key: resolve_value(value) for key, value in kwargs.items()}
     states = []
 
     def body(*a, **k):
@@ -78,7 +78,7 @@ def _run_direct_node(nf, args, kwargs):
         if ctx is None or ctx.mode not in ("run", "process_child"):
             return
         state = states[attempt - 1] if attempt - 1 < len(states) else None
-        record = _attempt_record(
+        record = _node_attempt_record(
             ctx,
             direct_node,
             state=state,

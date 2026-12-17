@@ -117,8 +117,8 @@ for spawn.
 
 Small functions, one per helper in `sequence_extensions.futures.mechanics`:
 `run_with_timeout_states()`, `errors_as_values_results()`,
-`settle_result_once()`, `chain_outcomes()`, `cancel_pending_count()`,
-`collect_structure()`, and `wait_all_settles()`.
+`settle_result_once()`, `forward_settlement_outcomes()`, `cancel_pending_count()`,
+`resolve_containers_structure()`, and `wait_all_ignoring_errors_settles()`.
 
 - `run_with_timeout` reports a `TimedRun` with `state` `ok`, `error`, or
   `timed_out` and never raises; a timed-out daemon thread is not preempted, so
@@ -131,16 +131,16 @@ Small functions, one per helper in `sequence_extensions.futures.mechanics`:
 - `settle_result` sets a value at most once and reports whether it landed; a
   done or cancelled future is left untouched and the cancellation race is
   swallowed. It is the value-side twin of `settle_exception`.
-- `chain(source, target)` forwards a result, a raised exception (normalised),
+- `forward_settlement(source, target)` forwards a result, a raised exception (normalised),
   or a cancellation exactly once and returns `target`; a target already settled
   keeps its settlement.
 - `cancel_pending` cancels only not-done futures, returns how many were
   cancelled, and skips a future that settles during the attempt.
-- `collect` rebuilds the container shape (mapping to plain `dict`, list/tuple/
+- `resolve_containers` rebuilds the container shape (mapping to plain `dict`, list/tuple/
   set/frozenset kept, namedtuples rebuilt) and calls `resolve` once per
   non-container leaf; values are walked and keys are not. The default resolver
   only resolves `concurrent.futures.Future` — a `GraphFuture` is left as a leaf.
-- `wait_all` waits for every future and swallows failures and cancellations on
+- `wait_all_ignoring_errors` waits for every future and swallows failures and cancellations on
   purpose; the caller is expected to hold each outcome elsewhere.
 
 ## Contract and examples

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 
-from .._config.context import current_run, in_process_worker
+from .._config.context import current_context, in_process_worker
 from .._config.options import UNSET, validate_node_policy
 from .pickle import _reduce_node_function, register_alias
 
@@ -57,7 +57,7 @@ class NodeFunction:
 
     def submit(self, *args, **kwargs):
         """Add a node occurrence to the current flow graph."""
-        ctx = current_run()
+        ctx = current_context()
         if in_process_worker():
             raise RuntimeError(
                 "node.submit() inside a process worker is not supported: build the "

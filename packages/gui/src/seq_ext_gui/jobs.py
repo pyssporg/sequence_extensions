@@ -76,7 +76,7 @@ class JobManager:
 
     def status(self, job_id: str) -> JobStatus | None:
         job = self._jobs.get(job_id)
-        return None if job is None else self._status(job)
+        return None if job is None else self._to_job_status(job)
 
     async def evaluate(
         self,
@@ -85,7 +85,7 @@ class JobManager:
         timeout: float | None = None,
     ) -> WorkerResult:
         """Run one plan-mode worker to completion and return its result."""
-        return await self._run(
+        return await self._run_worker_once(
             request, mode="plan", activity="evaluation", timeout=timeout, prefix="eval"
         )
 
@@ -96,11 +96,11 @@ class JobManager:
         timeout: float | None = None,
     ) -> WorkerResult:
         """Run one discover-mode worker to completion and return its result."""
-        return await self._run(
+        return await self._run_worker_once(
             request, mode="discover", activity="discovery", timeout=timeout, prefix="discover"
         )
 
-    async def _run(
+    async def _run_worker_once(
         self,
         request: JobRequest,
         *,
@@ -109,7 +109,7 @@ class JobManager:
         timeout: float | None,
         prefix: str,
     ) -> WorkerResult:
-        job = self._create(f"{prefix}-{uuid.uuid4().hex}", request)
+        job = self._new_job(f"{prefix}-{uuid.uuid4().hex}", request)
         worker_request = WorkerRequest(mode=mode, **request.model_dump(exclude_unset=True))
         self._write_request(job, worker_request)
         limit = self.evaluate_timeout if timeout is None else float(timeout)
@@ -169,9 +169,9 @@ class JobManager:
                 traceback=text or None,
             )
 
-    async def start(self, request: JobRequest) -> str:
+    async def start_execute(self, request: JobRequest) -> str:
         """Start an execute job in the background and return its id."""
-        job = self._create(uuid.uuid4().hex, request)
+        job = self._new_job(uuid.uuid4().hex, request)
         worker_request = WorkerRequest(
             mode="execute",
             log_dir=str(job.log_dir),
@@ -188,11 +188,11 @@ class JobManager:
         if job is None:
             return None
         if job.state in TERMINAL_STATES:
-            return self._status(job)
+            return self._to_job_status(job)
         job.state = "cancelled"
         job.ended = job.ended or _now()
         await self._terminate(job.process)
-        return self._status(job)
+        return self._to_job_status(job)
 
     async def stream(
         self,
@@ -211,7 +211,7 @@ class JobManager:
         index = 0
         last_state: str | None = None
 
-        async def drain() -> list[dict[str, Any]]:
+        async def _read_new_records() -> list[dict[str, Any]]:
             nonlocal log_path, offset, buffer
             found = await asyncio.to_thread(_find_log, job.log_dir)
             if found is None:
@@ -222,18 +222,18 @@ class JobManager:
             return records
 
         while True:
-            status = self._status(job)
+            status = self._to_job_status(job)
             if status.state != last_state:
                 last_state = status.state
                 yield "status", {"state": status.state}, None
 
-            for record in await drain():
+            for record in await _read_new_records():
                 index += 1
                 if index > start_index:
                     yield "log", {"record": record}, index
 
             if status.state in TERMINAL_STATES:
-                for record in await drain():
+                for record in await _read_new_records():
                     index += 1
                     if index > start_index:
                         yield "log", {"record": record}, index
@@ -253,7 +253,7 @@ class JobManager:
             if job.state not in TERMINAL_STATES:
                 await self.cancel(job.id)
 
-    def _create(self, job_id: str, request: JobRequest) -> _Job:
+    def _new_job(self, job_id: str, request: JobRequest) -> _Job:
         directory = self.project_root / ".seq_ext_gui" / "jobs" / job_id
         directory.mkdir(parents=True, exist_ok=True)
         log_dir = directory / "logs"
@@ -274,7 +274,7 @@ class JobManager:
         )
 
     @staticmethod
-    def _status(job: _Job) -> JobStatus:
+    def _to_job_status(job: _Job) -> JobStatus:
         return JobStatus(
             id=job.id,
             state=job.state,  # type: ignore[arg-type]

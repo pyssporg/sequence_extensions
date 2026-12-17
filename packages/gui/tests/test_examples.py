@@ -19,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from seq_ext_gui.app import create_app
-from seq_ext_gui.contracts import to_document
+from seq_ext_gui.contracts import to_engine_plan
 from sequence_extensions.flow import RunLog
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -168,12 +168,14 @@ def test_gui_sample_branch_count_follows_simulations_and_executes(tmp_path):
             json={"flow_file": "flows.py", "flow_name": "pipeline"},
         )
         assert first.status_code == 200
-        seed = to_document(first.json()["plan"])
-        simulations = next(param for param in seed["parameters"] if param["name"] == "simulations")
+        seed_plan = to_engine_plan(first.json()["plan"])
+        simulations = next(
+            param for param in seed_plan["parameters"] if param["name"] == "simulations"
+        )
         simulations["value"] = 3
         replanned = client.post(
             "/api/evaluate",
-            json={"flow_file": "flows.py", "flow_name": "pipeline", "plan": seed},
+            json={"flow_file": "flows.py", "flow_name": "pipeline", "plan": seed_plan},
         )
         assert replanned.status_code == 200
         body = replanned.json()
@@ -190,7 +192,7 @@ def test_gui_sample_branch_count_follows_simulations_and_executes(tmp_path):
             json={
                 "flow_file": "flows.py",
                 "flow_name": "pipeline",
-                "plan": to_document(body["plan"]),
+                "plan": to_engine_plan(body["plan"]),
             },
         )
         assert started.status_code == 200, started.text

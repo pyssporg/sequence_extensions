@@ -22,14 +22,14 @@ The public types and operations sit over the futures library; the seven-name sur
 - `@node` wraps a function with policy (`retries`, `retry_delay_seconds`, `timeout`, `auto_resolve`, `name`) and
   `.submit()`; plain calls run inline and `.submit()` creates a `FlowNode` occurrence in the passed graph.
 - `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier;
-  public members are `nodes`, `find`, `records`, `blocked`, `partial`.
-- `FlowNode` is one occurrence by identity (`name`, `path`, `instance`), with `params`, `policy`, `auto_resolve`, `value`, `provisional`, `children`.
+  public members are `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes`.
+- `FlowNode` is one occurrence by identity (`name`, `path`, `instance`), with `params`, `policy`, `auto_resolve`, `value`, `provisional`, `dependents`.
 - `FlowExecutor` owns the default pool, operations, and cancellation contract; `pool=` or `process_workers=`
   select execution, and a caller-owned pool is never closed.
 - `construct(node, *args, plan=None, **kwargs)` runs the root body when `plan` is `None`, or loads and validates a
   `flow-plan/3` document and applies its scope and settings. `resolve(graph, node=None)` runs the `auto_resolve` frontier
-  or one node's prerequisite closure with no log; `set_auto_resolve` marks one node; `override`/`reset` target one identity
-  (or root) and invalidate the subtree; `export` writes or returns the document; `run(graph, *, cancel=None)` executes everything,
+  or one node's prerequisite closure with no log; `enable_auto_resolve` marks one node; `override`/`reset_overrides` target one identity
+  (or root) and invalidate the subtree; `export_plan` writes or returns the document; `run(graph, *, cancel=None)` executes everything,
   ignores `auto_resolve`, clears provisional values, and writes a complete log.
 - `Run` carries `result`, `run_id`, `node`, `status` (`ok`/`error`/`cancelled`), `log`, `duration_ms`, `attempt`, `started`, `ended`,
   `error`, and `failed_nodes`; failure raises the node's exception with `.run` attached, and cancellation returns `status="cancelled"` without raising.

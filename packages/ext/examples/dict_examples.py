@@ -9,7 +9,7 @@ from sequence_extensions import KeyValueTuple, dict_ext, list_ext
 
 def keyed_scores(cases: list[str], scores: list[float]) -> dict[str, float]:
     """Tie parallel case and score columns into keyed records."""
-    return dict(list_ext(scores).to_dict_key(cases))
+    return dict(list_ext(scores).to_dict_with_keys(cases))
 
 
 def passing_scores(records: dict[str, float], threshold: float) -> dict[str, float]:

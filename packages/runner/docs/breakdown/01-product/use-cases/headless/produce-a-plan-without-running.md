@@ -25,7 +25,7 @@ A host that wants to inspect or hand off a run asks for the plan only. `run_flow
 
 **The observable outcome** is that the returned document carries the `flow-plan/3` schema, the run is absent, the projection reports the run as `None`, overrides are merged in order without mutating a supplied document, and the run writes no log.
 
-1. `run_flow(..., plan_only=True)` returns a `HeadlessRun` whose `document` carries the `flow-plan/3` schema and whose `run` is `None`.
+1. `run_flow(..., plan_only=True)` returns a `HeadlessRun` whose `plan` carries the `flow-plan/3` schema and whose `run` is `None`.
 2. A seed supplies the root parameters; each override is merged in order after planning, and a supplied document is not mutated.
 3. `to_dict()` returns the plan under `plan` and reports `run` as `None`.
 4. Nothing executes: no node is called, and no run log directory or file appears where the run would have written one.

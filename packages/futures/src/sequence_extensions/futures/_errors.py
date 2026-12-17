@@ -22,6 +22,6 @@ class AlreadyBoundError(ValueError):
 class UnboundNodeError(RuntimeError):
     """A node's result was requested before any pool bound it.
 
-    Subclasses ``RuntimeError``; bind the node with ``pool.bind(gf)`` or
-    evaluate it with ``pool.result(gf)`` first.
+    Subclasses ``RuntimeError``; bind the node with ``pool.bind(graph_future)``
+    or evaluate it with ``pool.result(graph_future)`` first.
     """

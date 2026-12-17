@@ -375,36 +375,36 @@ def test_settle_exception_swallows_a_cancellation_race():
     assert future.cancelled() is True
 
 
-def test_settle_wraps_a_base_exception_on_a_graph_future():
+def test_graph_future_settle_exception_wraps_a_base_exception():
     """A BaseException never escapes as a BaseException; it arrives wrapped."""
     node = GraphFuture(lambda: 1)
-    node._settle(KeyboardInterrupt("stop"))
+    node._settle_exception(KeyboardInterrupt("stop"))
     with pytest.raises(RuntimeError, match="KeyboardInterrupt"):
         node.result()
 
 
-def test_settle_settles_a_pending_future():
+def test_graph_future_settle_exception_settles_a_pending_future():
     """A pending future is settled with the (normalised) exception."""
     node = GraphFuture(lambda: 1)
     error = Boom("boom")
-    node._settle(error)
+    node._settle_exception(error)
     assert node.done() is True
     assert node.exception() is error
 
 
-def test_settle_is_a_noop_on_a_done_future():
+def test_graph_future_settle_exception_is_a_noop_on_a_done_future():
     """A completed future keeps its result; the late exception is dropped."""
     node = GraphFuture(lambda: 1)
     node.future.set_result(1)
-    node._settle(Boom("later"))
+    node._settle_exception(Boom("later"))
     assert node.result() == 1
 
 
-def test_settle_swallows_a_cancellation_race():
+def test_graph_future_settle_exception_swallows_a_cancellation_race():
     """A cancelled future is left cancelled and nothing is raised."""
     node = GraphFuture(lambda: 1)
     node.future.cancel()
-    node._settle(Boom("late"))
+    node._settle_exception(Boom("late"))
     assert node.cancelled() is True
 
 
@@ -418,11 +418,11 @@ class _RacingFuture:
         raise InvalidStateError("cancelled after the done check")
 
 
-def test_settle_swallows_a_race_after_the_done_check():
+def test_graph_future_settle_exception_swallows_a_race_after_the_done_check():
     """The InvalidStateError branch is reached when done() and settle race."""
     node = GraphFuture(lambda: 1)
     node.future = _RacingFuture()
-    node._settle(Boom("late"))
+    node._settle_exception(Boom("late"))
 
 
 def test_settle_exception_swallows_a_race_after_the_done_check():
@@ -457,13 +457,13 @@ class _RecordingDispatchPool(GraphPool):
         super().__init__(max_workers=2)
         self.dispatched = []
 
-    def _dispatch(self, node, executor):
+    def _submit_to_executor(self, node, executor):
         self.dispatched.append((node, executor))
         executor.submit(node._run)
 
 
-def test_dispatch_hook_receives_ready_node_and_executor():
-    """A _dispatch-only subclass sees the node and a live executor."""
+def test_submit_to_executor_hook_receives_ready_node_and_executor():
+    """A _submit_to_executor-only subclass sees the node and a live executor."""
     with _RecordingDispatchPool() as pool:
         node = GraphFuture(lambda: 21)
         assert pool.result(node) == 21
@@ -472,12 +472,12 @@ def test_dispatch_hook_receives_ready_node_and_executor():
 
 
 class _RaisingDispatchPool(GraphPool):
-    def _dispatch(self, node, executor):
+    def _submit_to_executor(self, node, executor):
         raise Boom("dispatch failed")
 
 
-def test_raising_dispatch_settles_the_node_instead_of_propagating():
-    """The base _submit_node settles a dispatch failure on the node."""
+def test_raising_submit_to_executor_settles_the_node_instead_of_propagating():
+    """The base _schedule_node settles a dispatch failure on the node."""
     with _RaisingDispatchPool(max_workers=2) as pool:
         node = GraphFuture(lambda: 1)
         pool.bind(node)  # must not raise
@@ -599,7 +599,7 @@ def test_claim_only_bind_stays_schedulable():
 
 
 def test_bind_default_still_dispatches_and_runs_the_body():
-    """The default bind(gf) creates the executor and runs the reachable graph."""
+    """The default bind(graph_future) creates the executor and runs the reachable graph."""
     ran = []
 
     def body():

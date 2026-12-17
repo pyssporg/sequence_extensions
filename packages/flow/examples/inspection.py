@@ -11,14 +11,16 @@ def inspect_frontier(*, workers: int = 1, limit: int = 2) -> dict:
     """Resolve the marked frontier before any run log exists."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
         graph = flow.construct(campaign, limit)
-        flow.set_auto_resolve(graph, graph.find("expand"))
+        flow.enable_auto_resolve(graph, graph.find("expand"))
         flow.resolve(graph)
         prepare = graph.find("prepare", instance=1)
-        blocked = [(node.name, [dep.name for dep in missing]) for node, missing in graph.blocked]
+        blocked = [
+            (node.name, [dep.name for dep in missing]) for node, missing in graph.blocked_frontier
+        ]
         return {
             "blocked": blocked,
             "evaluate_blocked": any(name == "evaluate" for name, _ in blocked),
-            "partial": graph.partial,
+            "partial": graph.has_unresolved_nodes,
             "prepare_provisional": prepare.provisional,
             "prepare_value": prepare.value,
             "train_values": [node.value for node in graph.nodes if node.name == "train"],
@@ -29,12 +31,14 @@ def open_one_node(*, workers: int = 1, limit: int = 2) -> dict:
     """Resolve one chosen node while the rest of the work stays unexecuted."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
         graph = flow.construct(campaign, limit)
-        flow.set_auto_resolve(graph, graph.find("expand"))
+        flow.enable_auto_resolve(graph, graph.find("expand"))
         flow.resolve(graph)
         train_one = graph.find("train", instance=1)
         train_two = graph.find("train", instance=2)
         flow.resolve(graph, train_one)
-        blocked = [(node.name, [dep.name for dep in missing]) for node, missing in graph.blocked]
+        blocked = [
+            (node.name, [dep.name for dep in missing]) for node, missing in graph.blocked_frontier
+        ]
         return {
             "evaluate_blocked": any(name == "evaluate" for name, _ in blocked),
             "train_one_provisional": train_one.provisional,
@@ -44,14 +48,14 @@ def open_one_node(*, workers: int = 1, limit: int = 2) -> dict:
 
 
 def auto_resolve_one(*, workers: int = 1, limit: int = 2) -> dict:
-    """Mark only one occurrence with set_auto_resolve and resolve it."""
+    """Mark only one occurrence with enable_auto_resolve and resolve it."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
         graph = flow.construct(campaign, limit)
-        flow.set_auto_resolve(graph, graph.find("expand"))
+        flow.enable_auto_resolve(graph, graph.find("expand"))
         flow.resolve(graph)
         train_one = graph.find("train", instance=1)
         train_two = graph.find("train", instance=2)
-        flow.set_auto_resolve(graph, train_one)
+        flow.enable_auto_resolve(graph, train_one)
         flow.resolve(graph)
         return {
             "train_one_auto_resolve": train_one.auto_resolve,
@@ -67,7 +71,7 @@ def re_inspect_override_reset(
     limit: int = 2,
     new_limit: int = 3,
 ) -> dict:
-    """Override the fan-out limit, resolve new children, then reset."""
+    """Override the fan-out limit, resolve new children, then reset_overrides."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
         graph = flow.construct(campaign_auto, limit)
         flow.resolve(graph)
@@ -78,7 +82,7 @@ def re_inspect_override_reset(
         flow.resolve(graph)
         override_trains = len([node for node in graph.nodes if node.name == "train"])
         override_limit = expand.params["limit"]
-        flow.reset(graph, expand)
+        flow.reset_overrides(graph, expand)
         flow.resolve(graph, expand)
         flow.resolve(graph)
         reset_trains = len([node for node in graph.nodes if node.name == "train"])

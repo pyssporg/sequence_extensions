@@ -57,7 +57,7 @@ def _unique_node_list(nodes):
     return out
 
 
-def _resolve_refs(value):
+def _substitute_refs(value):
     if isinstance(value, FlowNode):
         refs = [value]
         if value._has_value:
@@ -68,7 +68,7 @@ def _resolve_refs(value):
         refs = []
         complete = True
         for item in value:
-            resolved, ok, sub_refs = _resolve_refs(item)
+            resolved, ok, sub_refs = _substitute_refs(item)
             refs.extend(sub_refs)
             if not ok:
                 complete = False
@@ -79,7 +79,7 @@ def _resolve_refs(value):
         refs = []
         complete = True
         for item in value:
-            resolved, ok, sub_refs = _resolve_refs(item)
+            resolved, ok, sub_refs = _substitute_refs(item)
             refs.extend(sub_refs)
             if not ok:
                 complete = False
@@ -97,7 +97,7 @@ def _resolve_refs(value):
         refs = []
         complete = True
         for key, item in value.items():
-            resolved, ok, sub_refs = _resolve_refs(item)
+            resolved, ok, sub_refs = _substitute_refs(item)
             refs.extend(sub_refs)
             if not ok:
                 complete = False
@@ -108,7 +108,7 @@ def _resolve_refs(value):
         refs = []
         complete = True
         for item in value:
-            resolved, ok, sub_refs = _resolve_refs(item)
+            resolved, ok, sub_refs = _substitute_refs(item)
             refs.extend(sub_refs)
             if not ok:
                 complete = False
@@ -200,7 +200,7 @@ class FlowNode:
 
     @property
     def policy(self):
-        values, _sources = self._resolve_policy()
+        values, _sources = self._effective_policy()
         return {
             "retries": int(values["retries"]),
             "retry_delay_seconds": float(values["retry_delay_seconds"]),
@@ -249,7 +249,7 @@ class FlowNode:
         raise RuntimeError("a flow node is not iterable; pass it as an argument or use gather(...)")
 
     @property
-    def children(self):
+    def dependents(self):
         if self._graph is None:
             return ()
         found = []
@@ -268,7 +268,7 @@ class FlowNode:
     def _identity_key(self):
         return (self._name, self._path, self._instance)
 
-    def _resolve_policy(self):
+    def _effective_policy(self):
         defaults = {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None}
         values = {}
         sources = {}
@@ -334,7 +334,7 @@ class FlowNode:
         self._pass_obj = None
         self._pass_future = None
 
-    def _build_execution_call(self, resolve_dep):
+    def _build_execution_call(self, resolve_dependency):
         """Build (args, kwargs) using current parameter values and dependencies."""
         args = []
         kwargs = {}
@@ -342,7 +342,7 @@ class FlowNode:
         if self._kind == "gather":
             args.append(self._gather_template)
             for dep in self._gather_deps:
-                args.append(resolve_dep(dep) if isinstance(dep, FlowNode) else dep)
+                args.append(resolve_dependency(dep) if isinstance(dep, FlowNode) else dep)
             return args, kwargs
 
         for index, raw in enumerate(self._call_args):
@@ -350,7 +350,7 @@ class FlowNode:
             if pname is not None and pname in specs:
                 spec = specs[pname]
                 if spec.dependency is not None:
-                    value = resolve_dep(spec.dependency)
+                    value = resolve_dependency(spec.dependency)
                 elif spec.has_value:
                     value = spec.value
                 else:
@@ -358,21 +358,21 @@ class FlowNode:
                 args.append(value)
             else:
                 if isinstance(raw, FlowNode):
-                    args.append(resolve_dep(raw))
+                    args.append(resolve_dependency(raw))
                 else:
                     args.append(raw)
         for key, raw in self._call_kwargs.items():
             spec = specs.get(key)
             if spec is not None:
                 if spec.dependency is not None:
-                    value = resolve_dep(spec.dependency)
+                    value = resolve_dependency(spec.dependency)
                 elif spec.has_value:
                     value = spec.value
                 else:
                     value = raw
                 kwargs[key] = value
             else:
-                kwargs[key] = resolve_dep(raw) if isinstance(raw, FlowNode) else raw
+                kwargs[key] = resolve_dependency(raw) if isinstance(raw, FlowNode) else raw
         layout_names = {name for name in self._layout if name is not None}
         for spec in self._specs:
             if spec.name in self._call_kwargs:
@@ -380,7 +380,7 @@ class FlowNode:
             if spec.name in layout_names:
                 continue
             if spec.dependency is not None:
-                kwargs[spec.name] = resolve_dep(spec.dependency)
+                kwargs[spec.name] = resolve_dependency(spec.dependency)
             elif (spec.overridden or spec.plan_bound) and spec.has_value:
                 kwargs[spec.name] = spec.value
         return args, kwargs
@@ -491,11 +491,11 @@ class FlowGraph:
         return list(self._records)
 
     @property
-    def partial(self):
+    def has_unresolved_nodes(self):
         return any(not node._has_value for node in self.nodes)
 
     @property
-    def blocked(self):
+    def blocked_frontier(self):
         out = []
         for node in self.nodes:
             if node._has_value:
@@ -598,7 +598,7 @@ class FlowGraph:
         node._parent_attempt = current_node_attempt()
         return self._add_node(node)
 
-    def _resolve_target(self, target):
+    def _lookup_target_node(self, target):
         if target is None:
             return self._root
         if isinstance(target, FlowNode):

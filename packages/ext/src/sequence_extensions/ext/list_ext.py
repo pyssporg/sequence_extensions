@@ -147,7 +147,7 @@ class list_ext(list):
                 windows.append(type(self)(d))
         return type(self)(windows)
 
-    def window_select(self, func: Callable, n: int = 2) -> "list_ext":
+    def window_map(self, func: Callable, n: int = 2) -> "list_ext":
         """
         Apply func to a sliding/rolling window of size n
         [a1, a2, a3, a4, ...]
@@ -168,7 +168,7 @@ class list_ext(list):
         return type(self)(self.window(n=n).map(lambda x: func(*x)))
 
     @staticmethod
-    def execute_or_default(
+    def call_or_default(
         func: Callable,
         default: Any = None,
         exception: type | tuple[type, ...] = (IndexError, KeyError),
@@ -188,7 +188,7 @@ class list_ext(list):
         """
         Get self[index] or default if the access fails
         """
-        return self.execute_or_default(
+        return self.call_or_default(
             lambda: self[index], default=default, exception=(IndexError, TypeError)
         )
 
@@ -286,7 +286,7 @@ class list_ext(list):
         """
         return tuple(self)
 
-    def to_dict_key(self, keys: Iterable) -> "dict_ext":
+    def to_dict_with_keys(self, keys: Iterable) -> "dict_ext":
         """
         Convert to dict, using keys as the dict keys and the list items as values.
 
@@ -299,7 +299,7 @@ class list_ext(list):
             raise ValueError(f"keys length ({len(keys)}) does not match list length ({len(self)})")
         return dict_ext((j, i) for i, j in self.zip(keys))
 
-    def to_dict_value(self, values: Iterable) -> "dict_ext":
+    def to_dict_with_values(self, values: Iterable) -> "dict_ext":
         """
         Convert to dict, using the list items as keys and values as the dict values.
 
@@ -314,7 +314,7 @@ class list_ext(list):
             )
         return dict_ext((i, j) for i, j in self.zip(values))
 
-    def to_dict_fn(
+    def to_dict_with_functions(
         self,
         key_func: Callable[[T], Any] | None = None,
         value_func: Callable[[T], Any] | None = None,

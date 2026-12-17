@@ -32,7 +32,7 @@ RUN_STATUSES = frozenset({"ok", "error", "timeout"})
 NODE_STATUSES = frozenset({"ok", "error", "timeout", "skipped"})
 
 #: Where an effective policy field may have come from.
-POLICY_SOURCES = frozenset({"node", "flow", "plan", "builtin"})
+POLICY_SOURCES = frozenset({"node", "code", "plan", "builtin"})
 
 #: Timing / identity fields and the sentinel reference mode must pin them to.
 #: A live reading in a golden file would make the golden churn between runs.
