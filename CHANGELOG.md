@@ -38,6 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GraphFuture`, `GraphPool`, `UnboundNodeError`; importers of the five
   removed names switch to `GraphFuture.<name>` or
   `sequence_extensions.futures.mechanics`.
+- **`futures` internals split into single-purpose `_internal` modules.**
+  `node.py` keeps `GraphFuture` and `pool.py` keeps `GraphPool`; the rest is
+  distributed: `thread_attempt` (thread engine), `process` + `child` (child
+  process engine), `binding` (graph wiring), `chaining` (result forwarding),
+  `lifecycle` (hooks), `arguments`, `policy_resolution`, `attempt`,
+  `settlement`, `timeout`, `errors_as_values`, `containers`, `fanout`,
+  `traversal`, `errors`. `mechanics.py` is now the thin public module path
+  over the mechanics `_internal` modules. Public surface unchanged.
 - **`node`, `policy`, and `pool` are module paths at the package root.**
   `GraphFuture`, `AttemptPolicy`, and `GraphPool` moved out of `_internal` to
   `sequence_extensions.futures.node`, `.policy`, and `.pool`, each exporting

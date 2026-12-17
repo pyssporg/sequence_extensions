@@ -55,3 +55,48 @@ def settle_exception(future, exc) -> None:
         future.set_exception(normalise_exception(exc))
     except concurrent.futures.InvalidStateError:
         pass
+
+
+def settle_result(future, value) -> bool:
+    """Set ``future``'s result unless it is already done; report whether it landed.
+
+    ``False`` when ``future.done()`` already holds — completed, failed, or
+    cancelled — and ``True`` when the result was set now.  The shared
+    settlement rule applies to a value as well: a future settles at most once,
+    so a ``concurrent.futures.InvalidStateError`` from the cancellation race is
+    swallowed and reported ``False``.  A value is not normalised — only an
+    exception needs that — so this composes with :func:`settle_exception`
+    rather than replacing it.
+    """
+    if future.done():
+        return False
+    try:
+        future.set_result(value)
+    except concurrent.futures.InvalidStateError:
+        return False
+    return True
+
+
+def forward_settlement(source, target):
+    """Settle ``target`` with ``source``'s outcome when ``source`` settles.
+
+    Exactly one settlement crosses: a cancelled source cancels the target, a
+    raised source settles the target's exception (a ``BaseException`` is
+    normalised by the shared :func:`settle_exception` rule), and a result is
+    set as the target's result.  A target that is already done keeps its
+    settlement, and the cancellation race is swallowed.  Returns ``target``.
+    """
+
+    def forward(_settled):
+        try:
+            value = source.result()
+        except concurrent.futures.CancelledError:
+            target.cancel()
+            return
+        except BaseException as exc:
+            settle_exception(target, exc)
+            return
+        settle_result(target, value)
+
+    source.add_done_callback(forward)
+    return target

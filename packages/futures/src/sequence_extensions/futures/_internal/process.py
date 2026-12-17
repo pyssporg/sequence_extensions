@@ -18,87 +18,51 @@ supervisor thread.
 """
 
 import concurrent.futures
-import multiprocessing
-import pickle
 import threading
 import time
+from functools import partial
 
 from ..policy import non_negative, positive_or_none, validate_retries
 from .attempt import AttemptClaim, report_attempt
+from .child import REAP_GRACE, SPAWN, child_entry, terminate
 from .settlement import finish_cancelled as cancel_future
-from .settlement import normalise_exception
-
-# A fresh interpreter per child: portable, and safe in a process that also runs
-# threads, unlike the fork default on Linux.
-SPAWN = multiprocessing.get_context("spawn")
-
-# Seconds a child gets to exit after SIGTERM before it gets SIGKILL, and to
-# finish interpreter shutdown after it has sent its message.
-TERMINATE_GRACE = 0.2
-REAP_GRACE = 0.5
 
 
-def portable_exception(exc):
-    """Return an ordinary, picklable exception for the trip home.
+def process_node_body(fn, *args, **kwargs):
+    """Process-mode wrapper: reject a future return with a clear ``TypeError``."""
+    from ..node import GraphFuture
 
-    The graph settlement rule turns a ``BaseException`` into an ordinary one,
-    because a ``SystemExit`` from a child would end the caller. An exception
-    that still cannot be pickled is replaced by one that names it, so the
-    caller learns the type and message instead of getting a transport error.
-    """
-    exc = normalise_exception(exc)
-    try:
-        pickle.dumps(exc)
-    except Exception:
-        return pickle.PicklingError(
-            f"{type(exc).__qualname__} was raised in the child but cannot cross a "
-            f"process boundary: {exc!r}"
+    result = fn(*args, **kwargs)
+    if isinstance(result, (GraphFuture, concurrent.futures.Future)):
+        raise TypeError(
+            "a node body run in process mode must return a picklable value, not a future"
         )
-    return exc
+    return result
 
 
-def send(conn, message) -> None:
-    """Send one message; a parent that is gone is not an error worth raising."""
-    try:
-        conn.send(message)
-    except Exception:
-        pass
+def start_process_attempt(node, args, kwargs):
+    """Start a ``ProcessAttempt`` for ``node`` and wire its outcome back."""
+    from .chaining import forward_process
 
-
-def child_entry(conn, fn, args, kwargs) -> None:
-    """Child-process entry point: run ``fn`` and send exactly one message."""
-    try:
-        value = fn(*args, **kwargs)
-    except BaseException as exc:
-        send(conn, ("error", portable_exception(exc)))
+    if node._cancel_event.is_set() or node.future.done():
         return
-    try:
-        conn.send(("ok", value))
-    except Exception:
-        send(
-            conn,
-            (
-                "error",
-                pickle.PicklingError(
-                    f"the result ({type(value).__qualname__}) cannot cross a process boundary"
-                ),
-            ),
-        )
-
-
-def terminate(proc) -> None:
-    """Stop ``proc``: SIGTERM, a short grace period, then SIGKILL."""
-    try:
-        proc.terminate()
-    except (ProcessLookupError, OSError):
-        pass
-    proc.join(TERMINATE_GRACE)
-    if proc.is_alive():
-        try:
-            proc.kill()
-        except (ProcessLookupError, OSError):
-            pass
-        proc.join()
+    process_attempt = ProcessAttempt(
+        partial(process_node_body, node.function, *args, **kwargs),
+        timeout=node._timeout,
+        retries=node._retries,
+        retry_delay=node._retry_delay,
+        on_attempt=node._on_attempt,
+    )
+    with node._lock:
+        if node._cancel_event.is_set() or node.future.done():
+            cancel_early = True
+        else:
+            node._active_process = process_attempt
+            cancel_early = False
+    if cancel_early:
+        process_attempt.cancel()
+        return
+    process_attempt.add_done_callback(partial(forward_process, node))
 
 
 class ProcessAttempt(concurrent.futures.Future):
@@ -193,54 +157,83 @@ class ProcessAttempt(concurrent.futures.Future):
         try:
             if not self.set_running_or_notify_cancel():
                 return  # cancelled while pending; nothing was started
-            attempts = self._retries + 1
-            for attempt in range(1, attempts + 1):
-                if self._cancel_event.is_set():
-                    self.finish_cancelled()
-                    return
-                self.attempts = attempt
-                started = time.monotonic()
-                self._claim.begin(attempt, started)
-                kind, payload = self.run_attempt()
-                duration = time.monotonic() - started
-                finished = self._claim.finish()
-                if finished is not None:
-                    if kind == "ok":
-                        status, error = "ok", None
-                    elif kind in ("error", "fatal"):
-                        status, error = "error", payload
-                    elif kind == "timeout":
-                        status, error = "timeout", payload
-                    else:
-                        status, error = "cancelled", None
-                    report_attempt(self._on_attempt, attempt, status, error, duration)
-                if kind == "ok":
-                    if self._cancel_event.is_set():
-                        self.finish_cancelled()
-                        return
-                    try:
-                        self.set_result(payload)
-                    except concurrent.futures.InvalidStateError:
-                        pass
-                    return
-                if kind == "cancelled" or self._cancel_event.is_set():
-                    self.finish_cancelled()
-                    return
-                if kind == "fatal" or attempt == attempts:
-                    try:
-                        self.set_exception(payload)
-                    except concurrent.futures.InvalidStateError:
-                        pass
-                    return
-                if self._cancel_event.wait(self._retry_delay):
-                    self.finish_cancelled()
-                    return
+            self.run_attempts()
         except BaseException as exc:  # a supervisor bug must not leave a hung future
-            if not self.done():
-                try:
-                    self.set_exception(exc)
-                except concurrent.futures.InvalidStateError:
-                    pass
+            self.settle_failure(exc)
+
+    def run_attempts(self) -> None:
+        """Attempt loop: run one attempt at a time until a settlement."""
+        total = self._retries + 1
+        for attempt in range(1, total + 1):
+            if self._cancel_event.is_set():
+                self.finish_cancelled()
+                return
+            outcome = self.attempt_once(attempt)
+            if self.handle_outcome(outcome, attempt, total):
+                return
+
+    def attempt_once(self, attempt):
+        """Run attempt number ``attempt`` and report its outcome once."""
+        self.attempts = attempt
+        started = time.monotonic()
+        self._claim.begin(attempt, started)
+        kind, payload = self.run_attempt()
+        self.report_outcome(attempt, kind, payload, time.monotonic() - started)
+        return kind, payload
+
+    def report_outcome(self, attempt, kind, payload, duration) -> None:
+        """Report a finished attempt through ``on_attempt`` when still ours."""
+        if self._claim.finish() is None:
+            return
+        status, error = self.status_of(kind, payload)
+        report_attempt(self._on_attempt, attempt, status, error, duration)
+
+    @staticmethod
+    def status_of(kind, payload):
+        """Map an attempt outcome kind to its ``(status, error)`` report pair."""
+        if kind == "ok":
+            return "ok", None
+        if kind in ("error", "fatal"):
+            return "error", payload
+        if kind == "timeout":
+            return "timeout", payload
+        return "cancelled", None
+
+    def handle_outcome(self, outcome, attempt, total) -> bool:
+        """Act on one attempt outcome; return ``True`` when the future is done."""
+        kind, payload = outcome
+        if kind == "ok":
+            if self._cancel_event.is_set():
+                self.finish_cancelled()
+            else:
+                self.set_result_safely(payload)
+            return True
+        if kind == "cancelled" or self._cancel_event.is_set():
+            self.finish_cancelled()
+            return True
+        if kind == "fatal" or attempt == total:
+            self.settle_failure(payload)
+            return True
+        if self._cancel_event.wait(self._retry_delay):
+            self.finish_cancelled()
+            return True
+        return False
+
+    def set_result_safely(self, value) -> None:
+        """Set the result unless the future was settled concurrently."""
+        try:
+            self.set_result(value)
+        except concurrent.futures.InvalidStateError:
+            pass
+
+    def settle_failure(self, exc) -> None:
+        """Set the failure unless the future is already settled."""
+        if self.done():
+            return
+        try:
+            self.set_exception(exc)
+        except concurrent.futures.InvalidStateError:
+            pass
 
     def finish_cancelled(self) -> None:
         """End a running future as cancelled, the transition ``Future`` lacks."""
@@ -248,60 +241,63 @@ class ProcessAttempt(concurrent.futures.Future):
 
     def run_attempt(self):
         """Run one attempt; return ``(kind, payload)``, never raising."""
-        recv, send = SPAWN.Pipe(duplex=False)
+        recv, sender = SPAWN.Pipe(duplex=False)
         proc = SPAWN.Process(
             target=child_entry,
-            args=(send, self._fn, self._args, self._kwargs),
+            args=(sender, self._fn, self._args, self._kwargs),
             daemon=True,
         )
         try:
             proc.start()
         except BaseException as exc:
             recv.close()
-            send.close()
+            sender.close()
             return ("fatal", exc)  # deterministic: retrying cannot help
-        send.close()  # the parent must not hold the child's end, or EOF never arrives
+        sender.close()  # the parent must not hold the child's end, or EOF never arrives
         with self._proc_lock:
             self._proc = proc
         try:
-            if self._cancel_event.is_set():
-                terminate(proc)
-                return ("cancelled", None)
-            deadline = None if self._timeout is None else time.monotonic() + self._timeout
-            while True:
-                if self._cancel_event.is_set():
-                    terminate(proc)
-                    return ("cancelled", None)
-                remaining = None
-                if deadline is not None:
-                    remaining = max(deadline - time.monotonic(), 0.0)
-                if not recv.poll(remaining):
-                    terminate(proc)
-                    return ("timeout", self.timeout_error())
-                try:
-                    message = recv.recv()
-                except EOFError:
-                    if self._cancel_event.is_set():
-                        terminate(proc)
-                        return ("cancelled", None)
-                    code = proc.exitcode
-                    terminate(proc)
-                    return (
-                        "error",
-                        ChildProcessError(f"child exited with code {code} before sending a result"),
-                    )
-                if self._cancel_event.is_set():
-                    terminate(proc)
-                    return ("cancelled", None)
-                proc.join(REAP_GRACE)
-                if proc.is_alive():
-                    terminate(proc)
-                return message
+            return self.watch_child(proc, recv)
         finally:
             recv.close()
             with self._proc_lock:
                 if self._proc is proc:
                     self._proc = None
+
+    def watch_child(self, proc, recv):
+        """Wait for the child's message, the deadline, or a cancel."""
+        deadline = None if self._timeout is None else time.monotonic() + self._timeout
+        while True:
+            if self._cancel_event.is_set():
+                terminate(proc)
+                return ("cancelled", None)
+            remaining = None if deadline is None else max(deadline - time.monotonic(), 0.0)
+            if not recv.poll(remaining):
+                terminate(proc)
+                return ("timeout", self.timeout_error())
+            try:
+                message = recv.recv()
+            except EOFError:
+                if self._cancel_event.is_set():
+                    terminate(proc)
+                    return ("cancelled", None)
+                code = proc.exitcode
+                terminate(proc)
+                return (
+                    "error",
+                    ChildProcessError(f"child exited with code {code} before sending a result"),
+                )
+            if self._cancel_event.is_set():
+                terminate(proc)
+                return ("cancelled", None)
+            self.reap_child(proc)
+            return message
+
+    def reap_child(self, proc) -> None:
+        """Let a child that sent its message exit; stop it if it hangs."""
+        proc.join(REAP_GRACE)
+        if proc.is_alive():
+            terminate(proc)
 
     def timeout_error(self) -> TimeoutError:
         return TimeoutError(f"attempt {self.attempts} exceeded {self._timeout} s; child killed")

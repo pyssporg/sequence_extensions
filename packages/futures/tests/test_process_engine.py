@@ -258,17 +258,17 @@ def _deferred(monkeypatch, *args, **kwargs):
 
 
 def test_send_swallows_a_closed_pipe():
-    from sequence_extensions.futures._internal import process as pf
+    from sequence_extensions.futures._internal import child
 
     class Closed:
         def send(self, message):
             raise BrokenPipeError("parent gone")
 
-    assert pf.send(Closed(), ("ok", 1)) is None
+    assert child.send(Closed(), ("ok", 1)) is None
 
 
 def test_terminate_tolerates_lookup_errors_and_kills_live_child():
-    from sequence_extensions.futures._internal import process as pf
+    from sequence_extensions.futures._internal import child
 
     class Stubborn:
         def __init__(self):
@@ -287,8 +287,8 @@ def test_terminate_tolerates_lookup_errors_and_kills_live_child():
             raise OSError("already gone")
 
     proc = Stubborn()
-    pf.terminate(proc)
-    assert proc.joined == [pf.TERMINATE_GRACE, None]
+    child.terminate(proc)
+    assert proc.joined == [child.TERMINATE_GRACE, None]
 
 
 def test_cancel_before_supervisor_starts_ends_cancelled(monkeypatch):
