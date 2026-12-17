@@ -94,7 +94,7 @@ FlowExecutor(*, pool=None, max_workers=16, process_workers=None,
 
 | Keyword | Default | Meaning |
 | --- | --- | --- |
-| `pool` | `None` | caller-owned `GraphPool`; the executor never closes it. |
+| `pool` | `None` | caller-owned `GraphPool`; the executor schedules graphs through its `submit` API and never closes it. |
 | `max_workers` | `16` | worker count for the executor's default thread pool. |
 | `process_workers` | `None` | choose process-backed attempts (one child per attempt) with this count; mutually exclusive with `pool=`. |
 | `log` | `"runs"` | directory for `<run_id>.jsonl`; `None` or `""` disables. |
@@ -107,8 +107,10 @@ instance: `pool`, `max_workers`, `process_workers`, `log`, `summary`,
 `fixed_clock`, and `name`.
 
 The executor is a context manager. It owns its default pool; a caller-supplied
-`pool=` is never settled by the executor. The graph is mutable state passed in;
-the executor never stores it.
+`pool=` is never settled by the executor. Graph evaluation goes through the
+pool's `submit` API; nodes are not claimed or bound, so a caller-owned pool can
+serve several runs and pools may submit the same graph without ownership errors.
+The graph is mutable state passed in; the executor never stores it.
 
 | Operation | Contract |
 | --- | --- |

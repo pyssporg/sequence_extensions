@@ -130,7 +130,6 @@ def test_graph_render_and_to_dict_before_run_show_declared_edges_and_execute_not
     data = snapshot.to_dict()
 
     assert calls == []
-    assert total._bound_pool is None
     assert rendered == snapshot.render()
     assert "[0] base (base)" in rendered
     assert "[1] left (scale)" in rendered

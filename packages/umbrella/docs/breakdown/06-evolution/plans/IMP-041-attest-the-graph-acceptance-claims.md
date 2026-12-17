@@ -2,11 +2,11 @@
 
 ## Intent
 
-Serve `IMP-041`: put the graph package's own acceptance claims into its own suite, so a regression in overlap, the bound, the post-order walk, the error contract, or pool ownership fails `packages/futures/tests` instead of passing there.
+Serve `IMP-041`: put the graph package's own acceptance claims into its own suite, so a regression in overlap, the bound, the post-order walk, the error contract, or multi-pool submission fails `packages/futures/tests` instead of passing there.
 
 ## Scope
 
-- New module `packages/futures/tests/test_contracts.py` with nine tests: three overlap/bound observations, two post-order walk observations, the dependency predicate, the wrapped `KeyboardInterrupt`, exception identity, and cross-pool rejection.
+- New module `packages/futures/tests/test_contracts.py` with nine tests: three overlap/bound observations, two post-order walk observations, the dependency predicate, the wrapped `KeyboardInterrupt`, exception identity, and multi-pool submission without ownership errors.
 - the (Evaluate a dependency graph) leaf: the evidence paragraph cites the new module, and the limits state the batch condition under which independent roots overlap.
 - Not in scope: source changes, a new bound, the flow or GUI packages, the comparison-helper work owned by `IMP-040`.
 

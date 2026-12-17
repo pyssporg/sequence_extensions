@@ -49,8 +49,9 @@ the returned-future helper and `add`/`scale` are node functions.
   layer.
 - `node_error()` shows a node exception propagating from `pool.result()`;
   `wait_timeout()` bounds only the wait, not the node body.
-- `with GraphPool(...)` is the cleanup form: pending nodes are cancelled on
-  exit and the executor is shut down.
+- `with GraphPool(...)` is the cleanup form: pending work scheduled on the pool
+  is cancelled on exit and the executor is shut down; nodes are not claimed or
+  owned.
 
 ## `attempts.py` — attempt policy and cancellation
 
@@ -65,9 +66,10 @@ for process mode.
   times out and the second gets a fresh budget.
 - `guard_rejects_wait()` shows `guard(future)` rejecting one wait before
   `result()` blocks; once the node is done the guard is not called.
-- `cancel_pending_node()` cancels a pending node before dispatch, so its body
-  never runs. `cancel_running_node()` cancels a running thread-mode node: it
-  reports `cancelled`, stops retries, discards the late result, and cancels its
+- `cancel_pending_node()` starts a node with `pool.submit(node)` and cancels it
+  before dispatch, so its body never runs. `cancel_running_node()` starts work
+  with `pool.submit(...)` and cancels a running thread-mode node: it reports
+  `cancelled`, stops retries, discards the late result, and cancels its
   dependent through the dependency cascade while upstream nodes stay untouched.
 - `process_retry(counter_path)` runs each attempt in a child process (`process=True`) after
   dependencies resolve, so the function and arguments are spawn-picklable.

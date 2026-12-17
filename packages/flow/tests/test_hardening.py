@@ -177,7 +177,7 @@ def test_gather_mappings_proxy_userdict_and_tuple_subclass(tmp_path):
 
 def test_unbound_graph_future_result_raises():
     gf = GraphFuture(lambda: 1)
-    with pytest.raises(RuntimeError, match="not bound"):
+    with pytest.raises(RuntimeError, match="not been evaluated"):
         gf.result()
 
 

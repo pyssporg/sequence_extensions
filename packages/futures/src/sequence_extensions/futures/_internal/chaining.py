@@ -3,7 +3,6 @@
 import concurrent.futures
 from functools import partial
 
-from .errors import UnboundNodeError
 from .settlement import Settlement
 
 
@@ -21,14 +20,23 @@ class Chaining:
                     if epoch is not None and epoch != node._epoch:
                         return
                     node._returned_future = result
-                if node._chain_handler is None:
-                    raise UnboundNodeError(
-                        "a node that returns a GraphFuture must be bound to a GraphPool"
+                    handler = node._chain_handler
+                if handler is None:
+                    raise RuntimeError(
+                        "a node that returns a GraphFuture needs a GraphPool; "
+                        "evaluate it with pool.result(graph_future) or run()"
                     )
-                # The handler binds the inner graph for this evaluator; the
-                # node only signals the returned future and forwards its result.
-                node._chain_handler(node, result)
-                result.future.add_done_callback(
+                # The transient handler starts the inner graph in the same
+                # pool; the node only signals the returned future and forwards
+                # its result.
+                handler(node, result)
+                with node._lock:
+                    if epoch is not None and epoch != node._epoch:
+                        return
+                    node._returned_future = result
+                    node._returned_epoch = result._epoch
+                    inner_future = result.future
+                inner_future.add_done_callback(
                     partial(Chaining.forward_result, node, epoch=epoch)
                 )
             elif isinstance(result, concurrent.futures.Future):

@@ -33,12 +33,10 @@ from sequence_extensions import (
 from sequence_extensions.ext import KeyValueTuple, dict_ext, gen_ext, list_ext
 
 from sequence_extensions.futures import (
-    AlreadyBoundError,
     AttemptPolicy,
     CycleError,
     GraphFuture,
     GraphPool,
-    UnboundNodeError,
 )
 
 from sequence_extensions.futures import mechanics
@@ -74,12 +72,10 @@ __version__ = "4.0.0"
 | `gen_ext` | Static helper functions for generators/iterables |
 | `KeyValueTuple` | `NamedTuple` with `.key` and `.value` attributes |
 | `node`, `policy`, `pool` | Futures module paths for `GraphFuture`, `AttemptPolicy`, `GraphPool` (also re-exported from `sequence_extensions.futures`) |
-| `GraphFuture` | Dependency-graph future node |
-| `GraphPool` | Thread pool that binds and evaluates a `GraphFuture` graph |
+| `GraphFuture` | Dependency-graph future node; override/reset change stored arguments and revision lazily |
+| `GraphPool` | Thread pool that evaluates a `GraphFuture` graph through `result` and `submit`; nodes are not claimed |
 | `AttemptPolicy` | Frozen value object bundling a node's attempt options (`timeout`/`retries`/`retry_delay`/`on_attempt`) |
-| `AlreadyBoundError` | `ValueError`: a node reachable from a bind is already owned by another `GraphPool` |
 | `CycleError` | `ValueError`: the declared graph is cyclic |
-| `UnboundNodeError` | `RuntimeError`: `GraphFuture.result()` is read before any pool bound it |
 | `GraphFuture.is_dependency`, `GraphFuture.iter_postorder`, `GraphFuture.dependency_graph` | Static methods on the node: the dependency predicate and the deterministic graph walks |
 | `mechanics.normalise_exception` / `mechanics.settle_exception` | The settlement rule on the `mechanics` module path: wrap a `BaseException` as an ordinary `Exception`; settle a future at most once, swallowing the cancellation race |
 | `node` | Decorator: retry, backoff, timeout, and `auto_resolve` policy around a function; callable inline and `.submit()` |

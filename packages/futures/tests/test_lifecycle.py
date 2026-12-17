@@ -1,9 +1,8 @@
-"""Lifecycle callbacks, pre-bind argument overrides, and standalone run."""
+"""Lifecycle callbacks, argument overrides, and standalone run."""
 
 import pytest
 
 from sequence_extensions import GraphFuture, GraphPool
-from sequence_extensions.futures import AlreadyBoundError, UnboundNodeError
 
 
 def _forty_one_plus_one():
@@ -98,12 +97,13 @@ def test_override_arguments_rejects_reserved_names():  # CP-091
         node.override_arguments(timeout=1)
 
 
-def test_override_arguments_refuses_after_bind():  # CP-091
+def test_override_arguments_works_after_submit():  # CP-091
     node = GraphFuture(lambda x: x, 1)
     with GraphPool(max_workers=1) as pool:
-        pool.bind(node)
-        with pytest.raises(AlreadyBoundError, match="bound"):
-            node.override_arguments(2)
+        assert pool.result(node) == 1
+        node.override_arguments(2)
+        assert node.arguments == {0: 2}
+        assert pool.result(node) == 2
 
 
 def test_reset_arguments_restores_construction_arguments():  # CP-091
@@ -128,18 +128,20 @@ def test_reset_arguments_recomputes_dependencies():  # CP-091
         assert pool.result(node) == 10
 
 
-def test_reset_arguments_refuses_after_bind():  # CP-091
+def test_reset_arguments_works_after_submit():  # CP-091
     node = GraphFuture(lambda x: x, 1)
     with GraphPool(max_workers=1) as pool:
-        pool.bind(node)
-        with pytest.raises(AlreadyBoundError, match="bound"):
-            node.reset_arguments()
+        assert pool.result(node) == 1
+        node.override_arguments(2)
+        assert pool.result(node) == 2
+        node.reset_arguments()
+        assert node.arguments == {0: 1}
+        assert pool.result(node) == 1
 
 
 def test_run_executes_standalone_without_binding():
     node = GraphFuture(lambda x, y: x + y, 2, 40)
     assert node.run() == 42
-    assert node._bound_pool is None
 
 
 def test_run_twice_settles_once():
@@ -155,12 +157,14 @@ def test_run_twice_settles_once():
     assert calls == ["ran"]
 
 
-def test_run_on_bound_node_raises():
-    node = GraphFuture(lambda: 1)
+def test_run_works_on_a_node_used_by_a_pool():
+    node = GraphFuture(lambda x=1: x)
     with GraphPool(max_workers=1) as pool:
-        pool.bind(node)
-        with pytest.raises(AlreadyBoundError, match="unbound"):
-            node.run()
+        assert pool.result(node) == 1
+        assert node.run() == 1
+        node.override(x=5)
+        assert pool.result(node) == 5
+        assert node.run() == 5
 
 
 def test_run_respects_guard():
@@ -177,8 +181,16 @@ def test_run_supports_process_mode():
     assert node.run() == 42
 
 
-def test_chained_run_raises_for_returned_graph_future():
+def test_chained_run_raises_plain_runtime_error_for_returned_graph_future():
     inner = GraphFuture(lambda: 1)
     node = GraphFuture(lambda: inner)
-    with pytest.raises(UnboundNodeError):  # no chain evaluator installed outside a pool
+    with pytest.raises(RuntimeError, match="GraphPool") as caught:
         node.run()
+    assert type(caught.value) is RuntimeError
+
+
+def test_result_before_evaluation_raises_plain_runtime_error():
+    node = GraphFuture(lambda: 1)
+    with pytest.raises(RuntimeError, match="pool.result") as caught:
+        node.result()
+    assert type(caught.value) is RuntimeError

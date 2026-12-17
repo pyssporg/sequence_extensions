@@ -2,7 +2,7 @@
 id: CP-091
 type: capability
 title: Override one input of a built step
-summary: Change one named input of a built step by its parameter name, keeping its other inputs, rewiring its connections, and rejecting names the step does not accept
+summary: Change or reset one named input or default variable of a built step by parameter name, keeping its other arguments, rewiring its connections, and rejecting names the step does not accept
 date: 2026-12-17
 status: current
 ---
@@ -11,24 +11,25 @@ status: current
 
 ## Purpose
 
-The engineer holding a built graph uses this capability to change one named input of one step without rebuilding the graph or replacing its other inputs; without it, every parameter variation rebuilds the graph or overwrites the whole argument set.
+The engineer holding a built graph uses this capability to change or reset one named input of one step without rebuilding the graph or replacing its other inputs; without it, every parameter variation rebuilds the graph or overwrites the whole argument set.
 
 ---
 
-A graph may be built before all inputs are known, or for a what-if pass or parameter sweep over the same structure. The caller supplies a value under a parameter name the step accepts: that one input changes while the step's other inputs stay as they were, and a changed connection rewires the step's edges. A name the step does not accept, or a name reserved for attempt options, is rejected and leaves the inputs unchanged. The change targets one step occurrence only — a sibling step or shared upstream step keeps its own inputs. A change before an evaluation takes effect on the next evaluation; a change after a run raises the related need to re-run only the affected path, described in (Re-evaluate only the changed step and its dependents) `CP-092`.
+An input is an argument explicitly supplied when building a step; a default variable is a parameter with a default not supplied at construction, so its default applies unless overridden. Both can be overridden by parameter name with a value, an object held by reference, or a future treated as a dependency and resolved before the call; other arguments stay unchanged, and a changed connection rewires its edges. An unaccepted or reserved option name is rejected with arguments unchanged, and the change targets one step occurrence only. An override is not one-shot: while active it applies on every execution and evaluation until replaced or another override changes it. A reset removes one named override: an explicit input returns to its construction baseline, a default variable to its function default, and a future override is detached from its dependency edge with the baseline restored. It only changes stored arguments and the step's change revision; no pool or binding step is involved. A change or reset during a running workflow is allowed: the running attempt finishes on its start-time state, and the next evaluation applies the change through (Re-evaluate only the changed step and its dependents) `CP-092`: the target and dependents rerun, settled upstream stays untouched, and a reset counts as a change like an override.
 
-**The request** is "change this one input of this step by name, keeping its other inputs."
+**The request** is "change or reset this one named argument of this step by name, keeping its other arguments."
 
-**The goal** is a named merge into the step's inputs by parameter name, with connections recomputed and the step's other inputs preserved, before or after a run, and invalid names refused with inputs unchanged.
+**The goal** is a named override of an input or default variable by parameter name, active until replaced or reset, and a reset restoring one named baseline before, during, or after a run, refusing invalid names unchanged.
 
-**The observable outcome** is that a named change replaces the matching input and leaves the other inputs as they were; a parameter passed positionally can be changed by name; a changed input that is a step dependency rewires the connections; an unaccepted or reserved name is rejected with inputs unchanged; and other steps, including sharing upstream steps, keep their own inputs.
+**The observable outcome** is a replaced input or default variable with other arguments intact, rewired connections, a persistent override, a restored baseline on reset, refused invalid names, a running attempt left on its start-time state, and siblings keeping their own arguments.
 
-1. A named change replaces the matching input, whether it was originally passed positionally or by name, and leaves the step's other inputs unchanged.
-2. A changed input that is a step dependency recomputes the connections; before a run, the new dependency is honoured and the old one dropped.
-3. A name the step does not accept is rejected with the step's inputs unchanged; a reserved option name is rejected too.
-4. A change targets one step occurrence only; sibling steps and shared upstream steps keep their own inputs.
-5. A change applies before an evaluation or after one; re-evaluating after a change is (Re-evaluate only the changed step and its dependents) `CP-092`.
+1. A named override replaces the matching input or default variable, leaving other arguments unchanged; it may be a value, object held by reference, or future dependency.
+2. A changed dependency recomputes connections; the new dependency is honoured and the old one dropped, before, during, or after a run.
+3. An active override applies on every execution and evaluation until replaced or another override changes it.
+4. A reset removes one named override: an explicit input returns to its construction baseline, a default variable to its function default, and a future override is detached from its dependency edge with the baseline restored.
+5. An override or reset only changes stored arguments and revision; no evaluation, pool, or bind step is needed, a change during a running workflow is allowed, and the next evaluation applies the new state.
+6. An unaccepted or reserved name is rejected unchanged; a change or reset targets one occurrence only; sibling and shared upstream steps keep their own arguments; a reset counts as a change like an override.
 
-**Where it fits.** Building the graph being changed is (Evaluate a dependency graph) `CP-066`; a step returning a nested graph is (Chain a returned future) `CP-067`; reading the new value is (Bound and inspect a result) `CP-068`; seeing the refreshed graph is (Inspect a graph's shape and connections) `CP-088`; re-running after the change is (Re-evaluate only the changed step and its dependents) `CP-092`.
+**Where it fits.** Building the graph is (Evaluate a dependency graph) `CP-066`; returned work is (Chain a returned future) `CP-067`; reading is (Bound and inspect a result) `CP-068`; shape is (Inspect a graph's shape and connections) `CP-088`; re-evaluation is (Re-evaluate only the changed step and its dependents) `CP-092`.
 
-**Where it strains.** A change is per named parameter, not wholesale replacement; the legacy whole-set replacement and reset remain a separate pre-run surface described in the package reference and are not this promise. Inputs hold objects by reference, and the caller owns what those objects contain. There is no post-run reset to construction inputs; the caller changes back with another override. Swapping a dependency after a run follows the same path but is not yet promised.
+**Where it strains.** A change or reset is per named parameter, not wholesale replacement; legacy wholesale replacement and restore remain a separate legacy surface in the package reference. A positional-only default with no existing positional slot cannot be addressed by name. Object contents stay caller-owned: mutations are visible and the library does not copy them. Swapping a dependency or resetting during a run follows the same lazy next-evaluation path.

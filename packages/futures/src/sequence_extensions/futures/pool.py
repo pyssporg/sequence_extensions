@@ -4,9 +4,9 @@ import atexit
 import concurrent.futures
 import threading
 import weakref
+from functools import partial
 
-from ._internal.binding import PoolBinding
-from ._internal.fanout import Fanout
+from ._internal.scheduling import PoolScheduling
 from .node import GraphFuture
 
 __all__ = ["GraphPool"]
@@ -23,20 +23,22 @@ class GraphPool:
     Usage::
 
         with GraphPool(max_workers=4) as pool:
-            a = GraphFuture(fn_1, 5, 4)          # leaf, runs immediately
-            b = GraphFuture(fn_2, a, 4)          # waits for a
+            a = GraphFuture(fn_1, 5, 4)
+            b = GraphFuture(fn_2, a, 4)
             result = pool.result(b)              # -> b's value
 
     Lifecycle: the executor is created lazily on first use, so the pool works
     with or without the ``with`` statement.  Pools used without ``with`` are
     shut down at interpreter exit by an atexit handler.  Re-entering a pool
     (``__enter__`` twice, including after a previous ``__exit__``) raises
-    ``RuntimeError``; ``__exit__`` cancels this pool's pending nodes and
-    shuts the executor down.  Reactor-style callbacks (not polling) drive
-    scheduling: a leaf is submitted as soon as it is reached; dependents are
-    submitted when their dependencies complete.  A dependent of a dependency
-    that settled with an exception, or was itself cancelled, is cancelled
-    rather than submitted.  The executor's worker pool bounds concurrency.
+    ``RuntimeError``; ``__exit__`` cancels this pool's pending scheduled
+    futures and shuts the executor down.  Reactor-style callbacks (not polling)
+    drive scheduling: a ready leaf is submitted as soon as it is reached;
+    dependents are submitted when their dependencies complete.  A dependent of
+    a dependency that settled with an exception, or was itself cancelled, is
+    cancelled rather than submitted.  The executor's worker pool bounds
+    concurrency.  A pool owns no node: the same graph can be evaluated by
+    another pool without ownership errors.
     """
 
     @staticmethod
@@ -56,19 +58,17 @@ class GraphPool:
         self._executor = None
         self._shutdown = False
         self._entered = False
-        self._nodes = []  # every bound node, so __exit__ can cancel stragglers
+        self._nodes = []  # nodes this pool actually scheduled, in order
         self._node_ids = set()
-        # Serializes binding and pool lifecycle: public binds, binds from
-        # node bodies returning futures, and shutdown all touch _visiting /
-        # _nodes / _node_ids.  It is an RLock because wire_node ->
-        # schedule_node runs while the binder holds it.
-        self._bind_lock = threading.RLock()
-        # Pool-level DFS state; protected by _bind_lock.
-        self._visiting = set()
-        # Dependency ids whose done-callback is already attached, per node id.
-        # One callback per dependency is enough; repeated binds must not attach
-        # a second one.
+        # Serializes scheduling and pool lifecycle: public submits, callbacks
+        # from completed dependencies, returned-chain scheduling, and shutdown
+        # all touch the per-pool scheduling state.
+        self._schedule_lock = threading.RLock()
+        # One done-callback per pending dependency per node epoch/dep/future.
         self._attached_dep_ids = {}
+        # Futures this pool handed to its executor (node, epoch, future), so
+        # exit cancels only work this pool scheduled.
+        self._scheduled_futures = []
         LIVE_POOLS.add(self)
 
     # ------------------------------------------------------------ #
@@ -85,7 +85,7 @@ class GraphPool:
 
     def __enter__(self) -> "GraphPool":
         """Create the executor and return the pool (rejects ANY re-entry)."""
-        with self._bind_lock:
+        with self._schedule_lock:
             if self._entered:
                 raise RuntimeError("GraphPool.__enter__ called more than once")
             self._entered = True
@@ -94,23 +94,28 @@ class GraphPool:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        """Cancel this pool's pending nodes, then shut the executor down.
+        """Cancel this pool's pending scheduled futures, then shut the executor down.
 
-        Cancellation is pool-scoped: only nodes bound to *this* pool
-        (``self._nodes``) are cancelled, so pools of concurrent flows in
-        one process do not interfere.  A node never bound to any pool is
-        left pending — bind nodes through ``pool.result()`` / ``pool.bind()``.
+        Cancellation is pool-scoped: only futures of nodes *this* pool handed
+        to its executor are cancelled, so pools of concurrent flows in one
+        process do not interfere.  A node never scheduled by this pool is left
+        pending.
         """
-        # Do not hold the bind lock across executor.shutdown(wait=True):
+        # Do not hold the scheduling lock across executor.shutdown(wait=True):
         # a worker returning a GraphFuture may be waiting for that lock.
-        with self._bind_lock:
+        with self._schedule_lock:
             self._shutdown = True
-            nodes = list(self._nodes)
+            scheduled = list(self._scheduled_futures)
             executor = self._executor
-        Fanout.cancel_pending(node.future for node in nodes)
+        for node, epoch, future in scheduled:
+            if not future.done():
+                future.cancel()
+            with node._lock:
+                if node._epoch == epoch and node.future is future and not node._started:
+                    node._chain_handler = None
         if executor is not None:
             executor.shutdown(wait=True, cancel_futures=True)
-            with self._bind_lock:
+            with self._schedule_lock:
                 if self._executor is executor:
                     self._executor = None
         # Return None -> propagate any exception from the ``with`` body.
@@ -119,70 +124,51 @@ class GraphPool:
     # Public facade
     # ------------------------------------------------------------ #
     def close(self) -> None:
-        """Shut down this pool: cancel its pending nodes, stop the executor.
+        """Shut down this pool: cancel its pending scheduled work, stop the executor.
 
         Idempotent and terminal: a closed pool cannot be entered or used
         again.  Equivalent to the context-manager exit, for callers that do
         not use ``with``.
         """
         self.__exit__(None, None, None)
-        with self._bind_lock:
+        with self._schedule_lock:
             self._entered = True
+
+    def submit(self, graph_future: GraphFuture) -> concurrent.futures.Future:
+        """
+        Start or join evaluation of the graph reachable from ``graph_future``.
+
+        Non-blocking: walks declared dependencies post-order from current
+        revision/epoch state, schedules ready nodes, and returns the root's
+        settlement future.  A settled node's exception is not raised here;
+        cycles raise ``CycleError`` (a ``ValueError``).  A closed pool cancels
+        submitted work instead of scheduling anything new.
+        """
+        PoolScheduling.submit(self, graph_future)
+        return graph_future.future
 
     def result(self, graph_future: GraphFuture, wait_timeout=None):
         """
         Evaluate the graph reachable from ``graph_future`` and return its result.
 
-        Blocks until the result is available; ``wait_timeout`` (seconds) bounds
-        the wait and raises ``TimeoutError`` on expiry.
+        Equivalent to ``submit(graph_future)`` followed by
+        ``graph_future.result(wait_timeout)``.  Blocks until the result is
+        available; ``wait_timeout`` (seconds) bounds the wait and raises
+        ``TimeoutError`` on expiry.
         """
-        self.bind_graph(graph_future)
+        self.submit(graph_future)
         return graph_future.result(wait_timeout=wait_timeout)
-
-    def bind(self, graph_future: GraphFuture, *, dispatch: bool = True) -> None:
-        """
-        Bind the graph reachable from ``graph_future`` without touching any result.
-
-        With ``dispatch=True`` (the default) this is claim-and-submit: it
-        claims every reachable node for this pool, submits every ready leaf,
-        and wires the rest for event-driven scheduling; raises ``ValueError``
-        on a dependency cycle.  With ``dispatch=False`` it is claim-only: the
-        same walk, ownership claim, wiring, and cycle detection, but no
-        executor is created and nothing is scheduled.  The nodes are recorded,
-        and a later ``bind(graph_future)`` with the default still dispatches them.  A
-        pure bind: unlike
-        ``result(graph_future, wait_timeout=0)``, it never raises a settled node's own
-        exception.
-        """
-        self.bind_graph(graph_future, dispatch=dispatch)
 
     # ------------------------------------------------------------ #
     # Scheduling support
     # ------------------------------------------------------------ #
-    def bind_graph(
-        self, graph_future: GraphFuture, *, source=None, dispatch: bool = True
-    ) -> None:
-        """Walk the dependency graph (post-order) and wire every node.
-
-        Delegates to ``PoolBinding.bind_graph``; see that method for
-        the cycle-detection, serialization, and claim-only rules.
-        """
-        PoolBinding.bind_graph(self, graph_future, source=source, dispatch=dispatch)
-
-    def wire_node(self, node: GraphFuture, *, dispatch=True) -> None:
-        """Claim ``node`` for this pool and queue it once its dependencies finish.
-
-        Delegates to ``PoolBinding.wire_node``; kept as a method so a
-        subclass or test can patch the per-node claim step.
-        """
-        PoolBinding.wire_node(self, node, dispatch=dispatch)
-
     def schedule_node(self, node: GraphFuture) -> None:
         """Hand a ready ``node`` to this pool's executor (dispatch base method).
 
-        The base method acquires ``_bind_lock``, settles the node as
+        The base method acquires ``_schedule_lock``, settles the node as
         cancelled when the pool is shutting down, ensures the executor exists,
-        then delegates the actual hand-off to :meth:`submit_to_executor`.  The node's
+        installs the transient returned-future chain handler, then delegates
+        the actual hand-off to :meth:`submit_to_executor`.  The node's
         ``future`` is settled exactly once, and a failure raised by dispatch is
         settled on the node instead of propagating.
 
@@ -195,17 +181,31 @@ class GraphPool:
         - :meth:`submit_to_executor` hands the ready node to that executor.  It must
           settle ``node.future`` exactly once and must not raise.
         """
-        with self._bind_lock:
+        with self._schedule_lock:
             if self._shutdown:
                 # Pool is exiting: don't enqueue fresh work; settle as cancelled.
-                node.future.cancel()
+                with node._lock:
+                    future = node.future
+                if not future.done():
+                    future.cancel()
                 return
             self.ensure_executor()
             executor = self._executor
+            with node._lock:
+                epoch = node._epoch
+                future = node.future
+                node.set_chain_handler(partial(PoolScheduling.chain_returned, self))
+                if id(node) not in self._node_ids:
+                    self._node_ids.add(id(node))
+                    self._nodes.append(node)
+                self._scheduled_futures.append((node, epoch, future))
         try:
             self.submit_to_executor(node, executor)
         except Exception as exc:
             node.settle_exception(exc)
+            with node._lock:
+                if node._epoch == epoch and node.future is future and not node._started:
+                    node._chain_handler = None
 
     def submit_to_executor(self, node: GraphFuture, executor) -> None:
         """Submit ``node._run`` to ``executor`` (default dispatch hook).

@@ -145,7 +145,7 @@ class FlowExecutor:
             return
         if not future.future.cancelled():
             try:
-                self.ensure_pool().bind(future)
+                self.ensure_pool().submit(future)
             except Exception as exc:
                 future._settle(exc)
 
@@ -265,7 +265,7 @@ class FlowExecutor:
             future.cancel()
             return
         if not future.future.cancelled():
-            pool.bind(future)
+                                    pool.submit(future)
         try:
             result = ChildResult.unwrap(future.result())
         except BaseException as exc:
@@ -430,7 +430,7 @@ class FlowExecutor:
             if ctx.cancelled.is_set():
                 root_future.cancel()
             elif not root_future.future.cancelled():
-                pool.bind(root_future)
+                pool.submit(root_future)
             run_failed = False
             while True:
                 if cancel is not None and cancel.is_set():
@@ -447,7 +447,7 @@ class FlowExecutor:
                             for node in missing_nodes:
                                 future = pass_.ensure_future(node)
                                 if not future.future.cancelled():
-                                    pool.bind(future)
+                                    pool.submit(future)
                             continue
                     break
                 done, _ = concurrent.futures.wait(

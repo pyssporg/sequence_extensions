@@ -7,7 +7,6 @@ from functools import partial
 
 from ._internal.arguments import Arguments
 from ._internal.attempt import Attempt, AttemptClaim
-from ._internal.errors import AlreadyBoundError, UnboundNodeError
 from ._internal.lifecycle import Lifecycle
 from ._internal.process import ProcessAttempt
 from ._internal.settlement import Settlement
@@ -57,10 +56,6 @@ class GraphFuture:
     options are sugar for it.
     """
 
-    # The declared function and edges are mutable until a pool claims the node,
-    # then frozen: changing them after wiring would silently corrupt scheduling.
-    FROZEN_AFTER_BIND = frozenset({"function", "arguments", "dependencies"})
-
     @staticmethod
     def is_dependency(value) -> bool:
         """Return whether ``value`` is a graph dependency.
@@ -76,11 +71,6 @@ class GraphFuture:
     def dependency_future(dep):
         """The underlying ``concurrent.futures.Future`` of a dependency."""
         return dep.future if isinstance(dep, GraphFuture) else dep
-
-    def __setattr__(self, name, value):
-        if name in self.FROZEN_AFTER_BIND and getattr(self, "_bound_pool", None) is not None:
-            raise AttributeError(f"{name} is read-only after the node is bound to a pool")
-        super().__setattr__(name, value)
 
     def __init__(
         self,
@@ -117,9 +107,6 @@ class GraphFuture:
         constructing one (pass one or the other, not both).
         ``on_start``, ``on_end``, and ``on_error`` fire once per node
         execution (``on_error`` before ``on_end`` on failure).
-
-        The declared function and edges (``function``, ``arguments``,
-        ``dependencies``) are read-only once a pool binds the node.
         """
         if args:
             function = args[0]
@@ -167,22 +154,30 @@ class GraphFuture:
         self._on_error = on_error
         self._guard = guard
 
+        # Argument mutation revision, bumped by override/reset operations.
+        self._revision = 0
         self._queued = False
+        self._scheduled_revision = None
         # Generation of this evaluation; invalidating bumps it so late
         # callbacks/attempts from the previous run cannot settle the new future.
         self._epoch = 0
         self.future = concurrent.futures.Future()
-        # The pool that claimed this node.  Ownership is the only pool state
-        # the node keeps; scheduling and dependency callbacks live in the pool.
-        self._bound_pool = None
+        # Evaluation signature: revision and dependency epochs used by the
+        # current evaluation.  ``None`` until an evaluation is scheduled.
+        self._evaluated_revision = None
+        self._evaluated_dependencies = None
+        # Set once a pool has taken this evaluation into its scheduling walk;
+        # lets result() wait for a node whose dependencies are still pending.
+        self._evaluation_requested = False
         # The evaluator callback that binds a future returned by this node's
-        # body.  Installed by the owning pool; the node never calls the pool
-        # directly.
+        # body.  Installed transiently by the scheduling pool before dispatch
+        # and cleared in ``_run`` finally.
         self._chain_handler = None
         # The graph future returned by this node's body, if any.  Bodies
         # return at most one future; recorded so shape snapshots include
         # runtime edges even after the chain is forwarded.
         self._returned_future = None
+        self._returned_epoch = None
         # Exactly-once report claim for the in-flight attempt, shared with
         # the process attempt engine.
         self._attempt_claim = AttemptClaim()
@@ -219,14 +214,14 @@ class GraphFuture:
         """Render this node's reachable graph as deterministic ASCII text.
 
         Equivalent to ``GraphShape.snapshot(self).render()``; inspection only,
-        so nothing is executed or bound.
+        so nothing is executed.
         """
         from .shape import GraphShape
 
         return GraphShape.snapshot(self).render()
 
     # ------------------------------------------------------------ #
-    # Manipulation (valid before a pool claims the node)
+    # Manipulation (pure state mutation; never touches evaluation state)
     # ------------------------------------------------------------ #
     def override_arguments(self, *args, **kwargs) -> "GraphFuture":
         """
@@ -235,19 +230,16 @@ class GraphFuture:
         Same argument rules as the constructor: positional ``args`` are stored
         under integer keys, ``kwargs`` under their names, and any reserved
         keyword name is rejected with ``TypeError``.  Returns ``self``.
-        Raises ``AlreadyBoundError`` once a pool claimed the node.
+        Only the arguments, dependencies, and revision are mutated; the next
+        evaluation reads them lazily.
         """
         Arguments.reject_reserved(kwargs)
+        arguments = Arguments.build_arguments(args, kwargs)
+        dependencies = Arguments.dependencies_of(arguments, GraphFuture.is_dependency)
         with self._lock:
-            if self._bound_pool is not None:
-                raise AlreadyBoundError(
-                    "arguments are read-only after the node is bound to a pool; "
-                    "override arguments before binding"
-                )
-            self.arguments = Arguments.build_arguments(args, kwargs)
-            self.dependencies = Arguments.dependencies_of(
-                self.arguments, GraphFuture.is_dependency
-            )
+            self.arguments = arguments
+            self.dependencies = dependencies
+            self._revision += 1
         return self
 
     def reset_arguments(self) -> "GraphFuture":
@@ -256,65 +248,100 @@ class GraphFuture:
 
         Undoes :meth:`override_arguments`: arguments go back to the
         construction-time values wholesale, dependencies are recomputed from
-        them, and the node is usable before a pool claims it.  Returns
-        ``self``.  Raises ``AlreadyBoundError`` once a pool claimed the node.
+        them, and the revision is bumped.  Returns ``self``.  Only state is
+        mutated; the next evaluation reads it lazily.
         """
         with self._lock:
-            if self._bound_pool is not None:
-                raise AlreadyBoundError(
-                    "arguments are read-only after the node is bound to a pool; "
-                    "reset arguments before binding"
-                )
-            self.arguments = dict(self._default_arguments)
-            self.dependencies = Arguments.dependencies_of(
-                self.arguments, GraphFuture.is_dependency
-            )
+            arguments = dict(self._default_arguments)
+            dependencies = Arguments.dependencies_of(arguments, GraphFuture.is_dependency)
+            self.arguments = arguments
+            self.dependencies = dependencies
+            self._revision += 1
         return self
 
     def override(self, **named) -> "GraphFuture":
-        """Merge named argument overrides and, if bound, invalidate downstream.
+        """Merge named argument overrides into the current arguments.
 
-        Before a pool binds the node, ``named`` is merged into the current
+        The call is pure state mutation: ``named`` is merged into the current
         arguments by callable parameter name and ``dependencies`` is
-        recomputed; unlike :meth:`override_arguments` this is a merge, not a
-        wholesale replacement.  After the node is bound to a pool, the merge is
-        applied to that node and the node plus every transitive dependent in
-        the same pool (following declared and returned edges) is reset so the
-        next ``pool.result(...)`` re-runs only that invalidated path.  Upstream
-        settled nodes are untouched.  Rejects with ``RuntimeError`` if the node
-        or any invalidated dependent is in-flight (started and not settled).
+        recomputed; the revision is bumped.  It never inspects or resets
+        evaluation state and is allowed while a node is running.  The next
+        evaluation reads the new arguments lazily.  Rejects reserved and
+        unknown parameter names with ``TypeError`` before any mutation.
         Returns ``self``.
         """
         Arguments.reject_reserved(named)
         with self._lock:
-            if self._bound_pool is None:
-                merged = Arguments.merge_named(self.function, self.arguments, named)
-                self.arguments = merged
-                self.dependencies = Arguments.dependencies_of(
-                    merged, GraphFuture.is_dependency
-                )
-                return self
-            pool = self._bound_pool
-        from ._internal.binding import PoolBinding
-
-        PoolBinding.override_node(pool, self, named)
+            merged = Arguments.merge_named(self.function, self.arguments, named)
+            dependencies = Arguments.dependencies_of(merged, GraphFuture.is_dependency)
+            self.arguments = merged
+            self.dependencies = dependencies
+            self._revision += 1
         return self
 
-    def _reset_evaluation_state(self) -> None:
-        """Reset one invalidated node so a later bind re-runs it cleanly.
+    def reset_override(self, name) -> "GraphFuture":
+        """Restore one named parameter to its construction-time baseline.
 
-        Caller must hold ``self._lock``.  Preserves ``_bound_pool`` and
-        ``_default_arguments``; clears lifecycle, attempt, cancel, process,
-        returned-chain, and epoch state.
+        An explicit input returns to its original value in its original
+        positional or keyword slot; a function-default variable loses the
+        override keyword so the Python default applies again.  The call is
+        pure state mutation: arguments and dependencies are updated and the
+        revision is bumped, never touching evaluation state.  Rejects reserved
+        and unknown parameter names with ``TypeError`` before any mutation.
+        Returns ``self``.
+        """
+        Arguments.reject_reserved({name: None})
+        with self._lock:
+            reset = Arguments.reset_named(
+                self.function, self.arguments, self._default_arguments, name
+            )
+            dependencies = Arguments.dependencies_of(reset, GraphFuture.is_dependency)
+            self.arguments = reset
+            self.dependencies = dependencies
+            self._revision += 1
+        return self
+
+    def _dependency_signatures(self) -> tuple:
+        """Return stable identity/epoch signatures for the declared dependencies."""
+        return tuple(
+            (id(dep), dep._epoch if isinstance(dep, GraphFuture) else id(dep))
+            for dep in self.dependencies
+        )
+
+    def _is_current_locked(self) -> bool:
+        """True when the settled future matches revision, deps, and returned edge."""
+        if not self.future.done():
+            return False
+        if self._evaluated_revision != self._revision:
+            return False
+        if self._evaluated_dependencies != self._dependency_signatures():
+            return False
+        returned = self._returned_future
+        if returned is not None and self._returned_epoch != returned._epoch:
+            return False
+        return True
+
+    def _reset_evaluation_state(self) -> None:
+        """Reset one evaluation so a later scheduling pass re-runs it cleanly.
+
+        Caller must hold ``self._lock``.  Preserves ``_revision`` and
+        ``_default_arguments``; increments ``_epoch`` and clears evaluation
+        signature, lifecycle/attempt/cancel/process/queued/started, returned,
+        and transient chain state.
         """
         self._epoch += 1
         self.future = concurrent.futures.Future()
         self._queued = False
+        self._scheduled_revision = None
         self._started = False
         self._cancel_event = threading.Event()
         self._attempt_claim = AttemptClaim()
         self._active_process = None
         self._returned_future = None
+        self._returned_epoch = None
+        self._evaluated_revision = None
+        self._evaluated_dependencies = None
+        self._chain_handler = None
 
     # ------------------------------------------------------------ #
     # Result access
@@ -323,21 +350,30 @@ class GraphFuture:
         """
         Return this node's result, blocking until it is available.
 
-        A node that has not been bound to a ``GraphPool`` raises immediately
-        instead of blocking forever: evaluate it with ``pool.result(graph_future)``
-        or ``pool.bind(graph_future)`` first.  ``wait_timeout`` (seconds) bounds the wait; on
-        expiry a ``TimeoutError`` is raised.  Raises ``CancelledError`` if the
-        node was cancelled (directly or because a dependency failed), and
-        propagates the node's function exception if it failed.
+        A node that has never been evaluated raises a plain ``RuntimeError``
+        instead of blocking forever: evaluate it with
+        ``pool.result(graph_future)`` or ``run()`` first.  ``wait_timeout``
+        (seconds) bounds the wait; on expiry a ``TimeoutError`` is raised.
+        Raises ``CancelledError`` if the node was cancelled, and propagates
+        the node's function exception if it failed.
         """
         if self._guard is not None and not self.future.done():
             self._guard(self)
-        if self._bound_pool is None and not self.future.done():
-            raise UnboundNodeError(
-                "GraphFuture is not bound to a GraphPool; evaluate it with "
-                "pool.result(graph_future) or pool.bind(graph_future)"
+        with self._lock:
+            known = (
+                self.future.done()
+                or self._evaluation_requested
+                or self._evaluated_revision is not None
+                or self._started
+                or self._queued
             )
-        return self.future.result(timeout=wait_timeout)
+            future = self.future
+        if not known:
+            raise RuntimeError(
+                "GraphFuture has not been evaluated; evaluate it with "
+                "pool.result(graph_future) or run()"
+            )
+        return future.result(timeout=wait_timeout)
 
     def succeeded(self) -> bool:
         """True only when the node completed successfully (done, not cancelled, no exception)."""
@@ -348,21 +384,30 @@ class GraphFuture:
     def run(self):
         """Execute this node inline and return its result.
 
-        No pool is involved and the node is left unbound; ``run()`` is for a
-        standalone node created for direct execution.  The body runs on the
-        calling thread (spawning a child process in ``process`` mode), and
-        the result is read with ``guard`` semantics matching ``result()``.
-        Calling ``run()`` on a node that is bound to a ``GraphPool`` raises
-        ``AlreadyBoundError`` — evaluate it through the pool instead.
+        Works on any node.  If the current evaluation is current it returns
+        the cached result; otherwise stale evaluation state is reset and the
+        body runs on the calling thread (spawning a child process in
+        ``process`` mode).  The result is read with ``guard`` semantics
+        matching ``result()``.
         """
-        if self._bound_pool is not None:
-            raise AlreadyBoundError(
-                "run() is for unbound nodes; evaluate a bound node with pool.result()"
-            )
         if self._guard is not None and not self.future.done():
             self._guard(self)
+        with self._lock:
+            if self._is_current_locked():
+                future = self.future
+            else:
+                if (
+                    self.future.done()
+                    or self._started
+                    or self._queued
+                    or self._evaluated_revision is not None
+                    or self._returned_future is not None
+                ):
+                    self._reset_evaluation_state()
+                self._evaluation_requested = True
+                future = self.future
         self._run()
-        return self.future.result()
+        return future.result()
 
     # ------------------------------------------------------------ #
     # Convenience passthroughs to ``self.future`` (Future-like facade)
@@ -386,17 +431,21 @@ class GraphFuture:
     def cancel(self) -> bool:
         """Cancel this node; idempotent, and ``False`` once it is done.
 
-        A pending node is cancelled before dispatch.  A running node ends
-        cancelled immediately: in process mode its child is killed, and in
-        thread mode its cancel flag is set, retry waits wake, no further
-        retry runs, and a late attempt result is discarded.  Dependents cancel
-        through the normal dependency cascade; upstream nodes are untouched.
+        A pending node is cancelled before dispatch and its transient chain
+        handler is dropped.  A running node ends cancelled immediately: in
+        process mode its child is killed, and in thread mode its cancel flag
+        is set, retry waits wake, no further retry runs, and a late attempt
+        result is discarded.  Dependents cancel through the normal dependency
+        cascade; upstream nodes are untouched.
         """
         with self._lock:
             if self.future.done():
                 return False
             if not self._started:
-                return self.future.cancel()
+                cancelled = self.future.cancel()
+                if cancelled:
+                    self._chain_handler = None
+                return cancelled
             self._cancel_event.set()
             claimed = None if self._process else self._attempt_claim.claim_cancellation()
             process_attempt = self._active_process if self._process else None
@@ -420,7 +469,7 @@ class GraphFuture:
         return False
 
     def set_chain_handler(self, handler) -> None:
-        """Install the evaluator callback for a body-returned ``GraphFuture``."""
+        """Install the transient callback for a body-returned ``GraphFuture``."""
         with self._lock:
             self._chain_handler = handler
 
@@ -449,35 +498,45 @@ class GraphFuture:
                 epoch = self._epoch
             elif epoch != self._epoch:
                 return
-            if self.future.done():
+            if self.future.done() or self._started:
                 # The pool may have cancelled this node after it was queued
                 # but before the worker picked it up; do not run side effects.
                 return
             self._started = True
+            self._evaluated_revision = self._revision
+            self._evaluated_dependencies = self._dependency_signatures()
+            arguments = dict(self.arguments)
             self.future.add_done_callback(partial(Lifecycle.end, self))
-        Lifecycle.start(self)
         try:
-            args, kwargs = self.resolve_arguments()
-        except BaseException as e:
-            # A worker cannot propagate a BaseException to the caller: the
-            # executor swallows it and this node's future would stay pending.
-            # Settlement normalises SystemExit/KeyboardInterrupt, so a hung
-            # future is impossible; the attempt's own layer decides what to
-            # report.
-            self.settle_exception(e, epoch=epoch)
-            return
-        if self._process:
-            ProcessAttempt.start(self, args, kwargs, epoch=epoch)
-        else:
-            ThreadAttempt(self, args, kwargs, epoch=epoch).run()
+            Lifecycle.start(self)
+            try:
+                args, kwargs = self.resolve_arguments(arguments)
+            except BaseException as e:
+                # A worker cannot propagate a BaseException to the caller: the
+                # executor swallows it and this node's future would stay pending.
+                # Settlement normalises SystemExit/KeyboardInterrupt, so a hung
+                # future is impossible; the attempt's own layer decides what to
+                # report.
+                self.settle_exception(e, epoch=epoch)
+                return
+            if self._process:
+                ProcessAttempt.start(self, args, kwargs, epoch=epoch)
+            else:
+                ThreadAttempt(self, args, kwargs, epoch=epoch).run()
+        finally:
+            with self._lock:
+                if epoch == self._epoch:
+                    self._chain_handler = None
 
-    def resolve_arguments(self):
+    def resolve_arguments(self, arguments=None):
         """
-        Split ``self.arguments`` back into (args, kwargs), replacing any
+        Split arguments back into (args, kwargs), replacing any
         Futures with their results.
         """
-        pos = {k: v for k, v in self.arguments.items() if isinstance(k, int)}
-        kw = {k: v for k, v in self.arguments.items() if not isinstance(k, int)}
+        if arguments is None:
+            arguments = self.arguments
+        pos = {k: v for k, v in arguments.items() if isinstance(k, int)}
+        kw = {k: v for k, v in arguments.items() if not isinstance(k, int)}
 
         def materialize(v):
             return (

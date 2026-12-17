@@ -238,10 +238,10 @@ def test_cancel_pending_node_never_runs():
 
     with GraphPool(max_workers=1) as pool:
         blocker_node = GraphFuture(blocker)
-        pool.bind(blocker_node)
+        pool.submit(blocker_node)
         assert started.wait(5)
         pending = GraphFuture(lambda: called.append(1) or "ran")
-        pool.bind(pending)
+        pool.submit(pending)
         assert pending.cancel() is True
         assert pending.cancelled() is True
         assert pending.cancel() is False
@@ -273,7 +273,7 @@ def test_cancel_running_thread_discards_late_result_and_cancels_dependent():
             on_attempt=lambda a, s, e, d: events.append((a, s, e, d)),
         )
         dependent = GraphFuture(lambda value: value, node)
-        pool.bind(dependent)
+        pool.submit(dependent)
         assert started.wait(5)
         assert node.cancel() is True
         assert node.cancelled() is True
@@ -306,7 +306,7 @@ def test_cancel_running_process_kills_child_and_cancels_dependent(tmp_path):
             on_attempt=lambda a, s, e, d: events.append((a, s, e, d)),
         )
         dependent = GraphFuture(lambda value: value, node)
-        pool.bind(dependent)
+        pool.submit(dependent)
         assert _wait_for_path(start_marker)
         assert node.cancel() is True
         assert node.cancelled() is True
@@ -340,7 +340,7 @@ def test_retry_delay_wait_wakes_on_cancel_thread_mode():  # CP-090
 
     with GraphPool(max_workers=1) as pool:
         node = GraphFuture(always_fails, retries=5, retry_delay=5.0, on_attempt=report)
-        pool.bind(node)
+        pool.submit(node)
         assert first_error.wait(5)
         time.sleep(0.05)
         started = time.monotonic()
@@ -365,7 +365,7 @@ def test_retry_delay_wait_wakes_on_cancel_process_mode():  # CP-090
             retry_delay=5.0,
             on_attempt=report,
         )
-        pool.bind(node)
+        pool.submit(node)
         assert first_error.wait(30)
         time.sleep(0.05)
         started = time.monotonic()

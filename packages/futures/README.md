@@ -8,31 +8,29 @@ that can be stopped, and the waiting, chaining, collecting, and settling
 mechanics arrive ready-made. The dependency-graph future and its pool are one
 facet: `GraphFuture` nodes form a DAG, and `GraphPool` runs them on a bounded
 thread pool once their dependencies complete. It supports dependency-ordered
-evaluation, chained returned work, bounded result inspection, failure and
-cancellation ownership, static and resolved
+evaluation, chained returned work, bounded result inspection, failure handling
+and dependent cancellation, static and resolved
 graph-shape viewing as text or plain data, step lifecycle observation, per-step
-attempt bounds, named argument override, and selective re-evaluation of only the
-changed step and its dependents. Code
+attempt bounds, named argument override and reset, and selective re-evaluation of only the
+changed step and its dependents on the next evaluation. Code
 lives in [`src/sequence_extensions/futures/`](src/sequence_extensions/futures/);
-the package root re-exports nine names, including `GraphFuture`, `GraphPool`,
-`AttemptPolicy`, `Edge`, `GraphShape`, and `snapshot`; `GraphFuture` also
+the package root re-exports seven names: `AttemptPolicy`, `CycleError`, `Edge`,
+`GraphFuture`, `GraphPool`, `GraphShape`, and `snapshot`; `GraphFuture` also
 carries the graph helpers as static methods (`is_dependency`, `iter_postorder`,
-`dependency_graph`) and the `override`/`graph` methods, and the settlement
+`dependency_graph`) and the `override`/`reset_override`/`graph` methods, and the settlement
 helpers live on the `mechanics` module path.
 
 ## Public names
 
-- `GraphFuture` — one node in the DAG; its function runs after its inputs; `override(**named)` merges inputs and selectively re-runs the affected path.
-- `GraphPool` — drives scheduling and evaluation of a graph.
+- `GraphFuture` — one node in the DAG; its function runs after its inputs; `override(**named)` changes stored arguments or default variables and bumps the revision, `reset_override(name)` restores one baseline, and the next evaluation re-runs only the affected path. Changes are independent of pools and allowed during a running evaluation.
+- `GraphPool` — bounded graph evaluator; `result` waits for a graph and `submit` starts or joins evaluation and returns the root settlement future. Nodes are not claimed or owned.
 - `AttemptPolicy` — a frozen value object bundling a node's attempt options (`timeout`/`retries`/`retry_delay`/`on_attempt`).
 - `CycleError` — a declared graph loops back on itself.
-- `AlreadyBoundError` — a node is already owned by another pool.
-- `UnboundNodeError` — a node result is read before any pool binds it.
 - `Edge` — one declared or returned edge in a graph-shape snapshot.
 - `GraphShape` — a read-only graph snapshot with `render()` text and `to_dict()` data views.
 - `snapshot` — alias of `GraphShape.snapshot(roots)`.
 
-The package root carries nine names. `node`, `policy`, `pool`, `mechanics`, and
+The package root carries seven names. `node`, `policy`, `pool`, `mechanics`, and
 `shape` are the module paths for the three objects (`GraphFuture`,
 `AttemptPolicy`, `GraphPool`), the generic future helpers and settlement rule,
 and the read-only shape snapshot. The shape names `Edge`, `GraphShape`, and
@@ -66,7 +64,7 @@ A node built with `process=True` runs each attempt in a fresh child process — 
 This package is the engine's substrate and a product of its own. It makes
 futures usable: dependency ordering, a bounded attempt in a child process,
 result forwarding, cycle detection, settling, graph-shape inspection, named
-input override, and selective re-evaluation of only the changed step and its
+input override and reset, and selective re-evaluation of only the changed step and its
 dependents, over ordinary functions. It
 imports and declares no sibling, and it keeps no run record. The layer order and
 the one-way rule live in the [architecture document](/docs/architecture.md); the

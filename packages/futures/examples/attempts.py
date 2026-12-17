@@ -69,7 +69,7 @@ def timeout_retry(timeout=0.05, retries=1):
 
     with GraphPool(max_workers=1) as pool:
         node = GraphFuture(slow_first, timeout=timeout, retries=retries, on_attempt=record)
-        pool.bind(node)
+        pool.submit(node)
         started.wait(5)
         try:
             result = pool.result(node, wait_timeout=5)
@@ -95,7 +95,7 @@ def guard_rejects_wait():
 
     with GraphPool(max_workers=1) as pool:
         node = GraphFuture(guarded, guard=guard).set_name("guarded")
-        pool.bind(node)
+        pool.submit(node)
         try:
             node.result(wait_timeout=1)
             rejected = None
@@ -121,10 +121,10 @@ def cancel_pending_node():
 
     with GraphPool(max_workers=1) as pool:
         running = GraphFuture(blocker).set_name("blocker")
-        pool.bind(running)
+        pool.submit(running)
         blocker_started.wait(5)
         pending = GraphFuture(lambda: pending_ran.append(1) or "ran").set_name("pending")
-        pool.bind(pending)
+        pool.submit(pending)
         cancel_return = pending.cancel()
         cancelled = pending.cancelled()
         blocker_release.set()
@@ -158,7 +158,7 @@ def cancel_running_node(retries=3):
     with GraphPool(max_workers=2) as pool:
         node = GraphFuture(long_body, retries=retries, on_attempt=record).set_name("long")
         dependent = GraphFuture(lambda value: value, node).set_name("dependent")
-        pool.bind(dependent)
+        pool.submit(dependent)
         started.wait(5)
         cancel_return = node.cancel()
         node_cancelled = node.cancelled()

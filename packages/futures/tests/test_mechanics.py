@@ -444,7 +444,7 @@ def test_errors_as_values_is_exported_only_from_mechanics():
 
     assert "errors_as_values" not in futures_package.__all__
     assert "ErrorValue" not in futures_package.__all__
-    assert len(futures_package.__all__) == 9
+    assert len(futures_package.__all__) == 7
 
 
 # ---------------------------------------------------------------- #

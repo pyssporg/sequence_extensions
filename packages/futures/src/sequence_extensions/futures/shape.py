@@ -5,8 +5,8 @@ this module path and on ``sequence_extensions.futures`` (the package facade).
 
 A snapshot reports the graph at the moment it is taken:
 
-- ``declared`` edges are the argument dependencies passed to a node's
-  constructor and never change after the node is bound (they are read-only).
+- ``declared`` edges are the argument dependencies currently declared by a
+  node's ``dependencies`` (argument overrides recompute them).
 - ``returned`` edges are recorded when a body returns another
   ``GraphFuture``; they are invisible to a snapshot taken before that node's
   body ran.  Plain ``concurrent.futures.Future`` values are not graph nodes
@@ -15,7 +15,7 @@ A snapshot reports the graph at the moment it is taken:
 The snapshot is deterministic: nodes are in post-order (leaves first, declared
 argument order, diamonds once), and edges follow node order, declared edges
 before the returned edge of the same node.  A cyclic graph raises
-``CycleError``.  Rendering and ``to_dict`` never execute or bind a node.
+``CycleError``.  Rendering and ``to_dict`` never execute or schedule a node.
 
 ``Edge(source, target)`` stores the direction used by the scheduler: ``source``
 depends on (or returns) ``target``.  ``render`` and ``to_dict`` invert that to
@@ -134,7 +134,7 @@ class GraphShape:
         storage, and carry their ``declared``/``returned`` kind.  Duplicate
         names get a ``#index`` suffix on edge endpoints; names that contain
         whitespace or control characters are quoted and escaped.  Rendering
-        never executes or binds anything.
+        never executes or schedules anything.
         """
         index_of = {id(node): position for position, node in enumerate(self.nodes)}
         root_ids = {id(root) for root in self.roots}

@@ -8,20 +8,3 @@ class CycleError(ValueError):
     Subclasses ``ValueError``, so a handler written against the builtin
     still catches it.
     """
-
-
-class AlreadyBoundError(ValueError):
-    """A node reachable from a bind already belongs to a different pool.
-
-    A node is scheduled by exactly one pool; this is what lets pools of
-    concurrent flows share a process without interfering.  Subclasses
-    ``ValueError``.
-    """
-
-
-class UnboundNodeError(RuntimeError):
-    """A node's result was requested before any pool bound it.
-
-    Subclasses ``RuntimeError``; bind the node with ``pool.bind(graph_future)``
-    or evaluate it with ``pool.result(graph_future)`` first.
-    """

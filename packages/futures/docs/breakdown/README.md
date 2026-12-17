@@ -5,15 +5,16 @@ This folder is the authoritative current-state record for the `futures` distribu
 `GraphFuture` nodes form a DAG and `GraphPool` executes them on a bounded
 thread pool; a node built with `process=True` runs each attempt in a child process.
 The library supports dependency-ordered evaluation, chained returned work,
-bounded result inspection, failure and cancellation ownership, static and
-resolved graph-shape viewing as text or
-plain data, lifecycle observation, attempt bounds, named input override, and
-selective re-evaluation of only the changed step and its dependents. The library is the engine's
+bounded result inspection, failure handling and dependent cancellation, static
+and resolved graph-shape viewing as text or
+plain data, lifecycle observation, attempt bounds, named input override and
+reset, and selective re-evaluation of only the changed step and its dependents.
+The library is the engine's
 substrate and a product of its own, with zero runtime dependencies and no
 sibling import or declaration; the layer order and the one-way rule live in the
 repository architecture document. The package is imported as
-`sequence_extensions.futures`; its package root re-exports nine names,
-including `Edge`, `GraphShape`, and `snapshot`, while the
+`sequence_extensions.futures`; its package root re-exports seven names,
+including `CycleError`, `Edge`, `GraphShape`, and `snapshot`, while the
 `sequence_extensions` root re-exports `GraphFuture`, `GraphPool`, and
 `AttemptPolicy`; the `node`, `policy`, `pool`, `mechanics`, and `shape` module
 paths stay importable directly; the graph helpers stay on `GraphFuture` as

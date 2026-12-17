@@ -188,7 +188,7 @@ def test_unbound_node_fn_never_called():  # CP-066
     assert called == []
     assert not node.future.done()
 
-    # after binding to a pool, the fn DOES run (lazy but eventually runnable)
+    # after submitting to a pool, the fn DOES run (lazy but eventually runnable)
     with GraphPool(max_workers=2) as p:
         assert p.result(node) == 1
     assert called == [1]
@@ -217,11 +217,11 @@ def test_graphfuture_positional_function_does_not_reserve_node_argument_names():
         assert p.result(gf) == ("hello", 3)
 
 
-def test_concurrent_binds_on_one_pool_are_safe():
+def test_concurrent_submits_on_one_pool_are_safe():
     with GraphPool(max_workers=8) as p:
         nodes = [GraphFuture(fn_1, i, y=1) for i in range(20)]
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-            list(ex.map(p.bind, nodes))
+            list(ex.map(p.submit, nodes))
         assert [node.result(wait_timeout=2) for node in nodes] == list(range(20))
 
 
@@ -229,20 +229,20 @@ def test_concurrent_binds_on_one_pool_are_safe():
 def test_cancelled_queued_node_does_not_run_its_body():
     called = []
     with GraphPool(max_workers=1) as p:
-        p.bind(GraphFuture(lambda: time.sleep(0.2)))
+        p.submit(GraphFuture(lambda: time.sleep(0.2)))
         pending = GraphFuture(lambda: called.append(1))
-        p.bind(pending)
+        p.submit(pending)
         time.sleep(0.05)
     assert pending.cancelled() is True
     assert called == []
 
 
-def test_bind_after_exit_cancels_the_whole_reachable_graph():
+def test_submit_after_exit_cancels_the_whole_reachable_graph():
     pool = GraphPool(max_workers=1)
     pool.__exit__(None, None, None)
     dep = GraphFuture(lambda: 1)
     root = GraphFuture(fn_2, dep, 4)
-    pool.bind(root)
+    pool.submit(root)
     assert dep.cancelled() is True
     assert root.cancelled() is True
 
@@ -283,7 +283,7 @@ def test_pool_exit_spares_other_pools_nodes():
     pb = GraphPool(max_workers=1)
     try:
         b_node = GraphFuture(lambda: (time.sleep(0.3), 42)[1])
-        pb.bind(b_node)  # pending/running on pb
+        pb.submit(b_node)  # pending/running on pb
         with GraphPool(max_workers=1):  # pool A: enters and exits
             pass  # A's exit must not cancel b_node
         assert not b_node.future.done()
@@ -292,16 +292,16 @@ def test_pool_exit_spares_other_pools_nodes():
         pb.__exit__(None, None, None)
 
 
-def test_bind_submits_ready_leaves():
-    """bind() wires the graph and starts ready leaves without waiting."""
+def test_submit_starts_ready_leaves():
+    """submit() wires the graph and starts ready leaves without waiting."""
     with GraphPool(max_workers=2) as p:
         gf = GraphFuture(lambda: 7)
-        p.bind(gf)
+        p.submit(gf)
         assert gf.result(wait_timeout=2) == 7
 
 
-def test_bind_is_idempotent():  # CP-066, CP-068
-    """Binding twice does not run the node twice."""
+def test_submit_is_idempotent():  # CP-066, CP-068
+    """Submitting twice does not run the node twice."""
     calls = []
 
     def fn():
@@ -310,31 +310,32 @@ def test_bind_is_idempotent():  # CP-066, CP-068
 
     with GraphPool(max_workers=2) as p:
         gf = GraphFuture(fn)
-        p.bind(gf)
-        p.bind(gf)
+        p.submit(gf)
+        p.submit(gf)
         assert gf.result(wait_timeout=2) == 1
     assert calls == [1]
 
 
-def test_bind_raises_on_cycle():
-    """bind() detects dependency cycles synchronously (ValueError)."""
+def test_submit_raises_on_cycle():
+    """submit() detects dependency cycles synchronously (ValueError)."""
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda: 2, a)
     a.arguments[0] = b  # a now depends on b: cycle
     a.dependencies.append(b)
     with GraphPool(max_workers=2) as p:
         with pytest.raises(ValueError, match="cycle"):
-            p.bind(b)
+            p.submit(b)
 
 
-def test_bind_never_raises_settled_nodes_exception():
-    """A pure bind: a node that fails before the bind call must not raise
-    through bind() — unlike result(graph_future, wait_timeout=0), which replays
-    the node's own exception."""
+def test_submit_never_raises_settled_nodes_exception():
+    """submit() returns the root future without raising its settled exception."""
+    boom = GraphFuture(_instantly_raises)
+    with pytest.raises(RuntimeError, match="boom"):
+        boom.run()
     with GraphPool(max_workers=2) as p:
-        boom = GraphFuture(_instantly_raises)
-        p.bind(boom)
-        assert boom.exception(wait_timeout=2) is not None
+        future = p.submit(boom)
+        assert future is boom.future
+        assert isinstance(future.exception(timeout=2), RuntimeError)
 
 
 def _instantly_raises():
@@ -404,7 +405,7 @@ def test_chained_inner_cycle_outer_settles():  # CP-067
 
 def test_pool_cycle_detection_whitebox():
     # White-box test: fabricate a cycle by mutating private state (a now
-    # depends on b, which depends on a). This exercises bind_graph's DFS
+    # depends on b, which depends on a). This exercises submit's DFS
     # back-edge detection; the public constructor cannot build a cycle.
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda x: x, a)
@@ -430,9 +431,8 @@ def test_pool_cycle_detection_public_path():  # CP-066
             p.result(a)
 
 
-def test_bind_graph_dedup():  # CP-066
-    """White-box: calling pool.result twice keeps _nodes length stable
-    (bind_graph dedups nodes)."""
+def test_submit_dedups_nodes():  # CP-066
+    """White-box: calling pool.result twice keeps _nodes length stable."""
     with GraphPool(max_workers=2) as p:
         a = GraphFuture(lambda: 1)
         b = GraphFuture(lambda x: x + 1, a)
@@ -442,8 +442,8 @@ def test_bind_graph_dedup():  # CP-066
         assert len(p._nodes) == first_len
 
 
-def test_double_wire_double_submit_idempotent():  # CP-066
-    """Rebinding a graph twice does not double-run its node bodies."""
+def test_double_submit_is_idempotent():  # CP-066
+    """Submitting a graph twice does not double-run its node bodies."""
     calls = []
 
     def counted(x):
@@ -454,9 +454,9 @@ def test_double_wire_double_submit_idempotent():  # CP-066
         a = GraphFuture(counted, 1)
         b = GraphFuture(lambda x: x, a)
         assert p.result(b) == 1
-        # re-bind the same graph through the pool
-        p.bind(a)
-        p.bind(b)
+        # re-submit the same graph through the pool
+        p.submit(a)
+        p.submit(b)
         assert p.result(b) == 1
         assert len(calls) == 1
 
@@ -610,7 +610,7 @@ def test_dependent_of_a_failed_node_is_cancelled():  # CP-076
             settled.set()
 
         dependent.add_done_callback(record)
-        p.bind(dependent)
+        p.submit(dependent)
         with pytest.raises(RuntimeError, match="boom"):
             failed.result(wait_timeout=2)
         with pytest.raises(CancelledError):
@@ -642,7 +642,7 @@ def test_cancellation_is_transitive_across_a_chain():  # CP-076
         failed = GraphFuture(fails)
         middle_node = GraphFuture(middle, failed)
         leaf_node = GraphFuture(leaf, middle_node)
-        p.bind(leaf_node)
+        p.submit(leaf_node)
         with pytest.raises(RuntimeError, match="boom"):
             failed.result(wait_timeout=2)
         for node in (middle_node, leaf_node):
@@ -659,8 +659,8 @@ def test_failure_does_not_cancel_independent_siblings():  # CP-076
         failed = GraphFuture(_instantly_raises)
         dependent = GraphFuture(lambda x: x, failed)
         sibling = GraphFuture(lambda: 42)
-        p.bind(dependent)
-        p.bind(sibling)
+        p.submit(dependent)
+        p.submit(sibling)
         with pytest.raises(RuntimeError, match="boom"):
             failed.result(wait_timeout=2)
         assert sibling.result(wait_timeout=2) == 42
@@ -674,7 +674,7 @@ def test_cancelled_dependent_read_raises_cancelled_error():  # CP-068, CP-076
     with GraphPool(max_workers=2) as p:
         failed = GraphFuture(_instantly_raises)
         dependent = GraphFuture(lambda x: x, failed)
-        p.bind(dependent)
+        p.submit(dependent)
         with pytest.raises(RuntimeError, match="boom"):
             failed.result(wait_timeout=2)
         with pytest.raises(CancelledError):
@@ -699,11 +699,12 @@ class _ConstructOnlyPool(GraphPool):
 
 def test_construct_only_subclass_inherits_dependency_cancellation():  # CP-076
     """A dispatch subclass reaches the rule through the pool's submit seam."""
-    failed = GraphFuture(lambda: 1)
-    failed.future.set_exception(RuntimeError("boom"))
+    failed = GraphFuture(_instantly_raises)
+    with pytest.raises(RuntimeError, match="boom"):
+        failed.run()
     dependent = GraphFuture(lambda x: x, failed)
     pool = _ConstructOnlyPool()
-    pool.bind(dependent)
+    pool.submit(dependent)
     assert dependent.cancelled() is True
     assert dependent not in pool.dispatched
     with pytest.raises(CancelledError):
@@ -716,20 +717,38 @@ def test_close_is_terminal_and_idempotent():
     pool.close()
     pool.close()
     node = GraphFuture(lambda: 1)
-    pool.bind(node)
+    pool.submit(node)
     assert node.future.cancelled() is True
     with pytest.raises(RuntimeError):
         pool.__enter__()
 
 
-def test_declared_edges_are_read_only_after_bind():
-    """The function and edges cannot be changed once a pool owns the node."""
-    node = GraphFuture(lambda: 1)
+def test_declared_state_is_not_frozen_after_submit():
+    """GraphFuture carries no pool ownership or freeze after submit."""
+    node = GraphFuture(lambda x: x, 1)
     with GraphPool(max_workers=1) as pool:
-        pool.bind(node)
-        with pytest.raises(AttributeError, match="read-only"):
-            node.dependencies = []
-        with pytest.raises(AttributeError, match="read-only"):
-            node.arguments = {}
-        with pytest.raises(AttributeError, match="read-only"):
-            node.function = lambda: 2
+        assert pool.submit(node).result(timeout=5) == 1
+        node.arguments = {0: 2}
+        node.dependencies = []
+        node.function = lambda x: x + 1
+        assert node.arguments == {0: 2}
+
+
+def test_submit_runs_returned_inner_graph_in_same_pool():
+    """submit() starts a body-returned inner graph through the transient handler."""
+    calls = []
+
+    def inner_body():
+        calls.append("inner")
+        return 11
+
+    def outer_body():
+        calls.append("outer")
+        return GraphFuture(inner_body)
+
+    with GraphPool(max_workers=1) as pool:
+        node = GraphFuture(outer_body)
+        future = pool.submit(node)
+        assert isinstance(future, concurrent.futures.Future)
+        assert future.result(timeout=5) == 11
+    assert calls == ["outer", "inner"]

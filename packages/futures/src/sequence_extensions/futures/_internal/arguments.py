@@ -42,29 +42,15 @@ class Arguments:
         return [value for value in arguments.values() if predicate(value)]
 
     @staticmethod
-    def merge_named(function, arguments, named) -> dict:
-        """Merge named overrides into ``arguments`` using ``function``'s signature.
+    def _parameter_layout(function):
+        """Return ``(kinds, positional_index, has_var_kwargs)`` or ``None``.
 
-        A name that matches an existing positional slot replaces that slot;
-        otherwise an existing keyword slot is replaced, or a keyword is added.
-        Positional-only, positional-or-keyword, keyword-only, ``**kwargs``, and
-        uninspectable callables are handled; an unknown name on a function
-        without ``**kwargs`` raises ``TypeError`` naming the parameter.  A
-        positional slot and same-named keyword are never left duplicated.
+        ``None`` means the callable's signature cannot be inspected.
         """
-        merged = dict(arguments)
-        if not named:
-            return merged
-
         try:
             signature = inspect.signature(function)
         except (TypeError, ValueError):
-            # An uninspectable callable cannot tell us its parameter names;
-            # treat named overrides as keywords and let the call decide.
-            for name, value in named.items():
-                merged[name] = value
-            return merged
-
+            return None
         positional_index = {}
         kinds = {}
         has_var_kwargs = False
@@ -79,16 +65,51 @@ class Arguments:
                 position += 1
             elif parameter.kind is inspect.Parameter.VAR_KEYWORD:
                 has_var_kwargs = True
+        return kinds, positional_index, has_var_kwargs
+
+    @staticmethod
+    def _unknown_parameter_error(function, name) -> TypeError:
+        function_name = getattr(function, "__name__", None)
+        owner = f"function {function_name!r}" if function_name else "the function"
+        return TypeError(f"{owner} does not accept parameter {name!r}")
+
+    @staticmethod
+    def _restore_keyword(arguments, default_arguments, name) -> dict:
+        if name in default_arguments:
+            arguments[name] = default_arguments[name]
+        else:
+            arguments.pop(name, None)
+        return arguments
+
+    @staticmethod
+    def merge_named(function, arguments, named) -> dict:
+        """Merge named overrides into ``arguments`` using ``function``'s signature.
+
+        A name that matches an existing positional slot replaces that slot;
+        otherwise an existing keyword slot is replaced, or a keyword is added.
+        Positional-only, positional-or-keyword, keyword-only, ``**kwargs``, and
+        uninspectable callables are handled; an unknown name on a function
+        without ``**kwargs`` raises ``TypeError`` naming the parameter.  A
+        positional slot and same-named keyword are never left duplicated.
+        """
+        merged = dict(arguments)
+        if not named:
+            return merged
+
+        layout = Arguments._parameter_layout(function)
+        if layout is None:
+            # An uninspectable callable cannot tell us its parameter names;
+            # treat named overrides as keywords and let the call decide.
+            for name, value in named.items():
+                merged[name] = value
+            return merged
+        kinds, positional_index, has_var_kwargs = layout
 
         for name, value in named.items():
             kind = kinds.get(name)
             if kind is None:
                 if not has_var_kwargs:
-                    function_name = getattr(function, "__name__", None)
-                    owner = (
-                        f"function {function_name!r}" if function_name else "the function"
-                    )
-                    raise TypeError(f"{owner} does not accept parameter {name!r}")
+                    raise Arguments._unknown_parameter_error(function, name)
                 merged[name] = value
                 continue
             if kind is inspect.Parameter.POSITIONAL_ONLY:
@@ -119,3 +140,54 @@ class Arguments:
                     raise TypeError(f"function does not accept parameter {name!r} as keyword")
                 merged[name] = value
         return merged
+
+    @staticmethod
+    def reset_named(function, arguments, default_arguments, name) -> dict:
+        """Restore one named parameter in ``arguments`` to its baseline layout.
+
+        An explicitly supplied input returns to its construction-time value in
+        its original positional or keyword slot.  A function-default variable
+        loses the override keyword so the Python default applies again.  An
+        unknown name without ``**kwargs`` raises ``TypeError`` matching
+        :meth:`merge_named`; a positional-only parameter with no active slot is
+        a no-op for reset.
+        """
+        reset = dict(arguments)
+        layout = Arguments._parameter_layout(function)
+        if layout is None:
+            return Arguments._restore_keyword(reset, default_arguments, name)
+        kinds, positional_index, has_var_kwargs = layout
+        kind = kinds.get(name)
+        if kind is None:
+            if not has_var_kwargs:
+                raise Arguments._unknown_parameter_error(function, name)
+            return Arguments._restore_keyword(reset, default_arguments, name)
+        if kind is inspect.Parameter.POSITIONAL_ONLY:
+            index = positional_index[name]
+            if index in default_arguments:
+                reset[index] = default_arguments[index]
+                reset.pop(name, None)
+            elif name in default_arguments:
+                reset[name] = default_arguments[name]
+                reset.pop(index, None)
+            else:
+                reset.pop(index, None)
+                reset.pop(name, None)
+            return reset
+        if kind is inspect.Parameter.POSITIONAL_OR_KEYWORD:
+            index = positional_index[name]
+            if index in default_arguments:
+                reset[index] = default_arguments[index]
+                reset.pop(name, None)
+            elif name in default_arguments:
+                reset[name] = default_arguments[name]
+                reset.pop(index, None)
+            else:
+                reset.pop(index, None)
+                reset.pop(name, None)
+            return reset
+        if kind in (inspect.Parameter.KEYWORD_ONLY, inspect.Parameter.VAR_KEYWORD):
+            return Arguments._restore_keyword(reset, default_arguments, name)
+        if not has_var_kwargs:
+            raise TypeError(f"function does not accept parameter {name!r} as keyword")
+        return Arguments._restore_keyword(reset, default_arguments, name)

@@ -71,8 +71,9 @@ needs a network, simulator, or service.
    returns the burn results and `proc-*` worker names from the log. `cli.py`
    carries the `if __name__ == "__main__":` guard that process spawn needs.
 9. **`shared_pool.py` — caller-owned pool.** `shared_pool_example()` passes one
-   `GraphPool` to two executors through `pool=` and runs both graphs before the
-   caller closes the pool.
+   caller-owned `GraphPool` to two executors through `pool=` and runs both graphs
+   before the caller closes the pool; each run is submitted through the pool's
+   `submit` API and no node is claimed or owned by binding.
 10. **`cancel.py` — cooperative cancellation.** `cancel_run()` passes a
     caller-owned `threading.Event` to `run(..., cancel=stop)`; a gated node is
     cancelled, queued dependents are skipped with reason `cancelled`, and the

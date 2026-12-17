@@ -2,7 +2,7 @@
 id: IMP-041
 type: imp
 title: Attest the graph acceptance claims
-summary: Graph-level overlap and bound, the two helper functions, the wrapped-interrupt and identity contracts, and cross-pool rejection, each with a test
+summary: Graph-level overlap and bound, the two helper functions, the wrapped-interrupt and identity contracts, and multi-pool submission, each with a test
 date: 2026-12-14
 status: selected
 ---
@@ -15,7 +15,7 @@ The maintainer deciding whether the graph acceptance claims are attested uses th
 
 ---
 
-The graph product asserted five behaviours its own suite did not observe at selection time. The (Evaluate a dependency graph) leaf in the futures breakdown states that independent steps overlap and concurrency never exceeds the bound; as refreshed, its evidence cites `packages/futures/tests/test_contracts.py:39-44`, and the overlap tests are at `packages/futures/tests/test_contracts.py:64`, `:100`, and `:123`. The (Graph public interface) leaf publishes `iter_postorder` and `is_dependency`, claims a body's `KeyboardInterrupt` arrives wrapped in `RuntimeError`, and states that a node bound to another pool raises `ValueError`; those contracts are attested in `packages/futures/tests/test_contracts.py:282` (with `:293` and `:329`); `packages/flow/tests/test_hardening.py:1` is 195 lines and no longer hosts that observation.
+The graph product asserted five behaviours its own suite did not observe at selection time. The (Evaluate a dependency graph) leaf in the futures breakdown states that independent steps overlap and concurrency never exceeds the bound; as refreshed, its evidence cites `packages/futures/tests/test_contracts.py:39-44`, and the overlap tests are at `packages/futures/tests/test_contracts.py:64`, `:100`, and `:123`. The (Graph public interface) leaf publishes `iter_postorder` and `is_dependency`, claims a body's `KeyboardInterrupt` arrives wrapped in `RuntimeError`, and states that two pools may submit the same graph without ownership errors; those contracts are attested in `packages/futures/tests/test_contracts.py:282` (with `:293` and `:329`); `packages/flow/tests/test_hardening.py:1` is 195 lines and no longer hosts that observation.
 
 All five behaviours were measured by probe during the review; none is known to be wrong. The gap is custody: the package that owns the promise does not hold the observation, so a regression there passes its own suite. The test module `packages/futures/tests/test_contracts.py:1` now exists and holds the observations, and the leaf cites it at `:39-44`.
 
@@ -27,7 +27,7 @@ All five behaviours were measured by probe during the review; none is known to b
 | The walk rejects a cycle | Fabricated back-edge raises `ValueError` naming it |
 | `KeyboardInterrupt` cannot hang | The read raises `RuntimeError` naming it |
 | The exception object survives | The caught object is the one the body raised |
-| One node belongs to one pool | Second bind raises; the first still returns |
+| Pools share a graph | Two pools submit the same graph; single-flight joins; both return |
 
 The change is one test module, `packages/futures/tests/test_contracts.py:1`, plus two edits to the (Evaluate a dependency graph) leaf: its evidence paragraph cites the module, and its limits state the batch condition. The public surface, the scheduler, and `flow` do not change, and no new bound is created.
 

@@ -13,11 +13,9 @@ import pytest
 
 import sequence_extensions.futures as graph_package
 from sequence_extensions.futures import (
-    AlreadyBoundError,
     CycleError,
     GraphFuture,
     GraphPool,
-    UnboundNodeError,
 )
 from sequence_extensions.futures.mechanics import normalise_exception, settle_exception
 
@@ -26,14 +24,12 @@ dependency_graph = GraphFuture.dependency_graph
 is_dependency = GraphFuture.is_dependency
 
 _PUBLIC_SURFACE = [
-    "AlreadyBoundError",
     "AttemptPolicy",
     "CycleError",
     "Edge",
     "GraphFuture",
     "GraphPool",
     "GraphShape",
-    "UnboundNodeError",
     "snapshot",
 ]
 
@@ -110,8 +106,8 @@ def test_independent_roots_overlap_when_bound_before_read():  # CP-066
     with GraphPool(max_workers=2) as pool:
         a = GraphFuture(root, 1)
         b = GraphFuture(root, 2)
-        pool.bind(a)
-        pool.bind(b)
+        pool.submit(a)
+        pool.submit(b)
         assert a.result(wait_timeout=5) == 1
         assert b.result(wait_timeout=5) == 2
     assert state["peak"] == 2
@@ -133,7 +129,7 @@ def test_concurrency_never_exceeds_max_workers():  # CP-066
     with GraphPool(max_workers=2) as pool:
         nodes = [GraphFuture(root, i) for i in range(6)]
         for node in nodes:
-            pool.bind(node)
+            pool.submit(node)
         assert [node.result(wait_timeout=5) for node in nodes] == list(range(6))
     assert state["peak"] == 2
 
@@ -276,62 +272,23 @@ def test_result_reraises_the_same_exception_object():  # CP-076
     assert caught.value is error
 
 
-def test_cross_pool_bind_is_rejected():
-    """A node bound to one pool cannot be bound to another; the first pool wins."""
-    with GraphPool(max_workers=2) as pool_a:
-        node = GraphFuture(lambda: 42)
-        pool_a.bind(node)
-        with GraphPool(max_workers=2) as pool_b:
-            with pytest.raises(ValueError, match="another GraphPool"):
-                pool_b.bind(node)
-        assert node.result(wait_timeout=5) == 42
+def test_two_pools_submit_the_same_graph_without_error_or_double_run():
+    """Two pools may evaluate the same graph; submits join single-flight."""
+    calls = []
 
+    def body():
+        calls.append(1)
+        return 42
 
-def test_concurrent_cross_pool_bind_has_exactly_one_winner():
-    """Two pools racing on one node: one binds, the other raises."""
-    node = GraphFuture(lambda: 1)
-    original = GraphPool.wire_node
-    barrier = threading.Barrier(2)
-
-    def synchronized(self, node, *, dispatch=True):
-        barrier.wait(timeout=5)
-        return original(self, node, dispatch=dispatch)
-
-    pools = [GraphPool(max_workers=1), GraphPool(max_workers=1)]
-    outcomes = []
-
-    def attempt(pool):
-        try:
-            pool.bind(node)
-            outcomes.append("bound")
-        except AlreadyBoundError:
-            outcomes.append("already-bound")
-
-    GraphPool.wire_node = synchronized
-    try:
-        threads = [threading.Thread(target=attempt, args=(p,)) for p in pools]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join(timeout=10)
-    finally:
-        GraphPool.wire_node = original
-        for pool in pools:
-            pool.close()
-
-    assert sorted(outcomes) == ["already-bound", "bound"]
-    assert sum(node in pool._nodes for pool in pools) == 1
-
-
-def test_foreign_pool_cannot_bind_a_reachable_dependency():
-    """Ownership covers dependencies reachable from the requested root."""
+    node = GraphFuture(body)
     with GraphPool(max_workers=1) as pool_a:
-        shared = GraphFuture(lambda: 1)
-        pool_a.bind(shared)
-        dependent = GraphFuture(lambda x: x, shared)
+        future_a = pool_a.submit(node)
         with GraphPool(max_workers=1) as pool_b:
-            with pytest.raises(AlreadyBoundError):
-                pool_b.bind(dependent)
+            future_b = pool_b.submit(node)
+            assert future_a is future_b
+            assert pool_b.result(node) == 42
+        assert pool_a.result(node) == 42
+    assert calls == [1]
 
 
 def test_normalise_exception_returns_an_ordinary_exception_unchanged():
@@ -441,8 +398,8 @@ def test_graph_future_carries_the_staticmethod_aliases():
     assert LocalSubclass.dependency_graph is GraphFuture.dependency_graph
 
 
-def test_public_surface_is_exactly_nine_names():
-    """The package root exposes the nine public names, in order."""
+def test_public_surface_is_exactly_seven_names():
+    """The package root exposes the seven public names, in order."""
     assert graph_package.__all__ == _PUBLIC_SURFACE
 
 
@@ -490,7 +447,7 @@ def test_raising_submit_to_executor_settles_the_node_instead_of_propagating():
     """The base schedule_node settles a dispatch failure on the node."""
     with _RaisingDispatchPool(max_workers=2) as pool:
         node = GraphFuture(lambda: 1)
-        pool.bind(node)  # must not raise
+        pool.submit(node)  # must not raise
         assert node.done() is True
         assert isinstance(node.exception(), Boom)
 
@@ -509,107 +466,42 @@ def test_cycle_error_is_a_value_error():
     assert isinstance(caught.value, ValueError)
 
 
-def test_already_bound_error_is_a_value_error():
-    """A cross-pool bind raises AlreadyBoundError, still a ValueError."""
-    with GraphPool(max_workers=1) as owner:
-        node = GraphFuture(lambda: 1)
-        owner.bind(node)
-        with GraphPool(max_workers=1) as other:
-            with pytest.raises(AlreadyBoundError, match="another GraphPool") as caught:
-                other.bind(node)
-    assert isinstance(caught.value, ValueError)
+def test_submit_does_not_raise_a_settled_nodes_exception():
+    """submit() starts/joins evaluation and returns the root future; no raise."""
+    node = GraphFuture(lambda: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        node.run()
+    with GraphPool(max_workers=1) as pool:
+        future = pool.submit(node)
+        assert future is node.future
+        assert isinstance(future.exception(timeout=2), ZeroDivisionError)
 
 
-def test_unbound_node_error_is_a_runtime_error():
-    """Reading an unbound node raises UnboundNodeError, still a RuntimeError."""
-    node = GraphFuture(lambda: 1)
-    with pytest.raises(UnboundNodeError, match="not bound") as caught:
-        node.result()
-    assert isinstance(caught.value, RuntimeError)
+def test_submit_raises_cycle_error_for_a_cycle():
+    """submit() validates the declared graph synchronously."""
+    a = GraphFuture(lambda: 1)
+    b = GraphFuture(lambda x: x, a)
+    a.arguments = {0: b}
+    a.dependencies = [b]
+    with GraphPool(max_workers=1) as pool:
+        with pytest.raises(CycleError, match="dependency cycle detected"):
+            pool.submit(b)
 
 
-# ---------------------------------------------------------------- #
-# Claim-only bind: claim and wire, never schedule
-# ---------------------------------------------------------------- #
-def test_bind_without_dispatch_claims_and_wires_but_never_schedules():
-    """bind(dispatch=False) records the graph and takes ownership; no body runs."""
-    ran = []
-
-    def leaf():
-        ran.append("leaf")
-        return 1
-
-    def top(x):
-        ran.append("top")
-        return x
-
-    leaf_node = GraphFuture(leaf)
-    top_node = GraphFuture(top, leaf_node)
-    pool = GraphPool(max_workers=2)
-    try:
-        pool.bind(top_node, dispatch=False)
-
-        assert pool._executor is None
-        assert pool._nodes == [leaf_node, top_node]
-        assert leaf_node._bound_pool is pool
-        assert top_node._bound_pool is pool
-        assert leaf_node.done() is False
-        assert top_node.done() is False
-        assert ran == []
-
-        with GraphPool(max_workers=1) as other:
-            with pytest.raises(AlreadyBoundError):
-                other.bind(leaf_node)
-    finally:
-        pool.close()
-    assert ran == []
-
-
-def test_bind_without_dispatch_still_rejects_a_cycle():
-    """A claim-only bind detects a dependency cycle without creating an executor."""
-    first = GraphFuture(lambda: 1)
-    second = GraphFuture(lambda x: x, first)
-    first.arguments = {0: second}
-    first.dependencies = [second]
+def test_closed_pool_submit_cancels_the_reachable_graph():
+    """A closed pool leaves submitted work cancelled, never newly scheduled."""
     pool = GraphPool(max_workers=1)
-    try:
-        with pytest.raises(ValueError, match="cycle"):
-            pool.bind(second, dispatch=False)
-        assert pool._executor is None
-    finally:
-        pool.close()
+    pool.close()
+    dep = GraphFuture(lambda: 1)
+    root = GraphFuture(lambda x: x, dep)
+    future = pool.submit(root)
+    assert future is root.future
+    assert dep.cancelled() is True
+    assert root.cancelled() is True
 
 
-def test_claim_only_bind_stays_schedulable():
-    """A claim-only bind leaves the graph schedulable by a later dispatch."""
-    ran = []
-
-    def leaf():
-        ran.append("leaf")
-        return 2
-
-    def top(x):
-        ran.append("top")
-        return x + 1
-
-    leaf_node = GraphFuture(leaf)
-    top_node = GraphFuture(top, leaf_node)
-    pool = GraphPool(max_workers=2)
-    try:
-        pool.bind(top_node, dispatch=False)
-        assert pool._executor is None
-        assert top_node.done() is False
-
-        pool.bind(top_node)
-        assert top_node.result(wait_timeout=5) == 3
-        assert leaf_node.result(wait_timeout=5) == 2
-    finally:
-        pool.close()
-    assert ran == ["leaf", "top"]
-
-
-def test_bind_default_still_dispatches_and_runs_the_body():
-    """The default bind(graph_future) creates the executor and runs the reachable graph."""
+def test_submit_creates_the_executor_and_runs_a_ready_body():
+    """submit() ensures the executor and schedules the reachable graph."""
     ran = []
 
     def body():
@@ -619,9 +511,9 @@ def test_bind_default_still_dispatches_and_runs_the_body():
     pool = GraphPool(max_workers=1)
     try:
         node = GraphFuture(body)
-        pool.bind(node)
+        future = pool.submit(node)
         assert pool._executor is not None
-        assert node.result(wait_timeout=5) == 7
+        assert future.result(timeout=5) == 7
     finally:
         pool.close()
     assert ran == ["ran"]

@@ -16,24 +16,18 @@ distribution and declares no runtime dependency.
 
 __version__ = "4.0.0"
 
-from sequence_extensions.futures._internal.errors import (
-    AlreadyBoundError,
-    CycleError,
-    UnboundNodeError,
-)
+from sequence_extensions.futures._internal.errors import CycleError
 from sequence_extensions.futures.node import GraphFuture
 from sequence_extensions.futures.policy import AttemptPolicy
 from sequence_extensions.futures.pool import GraphPool
 from sequence_extensions.futures.shape import Edge, GraphShape, snapshot
 
 __all__ = [
-    "AlreadyBoundError",
     "AttemptPolicy",
     "CycleError",
     "Edge",
     "GraphFuture",
     "GraphPool",
     "GraphShape",
-    "UnboundNodeError",
     "snapshot",
 ]
