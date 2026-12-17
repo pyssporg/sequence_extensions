@@ -3,12 +3,12 @@
 This folder is the authoritative current-state record for the `futures` distribution: the awkward parts of `concurrent.futures` made usable, so a reader can decide what the library guarantees and where its interface ends.
 
 `GraphFuture` nodes form a DAG and `GraphPool` executes them on a bounded
-thread pool; `ProcessFuture` runs one bounded attempt in a child process. The
+thread pool; a node built with `process=True` runs each attempt in a child process. The
 library is the engine's substrate and a product of its own, with zero runtime
 dependencies and no sibling import or declaration; the layer order and the
 one-way rule live in the repository architecture document. The package is
 imported as `sequence_extensions.futures`; the `sequence_extensions` root
-re-exports `GraphFuture`, `GraphPool`, `ProcessFuture`, and `graph_future`,
+re-exports `GraphFuture`, `GraphPool`, `AttemptPolicy`, and `graph_future`,
 while `is_dependency`, `iter_postorder`, and `dependency_graph` stay on the
 package path. The distribution is `sequence-extensions-futures`, version 4.0.0,
 with `dependencies = []` and Python `>=3.11` (`packages/futures/pyproject.toml:6`);

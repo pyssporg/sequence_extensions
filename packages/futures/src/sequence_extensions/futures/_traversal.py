@@ -51,6 +51,31 @@ def _graph_dependencies(node):
     return tuple(dep for dep in node.dependencies if isinstance(dep, GraphFuture))
 
 
+def reachable_nodes(roots, *, source=None, visiting=None):
+    """
+    Return the reachable graph nodes rooted at ``roots``, in post-order.
+
+    Only ``GraphFuture`` dependencies are followed; plain futures are leaves
+    outside the graph.  ``source`` is the node whose body is chaining a
+    returned future: treating it as already in progress catches a returned
+    future that depends on its own node.  ``visiting`` optionally supplies the
+    caller's in-progress node ids, so a re-entrant walk shares cycle state.
+    """
+    root_nodes = [roots] if isinstance(roots, GraphFuture) else roots
+    if visiting is None:
+        visiting = set()
+    source_id = id(source) if source is not None else None
+    if source_id is not None:
+        if source_id in visiting:
+            raise CycleError("dependency cycle detected")
+        visiting.add(source_id)
+    try:
+        return list(iter_postorder(root_nodes, _graph_dependencies, visiting=visiting))
+    finally:
+        if source_id is not None:
+            visiting.discard(source_id)
+
+
 def dependency_graph(roots):
     """
     Map each reachable node to its direct graph dependencies.

@@ -1,4 +1,4 @@
-"""ProcessFuture: the process-backed future and its three guards.
+"""_ProcessAttempt: the internal child-process engine and its guards.
 
 Workers are module-level functions so the ``spawn`` context can pickle them
 by name, as the flow process tests do.
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from sequence_extensions.futures.process_future import ProcessFuture
+from sequence_extensions.futures._process import _ProcessAttempt
 
 
 # ---------------------------------------------------------------- #
@@ -91,36 +91,36 @@ def _slow_first(path, seconds):
 # Results and failures
 # ---------------------------------------------------------------- #
 def test_result_crosses_the_process_boundary():
-    assert ProcessFuture(_double, 21).result(timeout=30) == 42
+    assert _ProcessAttempt(_double, 21).result(timeout=30) == 42
 
 
 def test_keyword_arguments_reach_the_callable():
-    assert ProcessFuture(_add, 1, b=2).result(timeout=30) == 3
+    assert _ProcessAttempt(_add, 1, b=2).result(timeout=30) == 3
 
 
 def test_exception_type_and_message_survive():
     with pytest.raises(ValueError, match="bad 7"):
-        ProcessFuture(_boom, 7).result(timeout=30)
+        _ProcessAttempt(_boom, 7).result(timeout=30)
 
 
 def test_unpicklable_result_is_reported():
     with pytest.raises(pickle.PicklingError, match="cannot cross a process boundary"):
-        ProcessFuture(_return_unpicklable).result(timeout=30)
+        _ProcessAttempt(_return_unpicklable).result(timeout=30)
 
 
 def test_unpicklable_exception_is_reported():
     with pytest.raises(pickle.PicklingError, match="UnpicklableError"):
-        ProcessFuture(_raise_unpicklable).result(timeout=30)
+        _ProcessAttempt(_raise_unpicklable).result(timeout=30)
 
 
 def test_child_death_without_message_is_an_error():
     with pytest.raises(ChildProcessError, match="before sending a result"):
-        ProcessFuture(_abort, 7).result(timeout=30)
+        _ProcessAttempt(_abort, 7).result(timeout=30)
 
 
 def test_base_exception_is_normalised_into_an_ordinary_one():
     with pytest.raises(RuntimeError, match="SystemExit"):
-        ProcessFuture(_raise_system_exit).result(timeout=30)
+        _ProcessAttempt(_raise_system_exit).result(timeout=30)
 
 
 # ---------------------------------------------------------------- #
@@ -128,7 +128,7 @@ def test_base_exception_is_normalised_into_an_ordinary_one():
 # ---------------------------------------------------------------- #
 def test_timeout_kills_the_child(tmp_path):
     marker = tmp_path / "finished"
-    future = ProcessFuture(_sleep_then_touch, 5.0, str(marker), timeout=0.2)
+    future = _ProcessAttempt(_sleep_then_touch, 5.0, str(marker), timeout=0.2)
     with pytest.raises(TimeoutError, match="attempt 1 exceeded"):
         future.result(timeout=30)
     assert future.attempts == 1
@@ -138,7 +138,7 @@ def test_timeout_kills_the_child(tmp_path):
 
 def test_timeout_is_per_attempt(tmp_path):
     counter = tmp_path / "slow"
-    future = ProcessFuture(_slow_first, str(counter), 5.0, timeout=0.3, retries=1)
+    future = _ProcessAttempt(_slow_first, str(counter), 5.0, timeout=0.3, retries=1)
     assert future.result(timeout=30) == 2
     assert future.attempts == 2
 
@@ -148,20 +148,20 @@ def test_timeout_is_per_attempt(tmp_path):
 # ---------------------------------------------------------------- #
 def test_retries_end_in_success(tmp_path):
     counter = tmp_path / "attempts"
-    future = ProcessFuture(_flaky, str(counter), 3, retries=2)
+    future = _ProcessAttempt(_flaky, str(counter), 3, retries=2)
     assert future.result(timeout=30) == 3
     assert future.attempts == 3
 
 
 def test_exhausted_retries_raise_the_last_failure():
-    future = ProcessFuture(_boom, "x", retries=2)
+    future = _ProcessAttempt(_boom, "x", retries=2)
     with pytest.raises(ValueError, match="bad x"):
         future.result(timeout=30)
     assert future.attempts == 3
 
 
 def test_unpicklable_callable_is_terminal_not_retried():
-    future = ProcessFuture(lambda x: x, retries=3)
+    future = _ProcessAttempt(lambda x: x, retries=3)
     with pytest.raises((TypeError, AttributeError, pickle.PicklingError)):
         future.result(timeout=30)
     assert future.attempts == 1
@@ -173,7 +173,7 @@ def test_unpicklable_callable_is_terminal_not_retried():
 @pytest.mark.parametrize("action", ["cancel", "kill"])
 def test_cancel_or_kill_stops_the_child(action, tmp_path):
     marker = tmp_path / "finished"
-    future = ProcessFuture(_sleep_then_touch, 5.0, str(marker))
+    future = _ProcessAttempt(_sleep_then_touch, 5.0, str(marker))
     if action == "cancel":
         assert future.cancel() is True
     else:
@@ -186,7 +186,7 @@ def test_cancel_or_kill_stops_the_child(action, tmp_path):
 
 
 def test_cancel_after_done_returns_false():
-    future = ProcessFuture(_double, 1)
+    future = _ProcessAttempt(_double, 1)
     assert future.result(timeout=30) == 2
     assert future.cancel() is False
 
@@ -195,7 +195,7 @@ def test_cancel_after_done_returns_false():
 # Standard future protocol
 # ---------------------------------------------------------------- #
 def test_it_interops_with_the_stdlib_future_protocol():
-    futures = [ProcessFuture(_double, n) for n in (1, 2)]
+    futures = [_ProcessAttempt(_double, n) for n in (1, 2)]
     done, not_done = concurrent.futures.wait(futures, timeout=30)
     assert not_done == set()
     assert len(done) == 2
@@ -203,7 +203,7 @@ def test_it_interops_with_the_stdlib_future_protocol():
     assert results == [2, 4]
 
     seen = []
-    future = ProcessFuture(_double, 3)
+    future = _ProcessAttempt(_double, 3)
     assert future.result(timeout=30) == 6
     future.add_done_callback(seen.append)  # done: stdlib invokes it immediately
     assert seen == [future]
@@ -228,20 +228,20 @@ def test_it_interops_with_the_stdlib_future_protocol():
 )
 def test_invalid_policy_is_rejected(kwargs):
     with pytest.raises(ValueError):
-        ProcessFuture(_double, 1, **kwargs)
+        _ProcessAttempt(_double, 1, **kwargs)
 
 
 def test_non_callable_is_rejected():
     with pytest.raises(TypeError):
-        ProcessFuture(42)
+        _ProcessAttempt(42)
 
 
 # ---------------------------------------------------------------- #
 # Transport helpers and supervisor settling edges
 # ---------------------------------------------------------------- #
 def _deferred(monkeypatch, *args, **kwargs):
-    """Build a ProcessFuture whose supervisor thread waits for an explicit call."""
-    from sequence_extensions.futures import process_future as pf
+    """Build a _ProcessAttempt whose supervisor thread waits for an explicit call."""
+    from sequence_extensions.futures import _process as pf
 
     targets = []
 
@@ -253,12 +253,12 @@ def _deferred(monkeypatch, *args, **kwargs):
             return None
 
     monkeypatch.setattr(pf.threading, "Thread", DeferredThread)
-    future = pf.ProcessFuture(*args, **kwargs)
+    future = pf._ProcessAttempt(*args, **kwargs)
     return future, targets[-1]
 
 
 def test_send_swallows_a_closed_pipe():
-    from sequence_extensions.futures import process_future as pf
+    from sequence_extensions.futures import _process as pf
 
     class Closed:
         def send(self, message):
@@ -268,7 +268,7 @@ def test_send_swallows_a_closed_pipe():
 
 
 def test_terminate_tolerates_lookup_errors_and_kills_live_child():
-    from sequence_extensions.futures import process_future as pf
+    from sequence_extensions.futures import _process as pf
 
     class Stubborn:
         def __init__(self):

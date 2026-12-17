@@ -15,7 +15,7 @@ The component decomposition and file-by-file map are owned by
 [components](/packages/umbrella/docs/breakdown/02-architecture/components.md) and the
 [implementation asset map](/packages/umbrella/docs/breakdown/03-implementation/assets.md).
 
-`ext` names and four futures names (`GraphFuture`, `GraphPool`, `ProcessFuture`, `graph_future`) are re-exported from the package root; the rest of the futures surface is imported from `sequence_extensions.futures`. `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, FlowExecutor`).
+`ext` names and four futures names (`GraphFuture`, `GraphPool`, `AttemptPolicy`, `graph_future`) are re-exported from the package root; the rest of the futures surface is imported from `sequence_extensions.futures`. `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, FlowExecutor`).
 
 ## Package exports
 
@@ -27,7 +27,7 @@ from sequence_extensions import (
     KeyValueTuple,
     GraphFuture,
     GraphPool,
-    ProcessFuture,
+    AttemptPolicy,
     graph_future,
 )
 
@@ -35,10 +35,10 @@ from sequence_extensions.ext import KeyValueTuple, dict_ext, gen_ext, list_ext
 
 from sequence_extensions.futures import (
     AlreadyBoundError,
+    AttemptPolicy,
     CycleError,
     GraphFuture,
     GraphPool,
-    ProcessFuture,
     UnboundNodeError,
     dependency_graph,
     is_dependency,
@@ -76,10 +76,10 @@ __version__ = "4.0.0"
 | `dict_ext` | Extended `dict` class with functional helpers |
 | `gen_ext` | Static helper functions for generators/iterables |
 | `KeyValueTuple` | `NamedTuple` with `.key` and `.value` attributes |
-| `graph_future` | Public module path that re-exports the eleven futures names |
+| `graph_future` | Public module path that re-exports the twelve futures names |
 | `GraphFuture` | Dependency-graph future node |
 | `GraphPool` | Thread pool that binds and evaluates a `GraphFuture` graph |
-| `ProcessFuture` | One bounded attempt in a child process, with timeout, retries, and cancel/kill |
+| `AttemptPolicy` | Frozen value object bundling a node's attempt options (`timeout`/`retries`/`retry_delay`/`on_attempt`) |
 | `AlreadyBoundError` | `ValueError`: a node reachable from a bind is already owned by another `GraphPool` |
 | `CycleError` | `ValueError`: the declared graph is cyclic |
 | `UnboundNodeError` | `RuntimeError`: `GraphFuture.result()` is read before any pool bound it |

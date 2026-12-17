@@ -15,7 +15,7 @@ Run from the repository root:
 ```
 
 The optional selector runs one module (`all`, `graph_futures`, `attempts`,
-`process_future`, or `mechanics`); `--out FILE` also writes the results as JSON:
+or `mechanics`); `--out FILE` also writes the results as JSON:
 
 ```bash
 .venv/bin/python packages/futures/examples/cli.py graph_futures
@@ -69,49 +69,13 @@ for process mode.
   never runs. `cancel_running_node()` cancels a running thread-mode node: it
   reports `cancelled`, stops retries, discards the late result, and cancels its
   dependent through the dependency cascade while upstream nodes stay untouched.
-- `process_retry(counter_path)` runs each attempt through `ProcessFuture` after
+- `process_retry(counter_path)` runs each attempt in a child process (`process=True`) after
   dependencies resolve, so the function and arguments are spawn-picklable.
 - The attempt options are reserved keyword-only names: `timeout` bounds one
   attempt, `retries` adds attempts after the first, and `retry_delay` waits
   between them (the wait wakes on `cancel()`). `status` is `ok`, `error`,
   `timeout`, or `cancelled`; `error` is the failure or `None`; an exception
   raised by the callback is swallowed.
-
-## `process_future.py` — process-backed future
-
-Small functions: `process_result()`, `process_timeout(marker_path)`,
-`process_retry(counter_path)`, `process_cancel(marker_path)`,
-`process_kill(marker_path)`, and `active_children_count()`. The callables
-`double`, `sleep_then_mark`, `bump`, and `flaky` stay module-level and picklable
-for spawn.
-
-- `process_result()` runs one callable across a process boundary and returns
-  its value.
-- `process_timeout(marker_path)` kills a sleeping child on a per-attempt timeout
-  before it writes the marker. `result(timeout=...)` only bounds the caller's
-  wait and does not kill.
-- `process_retry(counter_path)` runs one fresh child per attempt, reports
-  `on_attempt` statuses, and exposes the started-attempt count.
-- `process_cancel(marker_path)` and `process_kill(marker_path)` stop a sleeping
-  child and end the future cancelled; `process_kill()` reports the cancelled
-  state directly.
-- `ProcessFuture` is a real `concurrent.futures.Future` subclass:
-  `result()`, `exception()`, `add_done_callback()`, `wait()`, and
-  `as_completed()` work, and done-callbacks run on the supervisor thread.
-- Each attempt runs in a fresh `spawn` child, so the callable, its arguments,
-  its result, and any raised exception must be picklable. A value that cannot
-  cross the boundary raises `pickle.PicklingError`; an unpicklable callable or
-  argument is terminal and is not retried.
-- `timeout` is per attempt: the child is terminated (then killed if it lingers)
-  and the future raises `TimeoutError("attempt N exceeded T s; child killed")`.
-- `retries` adds one fresh child per attempt; the last failure is what
-  `result()` raises, `attempts` counts attempts started, and `on_attempt`
-  reports `ok`, `error`, `timeout`, or `cancelled` with the failure and
-  monotonic duration.
-- `cancel()` returns whether the future was cancelled (`False` once done);
-  `kill()` stops the current child and ends the future cancelled. Both leave
-  the future in the cancelled state, and live children are killed at
-  interpreter exit.
 
 ## `mechanics.py` — generic future mechanics
 
@@ -122,8 +86,8 @@ Small functions, one per helper in `sequence_extensions.futures.mechanics`:
 
 - `run_with_timeout` reports a `TimedRun` with `state` `ok`, `error`, or
   `timed_out` and never raises; a timed-out daemon thread is not preempted, so
-  it may still land side effects after the verdict. `ProcessFuture` is the path
-  when a deadline must actually stop work.
+  it may still land side effects after the verdict. A node with `process=True`
+  is the path when a deadline must actually stop work.
 - `errors_as_values` turns a raised `Exception` into a returned `ErrorValue`
   (frozen and picklable) or the result of `on_error`; a non-`Exception`
   `BaseException` such as `SystemExit` still propagates. Both names are

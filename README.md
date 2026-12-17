@@ -18,7 +18,7 @@ The workspace is organized into six distributions under `packages/`:
 ```
 packages/
 ├── ext/           # sequence helpers (list_ext, dict_ext, gen_ext)
-├── futures/       # the futures library (GraphFuture / GraphPool / ProcessFuture)
+├── futures/       # the futures library (GraphFuture / GraphPool / AttemptPolicy)
 ├── flow/          # the mini flow engine (node / FlowGraph / FlowExecutor / run log)
 ├── runner/        # the flow-runner headless API and CLI
 ├── gui/           # the optional local web GUI (seq-ext-gui)
@@ -32,7 +32,7 @@ today, and the package boundaries live in
 - `ext.list_ext` — an extended `list` class with functional helpers (`map`, `filter`, `reduce`, `window`, ...)
 - `ext.dict_ext` — an extended `dict` class with functional helpers (`map`, `filter`, `reduce`, ...)
 - `ext.gen_ext` — static helpers for generators (`to_list`, `iterate`)
-- `futures` — the futures library: `GraphFuture` / `GraphPool` dependency graphs, `ProcessFuture`, and the future mechanics (`sequence_extensions.futures`)
+- `futures` — the futures library: `GraphFuture` / `GraphPool` dependency graphs, `AttemptPolicy`, and the future mechanics (`sequence_extensions.futures`)
 - `flow` — the flow engine: `@node` (retry, backoff, timeout, `auto_resolve`, `.submit()`), `gather`, the mutable `FlowGraph`, `FlowExecutor` (construct, resolve, override, export_plan, run, audit log), and `RunLog`
 - `flow_runner` — the `flow-runner` command: run a `flow-plan/3` JSON plan against a module
 
@@ -186,7 +186,7 @@ suite, so they cannot drift from the code.
 | Example | What it shows |
 | --- | --- |
 | [`packages/ext/examples/`](packages/ext/examples/) | `list_ext`, `dict_ext`, `KeyValueTuple`, and `gen_ext` functions; `cli.py` groups by selector |
-| [`packages/futures/examples/`](packages/futures/examples/) | small `GraphFuture` / `GraphPool`, `ProcessFuture`, and mechanics functions across graph, attempts, process, and mechanics modules |
+| [`packages/futures/examples/`](packages/futures/examples/) | small `GraphFuture` / `GraphPool`, attempt-policy, and mechanics functions across graph, attempts, and mechanics modules |
 | [`packages/flow/examples/`](packages/flow/examples/) | ordered public-interface tour: `overview.py` (IMP-040), `inspection.py`, `planning.py`, `graph_members.py`, `gather_shapes.py`, `policies.py`, `run_log.py`, `process_nodes.py`, `shared_pool.py`, `cancel.py`, `campaign.py` |
 | [`packages/runner/examples/`](packages/runner/examples/) | the plan-file `flow-runner` setup and the headless run API in small `headless_demo.py` functions |
 | [`packages/gui/examples/imaginary_flow/`](packages/gui/examples/imaginary_flow) | the GUI sample project, with a branching `simulations` root input |

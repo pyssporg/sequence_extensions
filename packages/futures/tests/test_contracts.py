@@ -28,10 +28,10 @@ from sequence_extensions.futures import graph_future as graph_future_module
 
 _PUBLIC_SURFACE = [
     "AlreadyBoundError",
+    "AttemptPolicy",
     "CycleError",
     "GraphFuture",
     "GraphPool",
-    "ProcessFuture",
     "UnboundNodeError",
     "dependency_graph",
     "is_dependency",
@@ -293,12 +293,12 @@ def test_cross_pool_bind_is_rejected():
 def test_concurrent_cross_pool_bind_has_exactly_one_winner():
     """Two pools racing on one node: one binds, the other raises."""
     node = GraphFuture(lambda: 1)
-    original = GraphFuture._wire
+    original = GraphPool._wire_node
     barrier = threading.Barrier(2)
 
-    def synchronized(self, pool, *, dispatch=True):
+    def synchronized(self, node, *, dispatch=True):
         barrier.wait(timeout=5)
-        return original(self, pool, dispatch=dispatch)
+        return original(self, node, dispatch=dispatch)
 
     pools = [GraphPool(max_workers=1), GraphPool(max_workers=1)]
     outcomes = []
@@ -310,7 +310,7 @@ def test_concurrent_cross_pool_bind_has_exactly_one_winner():
         except AlreadyBoundError:
             outcomes.append("already-bound")
 
-    GraphFuture._wire = synchronized
+    GraphPool._wire_node = synchronized
     try:
         threads = [threading.Thread(target=attempt, args=(p,)) for p in pools]
         for thread in threads:
@@ -318,7 +318,7 @@ def test_concurrent_cross_pool_bind_has_exactly_one_winner():
         for thread in threads:
             thread.join(timeout=10)
     finally:
-        GraphFuture._wire = original
+        GraphPool._wire_node = original
         for pool in pools:
             pool.close()
 
@@ -444,8 +444,8 @@ def test_graph_future_carries_the_staticmethod_aliases():
     assert LocalSubclass.dependency_graph is dependency_graph
 
 
-def test_public_surface_is_exactly_eleven_names():
-    """Both public module paths expose the same eleven names, in order."""
+def test_public_surface_is_exactly_twelve_names():
+    """Both public module paths expose the same twelve names, in order."""
     assert graph_future_module.__all__ == _PUBLIC_SURFACE
     assert graph_package.__all__ == _PUBLIC_SURFACE
 

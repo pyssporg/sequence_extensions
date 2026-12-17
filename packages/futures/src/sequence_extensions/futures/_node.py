@@ -5,14 +5,28 @@ import threading
 import time
 from functools import partial
 
+from ._attempt import _AttemptClaim, _report_attempt
 from ._errors import AlreadyBoundError, UnboundNodeError
+from ._policy import AttemptPolicy
+from ._process import _ProcessAttempt
 from ._settlement import _finish_cancelled, settle_exception
 from .mechanics import run_with_timeout
-from .process_future import (
-    ProcessFuture,
-    _non_negative,
-    _positive_or_none,
-    _validate_retries,
+
+# Keyword names a function argument may not use: the constructor's reserved
+# policy options and every lifecycle hook.
+_RESERVED_KWARGS = frozenset(
+    {
+        "process",
+        "policy",
+        "timeout",
+        "retries",
+        "retry_delay",
+        "on_attempt",
+        "on_start",
+        "on_end",
+        "on_error",
+        "guard",
+    }
 )
 
 
@@ -60,14 +74,15 @@ class GraphFuture:
     dependency has settled with an exception, or was itself cancelled, is
     cancelled instead of submitted, so it never borrows that exception.
 
-    Attempt options are reserved keyword-only names, the same precedent as
-    :class:`ProcessFuture`: a function argument with one of these names is
-    not supported.  ``process`` runs each attempt in a child process;
+    Attempt options are reserved keyword-only names; a function argument with
+    one of these names is not supported.  ``process`` runs each attempt in a child process;
     ``timeout`` bounds one attempt; ``retries`` and ``retry_delay`` retry a
     failed or timed-out attempt; ``on_attempt(attempt, status, error,
     duration)`` reports every attempt.  In process mode the body and its
     arguments must be spawn-picklable, and a returned future is rejected with
     a ``TypeError`` because a future cannot cross the process boundary.
+    ``policy=AttemptPolicy(...)`` bundles the attempt options; the flat
+    options are sugar for it.
     """
 
     # The declared function and edges are mutable until a pool claims the node,
@@ -83,10 +98,14 @@ class GraphFuture:
         self,
         *args,
         process=False,
+        policy=None,
         timeout=None,
         retries=0,
         retry_delay=0.0,
         on_attempt=None,
+        on_start=None,
+        on_end=None,
+        on_error=None,
         guard=None,
         **kwargs,
     ):
@@ -101,10 +120,15 @@ class GraphFuture:
         accepted.  When a positional function is present, ``function`` and
         ``args`` in ``kwargs`` are ordinary arguments for the node instead
         of constructor keywords — a node may legitimately accept parameters
-        with those names.  The attempt options ``process``, ``timeout``,
-        ``retries``, ``retry_delay``, and ``on_attempt`` are reserved
-        keyword-only names; a node argument with one of those names is not
-        supported.
+        with those names.  The attempt options ``process``, ``policy``,
+        ``timeout``, ``retries``, ``retry_delay``, ``on_attempt``, ``on_start``,
+        ``on_end``, ``on_error``, and ``guard`` are reserved keyword-only
+        names; a node argument with one of those names is not supported.
+        ``policy`` is an :class:`AttemptPolicy`; the flat options
+        ``timeout``/``retries``/``retry_delay``/``on_attempt`` are sugar for
+        constructing one (pass one or the other, not both).
+        ``on_start``, ``on_end``, and ``on_error`` fire once per node
+        execution (``on_error`` before ``on_end`` on failure).
 
         The declared function and edges (``function``, ``arguments``,
         ``dependencies``) are read-only once a pool binds the node.
@@ -118,8 +142,31 @@ class GraphFuture:
         else:
             raise TypeError("GraphFuture() missing required argument: 'function'")
 
-        if on_attempt is not None and not callable(on_attempt):
-            raise TypeError(f"on_attempt must be callable, got {type(on_attempt).__name__}")
+        if policy is not None:
+            if not isinstance(policy, AttemptPolicy):
+                raise TypeError(f"policy must be an AttemptPolicy, got {type(policy).__name__}")
+            if (
+                timeout is not None
+                or retries != 0
+                or retry_delay != 0.0
+                or on_attempt is not None
+            ):
+                raise TypeError(
+                    "pass either policy= or timeout/retries/retry_delay/on_attempt, not both"
+                )
+        else:
+            policy = AttemptPolicy(
+                timeout=timeout,
+                retries=retries,
+                retry_delay=retry_delay,
+                on_attempt=on_attempt,
+            )
+        if on_start is not None and not callable(on_start):
+            raise TypeError(f"on_start must be callable, got {type(on_start).__name__}")
+        if on_end is not None and not callable(on_end):
+            raise TypeError(f"on_end must be callable, got {type(on_end).__name__}")
+        if on_error is not None and not callable(on_error):
+            raise TypeError(f"on_error must be callable, got {type(on_error).__name__}")
         if guard is not None and not callable(guard):
             raise TypeError(f"guard must be callable, got {type(guard).__name__}")
 
@@ -131,31 +178,37 @@ class GraphFuture:
         self.dependencies = [x for x in self.arguments.values() if is_dependency(x)]
 
         self._process = bool(process)
-        self._timeout = _positive_or_none(timeout, "timeout")
-        self._retries = _validate_retries(retries)
-        self._retry_delay = _non_negative(retry_delay, "retry_delay")
-        self._on_attempt = on_attempt
+        self._policy = policy
+        self._timeout = policy.timeout
+        self._retries = policy.retries
+        self._retry_delay = policy.retry_delay
+        self._on_attempt = policy.on_attempt
+        self._on_start = on_start
+        self._on_end = on_end
+        self._on_error = on_error
         self._guard = guard
 
         self._queued = False
         self.future = concurrent.futures.Future()
-        self._pool = None
-        # The pool that wired this node (set even while it waits on
-        # dependencies, before ``_pool`` exists at submit time).  A node is
-        # owned by exactly one pool.
+        # The pool that claimed this node.  Ownership is the only pool state
+        # the node keeps; scheduling and dependency callbacks live in the pool.
         self._bound_pool = None
+        # The evaluator callback that binds a future returned by this node's
+        # body.  Installed by the owning pool; the node never calls the pool
+        # directly.
+        self._chain_handler = None
+        # The graph future returned by this node's body, if any.  Bodies
+        # return at most one future; recorded so shape snapshots include
+        # runtime edges even after the chain is forwarded.
+        self._returned_future = None
+        # Exactly-once report claim for the in-flight attempt, shared with
+        # the process attempt engine.
+        self._attempt_claim = _AttemptClaim()
         # Guards the check-then-set of ``queued`` and the submit decision so a
         # node is never scheduled twice (and its function never double-runs).
         self._lock = threading.RLock()
-        # Dependency ids whose done-callback is already attached to this node.
-        # One callback per dependency is enough; repeated binds must not attach
-        # a second one.
-        self._attached_dep_ids = set()
         self._cancel_event = threading.Event()
         self._started = False
-        self._current_attempt = None
-        self._attempt_started = None
-        self._attempt_reported = False
         self._active_process = None
 
     # ------------------------------------------------------------ #
@@ -178,6 +231,32 @@ class GraphFuture:
     def set_name(self, name) -> "GraphFuture":
         """Set a human-readable name for this node; returns ``self`` for chaining."""
         self.name = name
+        return self
+
+    # ------------------------------------------------------------ #
+    # Manipulation (valid before a pool claims the node)
+    # ------------------------------------------------------------ #
+    def override_arguments(self, *args, **kwargs) -> "GraphFuture":
+        """
+        Replace this node's arguments, recomputing its dependencies.
+
+        Same argument rules as the constructor: positional ``args`` are stored
+        under integer keys, ``kwargs`` under their names, and any reserved
+        keyword name is rejected with ``TypeError``.  Returns ``self``.
+        Raises ``AlreadyBoundError`` once a pool claimed the node.
+        """
+        reserved = _RESERVED_KWARGS.intersection(kwargs)
+        if reserved:
+            names = ", ".join(sorted(reserved))
+            raise TypeError(f"argument name(s) reserved for attempt options: {names}")
+        with self._lock:
+            if self._bound_pool is not None:
+                raise AlreadyBoundError(
+                    "arguments are read-only after the node is bound to a pool; "
+                    "override arguments before binding"
+                )
+            self.arguments = {**{i: arg for i, arg in enumerate(args)}, **kwargs}
+            self.dependencies = [x for x in self.arguments.values() if is_dependency(x)]
         return self
 
     # ------------------------------------------------------------ #
@@ -208,6 +287,25 @@ class GraphFuture:
         return (
             self.future.done() and not self.future.cancelled() and self.future.exception() is None
         )
+
+    def run(self):
+        """Execute this node inline and return its result.
+
+        No pool is involved and the node is left unbound; ``run()`` is for a
+        standalone node created for direct execution.  The body runs on the
+        calling thread (spawning a child process in ``process`` mode), and
+        the result is read with ``guard`` semantics matching ``result()``.
+        Calling ``run()`` on a node that is bound to a ``GraphPool`` raises
+        ``AlreadyBoundError`` — evaluate it through the pool instead.
+        """
+        if self._bound_pool is not None:
+            raise AlreadyBoundError(
+                "run() is for unbound nodes; evaluate a bound node with pool.result()"
+            )
+        if self._guard is not None and not self.future.done():
+            self._guard(self)
+        self._run()
+        return self.future.result()
 
     # ------------------------------------------------------------ #
     # Convenience passthroughs to ``self.future`` (Future-like facade)
@@ -243,72 +341,16 @@ class GraphFuture:
             if not self._started:
                 return self.future.cancel()
             self._cancel_event.set()
-            report = None
-            if (
-                not self._process
-                and self._current_attempt is not None
-                and not self._attempt_reported
-            ):
-                self._attempt_reported = True
-                report = (
-                    self._current_attempt,
-                    "cancelled",
-                    None,
-                    time.monotonic() - self._attempt_started,
-                )
-            process_future = self._active_process if self._process else None
-        if report is not None:
-            self._report_attempt(*report)
-        if process_future is not None:
-            process_future.cancel()
+            claimed = None if self._process else self._attempt_claim.claim_cancellation()
+            process_attempt = self._active_process if self._process else None
+        if claimed is not None:
+            attempt, started = claimed
+            _report_attempt(
+                self._on_attempt, attempt, "cancelled", None, time.monotonic() - started
+            )
+        if process_attempt is not None:
+            process_attempt.cancel()
         return _finish_cancelled(self.future)
-
-    # ------------------------------------------------------------ #
-    # Scheduling (called by the GraphPool)
-    # ------------------------------------------------------------ #
-    def _wire(self, pool, *, dispatch=True) -> None:
-        """
-        Claim this node for ``pool`` and queue it once its dependencies are done.
-
-        A node belongs to exactly one pool.  Ownership is checked and claimed
-        under the node lock, so two pools binding the same node concurrently
-        cannot both win; the loser raises ``AlreadyBoundError``.
-
-        Attaches exactly one done-callback to each still-pending dependency;
-        scheduling is level-triggered via ``_on_dep_done`` so callbacks are
-        never re-attached (no re-entrant recursion).  If there are no pending
-        dependencies (including the zero-dependency case), submit immediately.
-        ``dispatch`` is threaded through the whole chain, so a claim-only bind
-        never schedules the node later from a dependency callback.
-        """
-        with self._lock:
-            if self._bound_pool is not None and self._bound_pool is not pool:
-                raise AlreadyBoundError("GraphFuture is already bound to another GraphPool")
-            if self._bound_pool is None:
-                self._bound_pool = pool
-            if self._queued:
-                return
-            pending = [d for d in self.dependencies if not _dependency_future(d).done()]
-            if pending:
-                for dep in pending:
-                    dep_id = id(dep)
-                    if dep_id in self._attached_dep_ids:
-                        continue
-                    self._attached_dep_ids.add(dep_id)
-                    _dependency_future(dep).add_done_callback(
-                        lambda _f, node=self, p=pool, d=dispatch: node._on_dep_done(p, dispatch=d)
-                    )
-                return
-        self._submit(pool, dispatch=dispatch)
-
-    def _on_dep_done(self, pool, *, dispatch=True) -> None:
-        """Level-triggered: re-check all dependencies; submit once every one is done."""
-        with self._lock:
-            if self._queued:
-                return
-            if not all(_dependency_future(d).done() for d in self.dependencies):
-                return
-        self._submit(pool, dispatch=dispatch)
 
     def _dependency_failed_or_cancelled(self) -> bool:
         """True when a dependency settled with an exception or was cancelled."""
@@ -320,29 +362,10 @@ class GraphFuture:
                 return True
         return False
 
-    def _submit(self, pool, *, dispatch=True) -> None:
-        """Submit this node unless a dependency failed or was cancelled.
-
-        A node that depends on a failure is not submitted: its own future is
-        settled as cancelled, so its body never runs and no exception is
-        borrowed.  Lock-guarded and idempotent via ``queued``.  With
-        ``dispatch=False`` the node is left unscheduled and still schedulable
-        by a later dispatch-enabled bind; the claim itself already happened in
-        ``_wire``.
-        """
-        if not dispatch:
-            return
+    def _set_chain_handler(self, handler) -> None:
+        """Install the evaluator callback for a body-returned ``GraphFuture``."""
         with self._lock:
-            if self._queued:
-                return
-            self._queued = True
-            if self.future.cancelled():
-                return
-            if self._dependency_failed_or_cancelled():
-                self.future.cancel()
-                return
-            self._pool = pool
-        pool._schedule_node(self)
+            self._chain_handler = handler
 
     # ------------------------------------------------------------ #
     # Execution (runs on a pool worker thread)
@@ -351,15 +374,23 @@ class GraphFuture:
         """Settle this node's future unless it is already done."""
         settle_exception(self.future, exc)
 
-    def _report_attempt(self, attempt, status, error, duration) -> None:
-        """Invoke the optional attempt callback; its exception is swallowed."""
-        callback = self._on_attempt
+    def _report_lifecycle(self, callback, *args) -> None:
+        """Invoke a lifecycle hook; its exception is swallowed."""
         if callback is None:
             return
         try:
-            callback(attempt, status, error, duration)
+            callback(self, *args)
         except BaseException:
             pass
+
+    def _end_lifecycle(self, inner_future) -> None:
+        """Fire ``on_error`` (on failure) and ``on_end`` once at settlement."""
+        error = None
+        if not inner_future.cancelled():
+            error = inner_future.exception()
+        if error is not None:
+            self._report_lifecycle(self._on_error, error)
+        self._report_lifecycle(self._on_end)
 
     def _timeout_error(self, attempt) -> TimeoutError:
         return TimeoutError(f"attempt {attempt} exceeded {self._timeout} s")
@@ -368,11 +399,15 @@ class GraphFuture:
         """Chain a returned future or set a plain result on this node."""
         try:
             if isinstance(result, GraphFuture):
-                # Chain the inner graph into the pool; forward its result.
-                # ``source=self`` keeps the running node in the cycle set,
-                # so a node that returns itself (directly or through a
-                # dependency) is rejected instead of waiting forever.
-                self._pool._bind_graph(result, source=self)
+                with self._lock:
+                    self._returned_future = result
+                if self._chain_handler is None:
+                    raise UnboundNodeError(
+                        "a node that returns a GraphFuture must be bound to a GraphPool"
+                    )
+                # The handler binds the inner graph for this evaluator; the
+                # node only signals the returned future and forwards its result.
+                self._chain_handler(self, result)
                 result.future.add_done_callback(self._forward_result)
             elif isinstance(result, concurrent.futures.Future):
                 # A node may return a plain future (e.g. a deferred flow
@@ -396,6 +431,8 @@ class GraphFuture:
                 # but before the worker picked it up; do not run side effects.
                 return
             self._started = True
+            self.future.add_done_callback(self._end_lifecycle)
+        self._report_lifecycle(self._on_start)
         try:
             args, kwargs = self._resolve_arguments()
         except BaseException as e:
@@ -415,13 +452,10 @@ class GraphFuture:
         """Run in-thread attempts with optional timeout, retries, and reporting."""
         attempts = self._retries + 1
         for attempt in range(1, attempts + 1):
-            with self._lock:
-                if self._cancel_event.is_set() or self.future.done():
-                    return
-                started = time.monotonic()
-                self._current_attempt = attempt
-                self._attempt_started = started
-                self._attempt_reported = False
+            if self._cancel_event.is_set() or self.future.done():
+                return
+            started = time.monotonic()
+            self._attempt_claim.begin(attempt, started)
 
             if self._timeout is not None:
                 outcome = run_with_timeout(
@@ -443,22 +477,15 @@ class GraphFuture:
                 else:
                     status, error = "ok", None
 
+            cancelled = self._cancel_event.is_set() or self.future.done()
             duration = time.monotonic() - started
-            with self._lock:
-                cancelled = self._cancel_event.is_set() or self.future.done()
-                should_report = not self._attempt_reported
-                if should_report:
-                    self._attempt_reported = True
-                report = None
-                if should_report:
-                    if cancelled:
-                        report = (attempt, "cancelled", None, duration)
-                    else:
-                        report = (attempt, status, error, duration)
-                self._current_attempt = None
-                self._attempt_started = None
-            if report is not None:
-                self._report_attempt(*report)
+            finished = self._attempt_claim.finish()
+            if finished is not None:
+                attempt_n, _ = finished
+                if cancelled:
+                    _report_attempt(self._on_attempt, attempt_n, "cancelled", None, duration)
+                else:
+                    _report_attempt(self._on_attempt, attempt_n, status, error, duration)
             if cancelled or self._cancel_event.is_set() or self.future.done():
                 return
             if status == "ok":
@@ -473,10 +500,10 @@ class GraphFuture:
                 return
 
     def _run_process(self, args, kwargs) -> None:
-        """Run attempts in a child process through ``ProcessFuture``."""
+        """Run attempts in a child process through the process attempt engine."""
         if self._cancel_event.is_set() or self.future.done():
             return
-        process_future = ProcessFuture(
+        process_attempt = _ProcessAttempt(
             partial(_process_node_body, self.function, *args, **kwargs),
             timeout=self._timeout,
             retries=self._retries,
@@ -487,23 +514,23 @@ class GraphFuture:
             if self._cancel_event.is_set() or self.future.done():
                 cancel_early = True
             else:
-                self._active_process = process_future
+                self._active_process = process_attempt
                 cancel_early = False
         if cancel_early:
-            process_future.cancel()
+            process_attempt.cancel()
             return
-        process_future.add_done_callback(self._forward_process)
+        process_attempt.add_done_callback(self._forward_process)
 
-    def _forward_process(self, process_future) -> None:
+    def _forward_process(self, process_attempt) -> None:
         """Copy a process future's outcome into this node's future."""
         with self._lock:
-            if self._active_process is process_future:
+            if self._active_process is process_attempt:
                 self._active_process = None
-        if process_future.cancelled():
+        if process_attempt.cancelled():
             _finish_cancelled(self.future)
             return
         try:
-            value = process_future.result()
+            value = process_attempt.result()
         except BaseException as e:
             self._settle_exception(e)
         else:

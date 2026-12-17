@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`ProcessFuture` dissolved into `GraphFuture`.** The child-process attempt
+  engine is now private (`sequence_extensions.futures._process`); the one front
+  is `GraphFuture`. Nodes built with `process=True` keep the same behaviour —
+  one `spawn` child per attempt, per-attempt timeout that kills the child,
+  retries with `retry_delay`, `on_attempt` reporting, and cancel/kill. The
+  exactly-once attempt report bookkeeping is shared by the thread and process
+  engines in `sequence_extensions.futures._attempt`.
+- **`AttemptPolicy` is public.** A frozen value object bundling a node's
+  attempt options: `AttemptPolicy(timeout=None, retries=0, retry_delay=0.0,
+  on_attempt=None)`, passed as `GraphFuture(fn, ..., policy=AttemptPolicy(...))`.
+  The flat attempt keywords are sugar for it. Exported from the
+  `sequence_extensions.futures` package root, the `graph_future` facade, and
+  the `sequence_extensions` umbrella root; the facade surface is twelve names.
+
+### Removed
+
+- **`ProcessFuture` and its `process_future` module path.** Use
+  `GraphFuture(fn, ..., process=True)` instead; `graph_future` is the facade.
+- **`packages/futures/examples/process_future.py`.** The child-process demo
+  now lives in `examples/attempts.py` (`process_retry`).
+
 ## [4.0.0] - 2026-12-15
 
 ### Added

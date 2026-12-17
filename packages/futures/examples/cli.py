@@ -14,14 +14,13 @@ import tempfile
 from pathlib import Path
 
 try:
-    from . import attempts, graph_futures, mechanics, process_future
+    from . import attempts, graph_futures, mechanics
 except ImportError:  # running as a plain script from the examples directory
     import attempts
     import graph_futures
     import mechanics
-    import process_future
 
-SECTIONS = ("graph_futures", "attempts", "process_future", "mechanics")
+SECTIONS = ("graph_futures", "attempts", "mechanics")
 
 
 def _run_graph_futures() -> dict:
@@ -56,24 +55,6 @@ def _run_attempts() -> dict:
     }
 
 
-def _run_process_future() -> dict:
-    doubled = process_future.process_result()
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_path = Path(tmp)
-        timeout = process_future.process_timeout(tmp_path / "timeout-finished")
-        retried = process_future.process_retry(tmp_path / "attempts")
-        cancelled = process_future.process_cancel(tmp_path / "cancel-finished")
-        killed = process_future.process_kill(tmp_path / "kill-finished")
-    return {
-        "doubled": doubled,
-        **timeout,
-        **retried,
-        **cancelled,
-        **killed,
-        "children_left": process_future.active_children_count(),
-    }
-
-
 def _run_mechanics() -> dict:
     return {
         **mechanics.run_with_timeout_states(),
@@ -89,7 +70,6 @@ def _run_mechanics() -> dict:
 _RUNNERS = {
     "graph_futures": _run_graph_futures,
     "attempts": _run_attempts,
-    "process_future": _run_process_future,
     "mechanics": _run_mechanics,
 }
 

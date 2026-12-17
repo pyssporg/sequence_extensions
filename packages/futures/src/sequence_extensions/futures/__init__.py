@@ -1,16 +1,19 @@
 """
-Dependency-graph layer: the thread-pool execution substrate.
+The futures library: one front for dependency graphs and bounded attempts.
 
-``GraphFuture`` nodes form a DAG whose functions run on a bounded
-``ThreadPoolExecutor`` once their dependencies complete; ``GraphPool``
-drives the scheduling and evaluation of such a graph.  ``iter_postorder``
-exposes the deterministic dependency walk (leaves first) that the pool's
-bind uses, and ``dependency_graph`` returns that walk's adjacency.  The
-package imports no sibling distribution and declares no runtime dependency.
+``GraphFuture`` nodes form a DAG whose functions run once their dependencies
+complete; ``GraphPool`` drives scheduling and evaluation.  A node built with
+``process=True`` runs each attempt in a child process with a timeout, retries,
+and cancel/kill, so a deadline can really stop the work.  ``AttemptPolicy``
+bundles the attempt options.  ``iter_postorder`` exposes the deterministic
+dependency walk (leaves first) that the pool's bind uses, and
+``dependency_graph`` returns that walk's adjacency.  The package imports no
+sibling distribution and declares no runtime dependency.
 """
 
 __version__ = "4.0.0"
 
+from sequence_extensions.futures._policy import AttemptPolicy
 from sequence_extensions.futures.graph_future import (
     AlreadyBoundError,
     CycleError,
@@ -23,14 +26,13 @@ from sequence_extensions.futures.graph_future import (
     normalise_exception,
     settle_exception,
 )
-from sequence_extensions.futures.process_future import ProcessFuture
 
 __all__ = [
     "AlreadyBoundError",
+    "AttemptPolicy",
     "CycleError",
     "GraphFuture",
     "GraphPool",
-    "ProcessFuture",
     "UnboundNodeError",
     "dependency_graph",
     "is_dependency",

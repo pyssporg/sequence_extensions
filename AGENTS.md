@@ -38,7 +38,7 @@ dependency order:
   holds the list, dict, and generator helpers.
 - `packages/futures` -> `sequence_extensions.futures` (dist
   `sequence-extensions-futures`) holds the futures library: `GraphFuture` and
-  `GraphPool` for dependency-graph work, `ProcessFuture`, and the future
+  `GraphPool` for dependency-graph work, and the future
   mechanics.
 - `packages/flow` -> `sequence_extensions.flow` + `sequence_extensions.schemas`
   (dist `sequence-extensions-engine`) holds the seven-name flow surface

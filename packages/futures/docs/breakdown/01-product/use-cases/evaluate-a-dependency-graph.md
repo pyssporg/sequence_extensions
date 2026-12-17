@@ -33,4 +33,4 @@ A calculation splits into steps, and some steps need the results of others befor
 
 **Where it fits.** A step may hand back another pending result (Chain a returned future) `CP-067`; waiting or inspecting a value is (Bound and inspect a result) `CP-068`; running evaluations side by side is (Keep pools isolated and graphs acyclic) `CP-069`.
 
-**Where it strains.** Parallelism is in process and bounded, not distributed. Independent roots overlap only when they are all in flight before the first result is read; reading one root at a time runs them one at a time. The dependency-graph facet does not declare retry or run policy, and the library keeps no run record; `ProcessFuture` is the path when a bounded attempt in a child process is needed.
+**Where it strains.** Parallelism is in process and bounded, not distributed. Independent roots overlap only when they are all in flight before the first result is read; reading one root at a time runs them one at a time. The dependency-graph facet does not declare retry or run policy, and the library keeps no run record; `process=True` is the path when a bounded attempt in a child process is needed.

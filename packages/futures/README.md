@@ -9,7 +9,7 @@ mechanics arrive ready-made. The dependency-graph future and its pool are one
 facet: `GraphFuture` nodes form a DAG, and `GraphPool` runs them on a bounded
 thread pool once their dependencies complete. Code lives in
 [`src/sequence_extensions/futures/`](src/sequence_extensions/futures/);
-`GraphFuture`, `GraphPool`, and `ProcessFuture` are re-exported from the package
+`GraphFuture`, `GraphPool`, and `AttemptPolicy` are re-exported from the package
 root, and the module path also exposes `is_dependency`, `iter_postorder`, and
 `dependency_graph`; `GraphFuture` carries the same three as `staticmethod`
 aliases.
@@ -18,7 +18,7 @@ aliases.
 
 - `GraphFuture` — one node in the DAG; its function runs after its inputs.
 - `GraphPool` — drives scheduling and evaluation of a graph.
-- `ProcessFuture` — one bounded attempt in a child process, with a timeout that stops it, retries, and cancel/kill.
+- `AttemptPolicy` — a frozen value object bundling a node's attempt options (`timeout`/`retries`/`retry_delay`/`on_attempt`).
 - `CycleError` — a declared graph loops back on itself.
 - `AlreadyBoundError` — a node is already owned by another pool.
 - `UnboundNodeError` — a node result is read before any pool binds it.
@@ -28,8 +28,8 @@ aliases.
 - `normalise_exception` — wrap a `BaseException` as an ordinary `Exception` for a future boundary.
 - `settle_exception` — settle any `concurrent.futures.Future` once, swallowing the cancellation race.
 
-The full surface is eleven names: `graph_future` is the facade carrying all of
-them, and `process_future` is the direct module path for `ProcessFuture`.
+The full surface is twelve names: `graph_future` is the facade carrying all of
+them. A node built with `process=True` runs each attempt in a fresh child process — the private process attempt engine — with a timeout that stops it, retries, and cancel/kill.
 
 ## Where to look
 
@@ -42,8 +42,7 @@ them, and `process_future` is the direct module path for `ProcessFuture`.
 - Runnable tour: [`examples/`](examples/README.md) — the
   [`cli.py`](examples/cli.py) runner and the small example functions in
   [`graph_futures.py`](examples/graph_futures.py),
-  [`attempts.py`](examples/attempts.py),
-  [`process_future.py`](examples/process_future.py), and
+  [`attempts.py`](examples/attempts.py), and
   [`mechanics.py`](examples/mechanics.py).
 - Tests: [`tests/`](tests/).
 

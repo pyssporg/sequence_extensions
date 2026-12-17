@@ -85,8 +85,8 @@ def run_with_timeout(target, timeout, *, thread_name="futures-timeout") -> Timed
 
     A timed-out run cannot stop the thread — a thread cannot be preempted, so
     the body may still land its side effects after the verdict.  That
-    limitation is why :class:`ProcessFuture` exists: a child process is what a
-    deadline can actually kill.
+    limitation is why process mode (``process=True`` on a graph node) uses a
+    fresh child per attempt: a child is what a deadline can really kill.
     """
     box = {}
 

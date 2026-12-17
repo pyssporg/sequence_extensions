@@ -443,7 +443,7 @@ def test_bind_graph_dedup():
 
 
 def test_double_wire_double_submit_idempotent():
-    """White-box: wiring/submitting a node twice does not double-run its fn."""
+    """Rebinding a graph twice does not double-run its node bodies."""
     calls = []
 
     def counted(x):
@@ -454,11 +454,9 @@ def test_double_wire_double_submit_idempotent():
         a = GraphFuture(counted, 1)
         b = GraphFuture(lambda x: x, a)
         assert p.result(b) == 1
-        # re-wire and re-submit the same nodes
-        a._wire(p)
-        b._wire(p)
-        a._submit(p)
-        b._submit(p)
+        # re-bind the same graph through the pool
+        p.bind(a)
+        p.bind(b)
         assert p.result(b) == 1
         assert len(calls) == 1
 
@@ -700,7 +698,7 @@ class _ConstructOnlyPool(GraphPool):
 
 
 def test_construct_only_subclass_inherits_dependency_cancellation():
-    """A dispatch subclass reaches the rule through the same ``_submit`` seam."""
+    """A dispatch subclass reaches the rule through the pool's submit seam."""
     failed = GraphFuture(lambda: 1)
     failed.future.set_exception(RuntimeError("boom"))
     dependent = GraphFuture(lambda x: x, failed)

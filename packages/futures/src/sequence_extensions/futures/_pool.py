@@ -5,9 +5,9 @@ import concurrent.futures
 import threading
 import weakref
 
-from ._errors import CycleError
-from ._node import GraphFuture
-from ._traversal import iter_postorder
+from ._errors import AlreadyBoundError
+from ._node import GraphFuture, _dependency_future
+from ._traversal import reachable_nodes
 from .mechanics import cancel_pending
 
 # Every GraphPool still alive, so the atexit handler can shut down lazily
@@ -62,11 +62,15 @@ class GraphPool:
         self._node_ids = set()
         # Serializes binding and pool lifecycle: public binds, binds from
         # node bodies returning futures, and shutdown all touch _visiting /
-        # _nodes / _node_ids.  It is an RLock because _wire -> _schedule_node
-        # runs while the binder holds it.
+        # _nodes / _node_ids.  It is an RLock because _wire_node ->
+        # _schedule_node runs while the binder holds it.
         self._bind_lock = threading.RLock()
         # Pool-level DFS state; protected by _bind_lock.
         self._visiting = set()
+        # Dependency ids whose done-callback is already attached, per node id.
+        # One callback per dependency is enough; repeated binds must not attach
+        # a second one.
+        self._attached_dep_ids = {}
         _LIVE_POOLS.add(self)
 
     # ------------------------------------------------------------ #
@@ -157,6 +161,77 @@ class GraphPool:
     # ------------------------------------------------------------ #
     # Scheduling support
     # ------------------------------------------------------------ #
+    def _wire_node(self, node: GraphFuture, *, dispatch=True) -> None:
+        """Claim ``node`` for this pool and queue it once its dependencies finish.
+
+        A node belongs to exactly one pool.  Ownership is checked and claimed
+        under the node lock, so two pools binding the same node concurrently
+        cannot both win; the loser raises ``AlreadyBoundError``.
+
+        Attaches exactly one done-callback to each still-pending dependency;
+        scheduling is level-triggered via ``_on_dep_done`` so callbacks are
+        never re-attached (no re-entrant recursion).  If there are no pending
+        dependencies (including the zero-dependency case), submit immediately.
+        ``dispatch`` is threaded through the whole chain, so a claim-only bind
+        never schedules the node later from a dependency callback.
+        """
+        with node._lock:
+            if node._bound_pool is not None and node._bound_pool is not self:
+                raise AlreadyBoundError("GraphFuture is already bound to another GraphPool")
+            if node._bound_pool is None:
+                node._bound_pool = self
+            node._set_chain_handler(self._bind_returned)
+            if node._queued:
+                return
+            pending = [d for d in node.dependencies if not _dependency_future(d).done()]
+            if pending:
+                attached = self._attached_dep_ids.setdefault(id(node), set())
+                for dep in pending:
+                    dep_id = id(dep)
+                    if dep_id in attached:
+                        continue
+                    attached.add(dep_id)
+                    _dependency_future(dep).add_done_callback(
+                        lambda _f, n=node, d=dispatch: self._on_dep_done(n, dispatch=d)
+                    )
+                return
+        self._submit_node(node, dispatch=dispatch)
+
+    def _on_dep_done(self, node: GraphFuture, *, dispatch=True) -> None:
+        """Level-triggered: re-check all dependencies; submit once every one is done."""
+        with node._lock:
+            if node._queued:
+                return
+            if not all(_dependency_future(d).done() for d in node.dependencies):
+                return
+        self._submit_node(node, dispatch=dispatch)
+
+    def _submit_node(self, node: GraphFuture, *, dispatch=True) -> None:
+        """Submit ``node`` unless a dependency failed or was cancelled.
+
+        A node that depends on a failure is not submitted: its own future is
+        settled as cancelled, so its body never runs and no exception is
+        borrowed.  Lock-guarded and idempotent via ``queued``.  With
+        ``dispatch=False`` the node is left unscheduled and still schedulable
+        by a later dispatch-enabled bind.
+        """
+        if not dispatch:
+            return
+        with node._lock:
+            if node._queued:
+                return
+            node._queued = True
+            if node.future.cancelled():
+                return
+            if node._dependency_failed_or_cancelled():
+                node.future.cancel()
+                return
+        self._schedule_node(node)
+
+    def _bind_returned(self, source: GraphFuture, returned: GraphFuture) -> None:
+        """Bind a ``GraphFuture`` returned by ``source``'s body into this pool."""
+        self._bind_graph(returned, source=source)
+
     def _schedule_node(self, node: GraphFuture) -> None:
         """Hand a ready ``node`` to this pool's executor (dispatch base method).
 
@@ -220,30 +295,18 @@ class GraphPool:
         with self._bind_lock:
             if dispatch:
                 self._ensure_executor()
-            source_id = id(source) if source is not None else None
-            if source_id is not None:
-                if source_id in self._visiting:
-                    raise CycleError("dependency cycle detected")
-                self._visiting.add(source_id)
-            try:
-
-                def deps_of(node):
-                    return (dep for dep in node.dependencies if isinstance(dep, GraphFuture))
-
-                visited_nodes = []
-                for node in iter_postorder([graph_future], deps_of, visiting=self._visiting):
-                    # ``_wire`` claims the node for this pool under its lock and
-                    # raises AlreadyBoundError when another pool owns it.
-                    node._wire(self, dispatch=dispatch)
-                    nid = id(node)
-                    if nid not in self._node_ids:
-                        self._node_ids.add(nid)
-                        self._nodes.append(node)
-                    visited_nodes.append(node)
-                if dispatch and self._shutdown:
-                    for node in visited_nodes:
-                        if not node.future.done():
-                            node.future.cancel()
-            finally:
-                if source_id is not None:
-                    self._visiting.discard(source_id)
+            visited_nodes = reachable_nodes(
+                graph_future, source=source, visiting=self._visiting
+            )
+            for node in visited_nodes:
+                # ``_wire_node`` claims the node for this pool under its lock
+                # and raises AlreadyBoundError when another pool owns it.
+                self._wire_node(node, dispatch=dispatch)
+                nid = id(node)
+                if nid not in self._node_ids:
+                    self._node_ids.add(nid)
+                    self._nodes.append(node)
+            if dispatch and self._shutdown:
+                for node in visited_nodes:
+                    if not node.future.done():
+                        node.future.cancel()

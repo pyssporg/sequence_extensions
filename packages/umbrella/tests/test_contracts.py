@@ -19,4 +19,4 @@ def test_package_exports():
 
     assert hasattr(sequence_extensions, "graph_future")
     assert hasattr(sequence_extensions, "KeyValueTuple")
-    assert hasattr(sequence_extensions, "ProcessFuture")
+    assert hasattr(sequence_extensions, "AttemptPolicy")

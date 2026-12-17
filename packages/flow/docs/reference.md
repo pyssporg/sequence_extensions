@@ -82,7 +82,7 @@ callable with `.submit(...)`. A plain call runs inline in the caller thread;
 `.submit(...)` creates a `FlowNode` occurrence in the current graph. Attempt
 execution uses `GraphFuture(..., process=..., timeout=..., retries=...,
 retry_delay=..., on_attempt=..., guard=...)`, with `process=True` dispatching
-through `ProcessFuture`; a blocking `.result()` on an incomplete node inside a
+through the child-process attempt engine (`process=True`); a blocking `.result()` on an incomplete node inside a
 node body raises with guidance instead of deadlocking.
 
 ### `FlowExecutor`

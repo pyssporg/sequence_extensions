@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 
-from packages.futures.examples import attempts, cli, graph_futures, mechanics, process_future
+from packages.futures.examples import attempts, cli, graph_futures, mechanics
 from sequence_extensions.futures.mechanics import ErrorValue
 
 
@@ -72,55 +72,6 @@ def test_attempts_process_retry(tmp_path):
         2,
         [(1, "error"), (2, "ok")],
     )
-
-
-def test_process_future_result():
-    assert process_future.process_result() == 42
-
-
-def test_process_future_timeout(tmp_path):
-    marker = tmp_path / "timeout-finished"
-    assert process_future.process_timeout(marker) == {
-        "timeout": "attempt 1 exceeded 0.5 s; child killed",
-        "timeout_attempts": 1,
-        "timeout_marker": False,
-        "timeout_statuses": [(1, "timeout", "TimeoutError")],
-    }
-    assert not marker.exists()
-
-
-def test_process_future_retry(tmp_path):
-    counter = tmp_path / "attempts"
-    assert process_future.process_retry(counter) == {
-        "retried": 3,
-        "retry_attempts": 3,
-        "retry_statuses": [(1, "error"), (2, "error"), (3, "ok")],
-    }
-    assert counter.read_text() == "3"
-
-
-def test_process_future_cancel(tmp_path):
-    marker = tmp_path / "cancel-finished"
-    assert process_future.process_cancel(marker) == {
-        "cancel_return": True,
-        "cancel_result": "CancelledError",
-        "cancel_marker": False,
-    }
-    assert not marker.exists()
-
-
-def test_process_future_kill(tmp_path):
-    marker = tmp_path / "kill-finished"
-    assert process_future.process_kill(marker) == {
-        "kill_result": "CancelledError",
-        "kill_marker": False,
-        "kill_cancelled": True,
-    }
-    assert not marker.exists()
-
-
-def test_process_future_no_children_left():
-    assert process_future.active_children_count() == 0
 
 
 def test_mechanics_run_with_timeout_states():
@@ -187,10 +138,9 @@ def test_cli_runs_all_sections_and_writes_out(capsys, tmp_path):
     result = cli.main(["--out", str(out_file)])
     out = capsys.readouterr().out
 
-    assert set(result) == {"graph_futures", "attempts", "process_future", "mechanics"}
+    assert set(result) == {"graph_futures", "attempts", "mechanics"}
     assert result["graph_futures"]["diamond"] == 50
     assert result["attempts"]["process_retry"] == 2
-    assert result["process_future"]["children_left"] == 0
     assert result["mechanics"]["resolve_containers"] == {
         "first": 1,
         "pair": (2, [3, {"leaf": 4}]),
@@ -198,5 +148,5 @@ def test_cli_runs_all_sections_and_writes_out(capsys, tmp_path):
     }
     assert "[mechanics]" in out
     written = json.loads(out_file.read_text())
-    assert written["process_future"]["doubled"] == 42
-    assert process_future.active_children_count() == 0
+    assert written["graph_futures"]["chained"] == 20
+    assert written["attempts"]["process_retry"] == 2

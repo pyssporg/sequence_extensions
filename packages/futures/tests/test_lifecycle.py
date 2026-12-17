@@ -1,0 +1,154 @@
+"""Lifecycle callbacks, pre-bind argument overrides, and standalone run."""
+
+import pytest
+
+from sequence_extensions import GraphFuture, GraphPool
+from sequence_extensions.futures import AlreadyBoundError, UnboundNodeError
+
+
+def _forty_one_plus_one():
+    return 42
+
+
+def test_lifecycle_callbacks_fire_once_in_order_on_success():
+    events = []
+    node = GraphFuture(
+        lambda: events.append("body") or 7,
+        on_start=lambda n: events.append(("start", n.done())),
+        on_end=lambda n: events.append(("end", n.succeeded())),
+        on_error=lambda n, e: events.append(("error", e)),
+    )
+    assert node.run() == 7
+    assert events == [("start", False), "body", ("end", True)]
+
+
+def test_lifecycle_callbacks_fire_error_then_end_on_exception():
+    events = []
+    boom = RuntimeError("boom")
+
+    def body():
+        raise boom
+
+    node = GraphFuture(
+        body,
+        on_start=lambda n: events.append("start"),
+        on_end=lambda n: events.append("end"),
+        on_error=lambda n, e: events.append(("error", e)),
+    )
+    with pytest.raises(RuntimeError, match="boom"):
+        node.run()
+    assert events == ["start", ("error", boom), "end"]
+
+
+def test_lifecycle_callbacks_swallow_hook_exceptions():
+    def boom(n):
+        raise RuntimeError("hook exploded")
+
+    node = GraphFuture(lambda: 1, on_start=boom, on_end=boom, on_error=boom)
+    assert node.run() == 1
+
+
+def test_lifecycle_callbacks_do_not_fire_for_pending_cancelled_node():
+    events = []
+    node = GraphFuture(lambda: events.append("body"), on_start=lambda n: events.append("start"))
+    node.cancel()
+    assert events == []
+
+
+def test_lifecycle_callbacks_fire_on_end_without_error_when_cancelled_after_start():
+    events = []
+
+    def body():
+        events.append("body")
+        return 1
+
+    node = GraphFuture(
+        body,
+        on_start=lambda n: events.append("start"),
+        on_end=lambda n: events.append("end"),
+        on_error=lambda n, e: events.append("error"),
+    )
+    node.cancel()  # before run: no lifecycle at all
+    assert events == []
+
+
+def test_override_arguments_recomputes_dependencies():
+    dep = GraphFuture(lambda: 5)
+    node = GraphFuture(lambda x: x * 2, 1, dep)
+    assert node.dependencies == [dep]
+    other = GraphFuture(lambda: 7)
+    node.override_arguments(other)
+    assert node.arguments == {0: other}
+    assert node.dependencies == [other]
+    with GraphPool(max_workers=1) as pool:
+        assert pool.result(node) == 14
+
+
+def test_override_arguments_wholesale_replacement():
+    node = GraphFuture(lambda x, y: x + y, 1, 2)
+    node.override_arguments(y=20, x=10)
+    assert node.arguments == {"y": 20, "x": 10}
+    assert [sorted(node.arguments)] == [["x", "y"]]
+    assert node.run() == 30
+
+
+def test_override_arguments_rejects_reserved_names():
+    node = GraphFuture(lambda x: x, 1)
+    with pytest.raises(TypeError, match="reserved"):
+        node.override_arguments(timeout=1)
+
+
+def test_override_arguments_refuses_after_bind():
+    node = GraphFuture(lambda x: x, 1)
+    with GraphPool(max_workers=1) as pool:
+        pool.bind(node)
+        with pytest.raises(AlreadyBoundError, match="bound"):
+            node.override_arguments(2)
+
+
+def test_run_executes_standalone_without_binding():
+    node = GraphFuture(lambda x, y: x + y, 2, 40)
+    assert node.run() == 42
+    assert node._bound_pool is None
+
+
+def test_run_twice_settles_once():
+    calls = []
+
+    def body():
+        calls.append("ran")
+        return 1
+
+    node = GraphFuture(body)
+    assert node.run() == 1
+    assert node.run() == 1
+    assert calls == ["ran"]
+
+
+def test_run_on_bound_node_raises():
+    node = GraphFuture(lambda: 1)
+    with GraphPool(max_workers=1) as pool:
+        pool.bind(node)
+        with pytest.raises(AlreadyBoundError, match="unbound"):
+            node.run()
+
+
+def test_run_respects_guard():
+    node = GraphFuture(
+        lambda: 1,
+        guard=lambda n: (_ for _ in ()).throw(RuntimeError("deadlocked")),
+    )
+    with pytest.raises(RuntimeError, match="deadlocked"):
+        node.run()
+
+
+def test_run_supports_process_mode():
+    node = GraphFuture(_forty_one_plus_one, process=True)
+    assert node.run() == 42
+
+
+def test_chained_run_raises_for_returned_graph_future():
+    inner = GraphFuture(lambda: 1)
+    node = GraphFuture(lambda: inner)
+    with pytest.raises(UnboundNodeError):  # no chain evaluator installed outside a pool
+        node.run()

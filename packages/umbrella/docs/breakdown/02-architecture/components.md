@@ -26,7 +26,7 @@ The workspace decomposes into five import packages — `ext`, `futures`, `flow`,
 | `seq_ext_gui` | The optional local web GUI, isolated in subprocesses |
 | `sequence_extensions` | The umbrella root facade: one install and one import root |
 
-The stable interfaces are `list_ext`, `dict_ext`, `gen_ext`, and `KeyValueTuple` for `ext`; `GraphFuture`, `GraphPool`, and `ProcessFuture` for `futures`; the seven `sequence_extensions.flow` public names (`node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, `RunLog`) for `flow`; `run_flow`, its helpers, and the CLI for `flow_runner`; and the engine headless API plus the `flow-plan/3` JSON Schema for the GUI.
+The stable interfaces are `list_ext`, `dict_ext`, `gen_ext`, and `KeyValueTuple` for `ext`; `GraphFuture`, `GraphPool`, and `AttemptPolicy` for `futures`; the seven `sequence_extensions.flow` public names (`node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, `RunLog`) for `flow`; `run_flow`, its helpers, and the CLI for `flow_runner`; and the engine headless API plus the `flow-plan/3` JSON Schema for the GUI.
 
 ## Data flow
 

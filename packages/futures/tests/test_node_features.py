@@ -1,4 +1,4 @@
-"""GraphFuture attempt options and cancellation, plus direct ProcessFuture reporting."""
+"""GraphFuture attempt options and cancellation, plus process-mode reporting."""
 
 import concurrent.futures
 import multiprocessing
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from sequence_extensions.futures import GraphFuture, GraphPool, ProcessFuture
+from sequence_extensions.futures import GraphFuture, GraphPool
 
 
 # ---------------------------------------------------------------- #
@@ -202,6 +202,18 @@ def test_process_timeout_exhausted_raises_timeout_error(tmp_path):
     assert multiprocessing.active_children() == []
 
 
+def test_process_on_attempt_callback_exception_is_swallowed(tmp_path):
+    counter = tmp_path / "attempts"
+
+    def broken_callback(attempt, status, error, duration):
+        raise RuntimeError("callback failed")
+
+    with GraphPool(max_workers=1) as pool:
+        node = GraphFuture(_flaky, str(counter), 2, process=True, retries=1,
+                           on_attempt=broken_callback)
+        assert pool.result(node, wait_timeout=30) == 2
+
+
 def test_process_returned_future_is_a_clear_type_error():
     with GraphPool(max_workers=1) as pool:
         node = GraphFuture(_returns_future, process=True)
@@ -209,31 +221,7 @@ def test_process_returned_future_is_a_clear_type_error():
             pool.result(node, wait_timeout=30)
 
 
-# ---------------------------------------------------------------- #
-# ProcessFuture direct on_attempt
-# ---------------------------------------------------------------- #
-def test_process_future_on_attempt_statuses_and_callback_exception(tmp_path):
-    counter = tmp_path / "attempts"
-    events = []
-    future = ProcessFuture(
-        _slow_first,
-        str(counter),
-        2.0,
-        timeout=0.2,
-        retries=1,
-        on_attempt=lambda a, s, e, d: events.append((a, s, e, d)),
-    )
-    assert future.result(timeout=30) == 2
-    assert [(a, s) for a, s, _, _ in events] == [(1, "timeout"), (2, "ok")]
-    assert isinstance(events[0][2], TimeoutError)
-
-    def broken_callback(attempt, status, error, duration):
-        raise RuntimeError("callback failed")
-
-    counter2 = tmp_path / "attempts2"
-    retry_future = ProcessFuture(_flaky, str(counter2), 2, retries=1, on_attempt=broken_callback)
-    assert retry_future.result(timeout=30) == 2
-
+# The process attempt engine has its own module (test_process_engine.py).
 
 # ---------------------------------------------------------------- #
 # Cancellation
@@ -412,8 +400,6 @@ def test_graph_future_invalid_attempt_policy_is_rejected(kwargs):
 def test_graph_future_non_callable_on_attempt_is_rejected():
     with pytest.raises(TypeError):
         GraphFuture(_add, 1, 2, on_attempt=42)
-    with pytest.raises(TypeError):
-        ProcessFuture(_add, 1, 2, on_attempt=42)
 
 
 def test_graph_future_defaults_behave_as_before():

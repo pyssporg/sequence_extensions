@@ -1,24 +1,17 @@
-"""A process-backed future: one child process per attempt.
+"""Child-process attempt engine: one spawned child per attempt.
 
-This module exists for callers that need to run a graph node's work out of
-process — CPU-bound bodies, isolation from the parent's memory — with the
-three guards a thread-backed future cannot give: a timeout that really stops
-the work, a retry count, and a cancel/kill that really stops it.
-
-It is a graph-package helper, not part of the scheduling substrate: a
-dedicated utility for working with the graph when a node's work needs process
-isolation, so it ships beside ``GraphFuture`` and ``GraphPool`` instead of in a
-seventh distribution. It imports the standard library plus this package's
-settlement rule, and nothing from ``sequence_extensions.flow``, so either layer
-can adopt it without inverting an edge. Run policy, the run log, and audit stay
-in ``flow``; this helper owns none of those.
+This is the process half of ``GraphFuture`` when a node is built with
+``process=True``: CPU-bound bodies, isolation from the parent's memory, a
+timeout that really stops the work, a retry count, and a cancel/kill that
+really stops it. It is private to the futures package — the one front is
+``GraphFuture``.
 
 One child process per attempt, on a ``spawn`` context, is what makes the
 guarantees real. A thread cannot be preempted, and a worker inside a
 ``ProcessPoolExecutor`` cannot be killed without killing the pool; a fresh
 child per attempt can be terminated or killed on its own.
 
-``ProcessFuture`` is a real :class:`concurrent.futures.Future`, so ``result``,
+``_ProcessAttempt`` is a real :class:`concurrent.futures.Future`, so ``result``,
 ``exception``, ``add_done_callback``, ``concurrent.futures.wait``, and
 ``concurrent.futures.as_completed`` all work; done-callbacks run on the
 supervisor thread.
@@ -30,10 +23,10 @@ import pickle
 import threading
 import time
 
+from ._attempt import _AttemptClaim, _report_attempt
+from ._policy import _non_negative, _positive_or_none, _validate_retries
 from ._settlement import _finish_cancelled as _cancel_future
 from ._settlement import normalise_exception
-
-__all__ = ["ProcessFuture"]
 
 # A fresh interpreter per child: portable, and safe in a process that also runs
 # threads, unlike the fork default on Linux.
@@ -108,37 +101,11 @@ def _terminate(proc) -> None:
         proc.join()
 
 
-def _is_number(value) -> bool:
-    return not isinstance(value, bool) and isinstance(value, (int, float))
-
-
-def _positive_or_none(value, name):
-    if value is None:
-        return None
-    if not _is_number(value) or not 0 < value < float("inf"):
-        raise ValueError(f"{name} must be a positive number or None, got {value!r}")
-    return float(value)
-
-
-def _non_negative(value, name):
-    if not _is_number(value) or not 0 <= value < float("inf"):
-        raise ValueError(f"{name} must be a non-negative number, got {value!r}")
-    return float(value)
-
-
-def _validate_retries(value):
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError(f"retries must be a non-negative integer, got {value!r}")
-    return value
-
-
-class ProcessFuture(concurrent.futures.Future):
+class _ProcessAttempt(concurrent.futures.Future):
     """One callable in a child process, guarded by timeout, retries, and kill.
 
-    Usage::
-
-        future = ProcessFuture(solve, problem, timeout=30.0, retries=2)
-        answer = future.result()
+    Private engine for ``GraphFuture(process=True)``: run one bounded attempt
+    per callable in a child process.
 
     Policy keywords (reserved names, keyword-only):
 
@@ -186,11 +153,8 @@ class ProcessFuture(concurrent.futures.Future):
         self._cancel_event = threading.Event()
         self._proc = None
         self._proc_lock = threading.Lock()
-        self._report_lock = threading.Lock()
-        self._active_attempt = None
-        self._attempt_started = None
-        self._attempt_reported = False
-        threading.Thread(target=self._supervise, name="process-future", daemon=True).start()
+        self._claim = _AttemptClaim()
+        threading.Thread(target=self._supervise, name="graph-process-attempt", daemon=True).start()
 
     # ------------------------------------------------------------ #
     # Cancellation
@@ -210,34 +174,16 @@ class ProcessFuture(concurrent.futures.Future):
     def kill(self) -> None:
         """Kill the current child, if any; the future then ends cancelled."""
         self._cancel_event.set()
-        claimed = self._claim_cancelled_report()
+        claimed = self._claim.claim_cancellation()
         with self._proc_lock:
             proc = self._proc
         if proc is not None:
             _terminate(proc)
         if claimed is not None:
-            attempt, duration = claimed
-            self._report_attempt(attempt, "cancelled", None, duration)
-
-    # ------------------------------------------------------------ #
-    # Reporting
-    # ------------------------------------------------------------ #
-    def _claim_cancelled_report(self):
-        """Claim the current attempt's report for a cancellation; ``None`` if none."""
-        with self._report_lock:
-            if self._active_attempt is None or self._attempt_reported:
-                return None
-            self._attempt_reported = True
-            return (self._active_attempt, time.monotonic() - self._attempt_started)
-
-    def _report_attempt(self, attempt, status, error, duration) -> None:
-        callback = self._on_attempt
-        if callback is None:
-            return
-        try:
-            callback(attempt, status, error, duration)
-        except BaseException:
-            pass  # a reporting failure must never affect settlement or retry
+            attempt, started = claimed
+            _report_attempt(
+                self._on_attempt, attempt, "cancelled", None, time.monotonic() - started
+            )
 
     # ------------------------------------------------------------ #
     # Supervision
@@ -254,18 +200,11 @@ class ProcessFuture(concurrent.futures.Future):
                     return
                 self.attempts = attempt
                 started = time.monotonic()
-                with self._report_lock:
-                    self._active_attempt = attempt
-                    self._attempt_started = started
-                    self._attempt_reported = False
+                self._claim.begin(attempt, started)
                 kind, payload = self._run_attempt()
-                with self._report_lock:
-                    should_report = not self._attempt_reported
-                    if should_report:
-                        self._attempt_reported = True
-                    self._active_attempt = None
-                    self._attempt_started = None
-                if should_report:
+                duration = time.monotonic() - started
+                finished = self._claim.finish()
+                if finished is not None:
                     if kind == "ok":
                         status, error = "ok", None
                     elif kind in ("error", "fatal"):
@@ -274,7 +213,7 @@ class ProcessFuture(concurrent.futures.Future):
                         status, error = "timeout", payload
                     else:
                         status, error = "cancelled", None
-                    self._report_attempt(attempt, status, error, time.monotonic() - started)
+                    _report_attempt(self._on_attempt, attempt, status, error, duration)
                 if kind == "ok":
                     if self._cancel_event.is_set():
                         self._finish_cancelled()
