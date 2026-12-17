@@ -22,7 +22,6 @@ from sequence_extensions.futures import (
     AttemptPolicy,
     GraphFuture,
     GraphPool,
-    graph_future,
 )
 
 __version__ = "4.0.0"
@@ -34,6 +33,5 @@ __all__ = [
     "KeyValueTuple",
     "dict_ext",
     "gen_ext",
-    "graph_future",
     "list_ext",
 ]

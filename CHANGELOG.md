@@ -27,11 +27,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attempt options: `AttemptPolicy(timeout=None, retries=0, retry_delay=0.0,
   on_attempt=None)`, passed as `GraphFuture(fn, ..., policy=AttemptPolicy(...))`.
   The flat attempt keywords are sugar for it. Exported from the
-  `sequence_extensions.futures` package root, the `graph_future` facade, and
-  the `sequence_extensions` umbrella root; the facade surface is twelve names.
+  `sequence_extensions.futures` package root and the
+  `sequence_extensions` umbrella root.
+- **The futures facade shrinks to six names.** `is_dependency`,
+  `iter_postorder`, and `dependency_graph` are static methods on
+  `GraphFuture` only — the module-level twins are gone.
+  `normalise_exception` and `settle_exception` moved from the facade to the
+  `mechanics` module path, which re-exports the settlement rule. The whole
+  facade is now `AlreadyBoundError`, `AttemptPolicy`, `CycleError`,
+  `GraphFuture`, `GraphPool`, `UnboundNodeError`; importers of the five
+  removed names switch to `GraphFuture.<name>` or
+  `sequence_extensions.futures.mechanics`.
+- **`node`, `policy`, and `pool` are module paths at the package root.**
+  `GraphFuture`, `AttemptPolicy`, and `GraphPool` moved out of `_internal` to
+  `sequence_extensions.futures.node`, `.policy`, and `.pool`, each exporting
+  its one object; the package root re-exports the same six names.
 - **Private tier consolidated into one `_internal` subpackage per engine,
-  plain names inside it.** `sequence_extensions.futures._internal` (node,
-  pool, attempt, process, policy, settlement, traversal, errors),
+  plain names inside it.** `sequence_extensions.futures._internal` (after
+  `node`, `policy`, and `pool` moved to the package root: attempt, process,
+  settlement, traversal, errors),
   `sequence_extensions.flow._internal` (executor, graph, params, version,
   config/, execution/, planning/, recording/), and
   `sequence_extensions.flow_runner._internal` (discovery) hold everything that
@@ -48,7 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - **`ProcessFuture` and its `process_future` module path.** Use
-  `GraphFuture(fn, ..., process=True)` instead; `graph_future` is the facade.
+  `GraphFuture(fn, ..., process=True)` instead.
+- **The `graph_future` module path.** The package root is the facade; the
+  module paths are `node`, `policy`, `pool`, `mechanics`, and `shape`.
 - **`packages/futures/examples/process_future.py`.** The child-process demo
   now lives in `examples/attempts.py` (`process_retry`).
 

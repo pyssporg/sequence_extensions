@@ -8,11 +8,14 @@ futures, and wait for everything. Run
 policy — attempts, backoff, verdicts, and the audit log — stays in ``flow``;
 this module owns none of it.
 
-It imports the standard library plus this package's settlement rule, and
-nothing from ``sequence_extensions.flow``, so either layer can adopt it
-without inverting an edge. ``settle_result`` stays a name of this module and is
-not added to the package facade, because its receiver is a plain
-``concurrent.futures.Future`` rather than a graph object.
+It re-exports this package's settlement helpers — ``normalise_exception``
+and ``settle_exception`` — so the reusable rule has one home: import them from
+here, never from ``_internal``.  It imports the standard library plus that
+rule and nothing from ``sequence_extensions.flow``, so either layer can adopt
+it without inverting an edge.  ``settle_result`` stays a name of this module
+and is not added to the package facade, because its receiver is a plain
+``concurrent.futures.Future`` rather than a graph object.  This module owns
+eleven names.
 """
 
 import concurrent.futures
@@ -22,6 +25,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ._internal import settlement
+from ._internal.settlement import normalise_exception, settle_exception
 
 __all__ = [
     "ErrorValue",
@@ -29,8 +33,10 @@ __all__ = [
     "cancel_pending",
     "errors_as_values",
     "forward_settlement",
+    "normalise_exception",
     "resolve_containers",
     "run_with_timeout",
+    "settle_exception",
     "settle_result",
     "wait_all_ignoring_errors",
 ]

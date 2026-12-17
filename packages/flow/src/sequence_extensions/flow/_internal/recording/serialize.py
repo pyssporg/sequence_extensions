@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sequence_extensions.futures.graph_future import GraphFuture
+from sequence_extensions.futures.node import GraphFuture
 
 #: Containers longer than this are replaced by a count in summary mode.
 SUMMARY_CONTAINER_LIMIT = 8

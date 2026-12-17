@@ -10,9 +10,9 @@ facet: `GraphFuture` nodes form a DAG, and `GraphPool` runs them on a bounded
 thread pool once their dependencies complete. Code lives in
 [`src/sequence_extensions/futures/`](src/sequence_extensions/futures/);
 `GraphFuture`, `GraphPool`, and `AttemptPolicy` are re-exported from the package
-root, and the module path also exposes `is_dependency`, `iter_postorder`, and
-`dependency_graph`; `GraphFuture` carries the same three as `staticmethod`
-aliases.
+root; `GraphFuture` also carries the graph helpers as static methods
+(`is_dependency`, `iter_postorder`, `dependency_graph`), and the settlement
+helpers live on the `mechanics` module path.
 
 ## Public names
 
@@ -22,14 +22,15 @@ aliases.
 - `CycleError` — a declared graph loops back on itself.
 - `AlreadyBoundError` — a node is already owned by another pool.
 - `UnboundNodeError` — a node result is read before any pool binds it.
-- `is_dependency` — report whether a value is a future dependency.
-- `iter_postorder` — the deterministic leaves-first dependency walk.
-- `dependency_graph` — map each reachable node to its direct graph dependencies.
-- `normalise_exception` — wrap a `BaseException` as an ordinary `Exception` for a future boundary.
-- `settle_exception` — settle any `concurrent.futures.Future` once, swallowing the cancellation race.
 
-The full surface is twelve names: `graph_future` is the facade carrying all of
-them. A node built with `process=True` runs each attempt in a fresh child process — the private process attempt engine — with a timeout that stops it, retries, and cancel/kill.
+The package root carries six names. `node`, `policy`, and `pool` are the
+module paths for the three objects (`GraphFuture`, `AttemptPolicy`,
+`GraphPool`). The graph helpers are static methods on `GraphFuture`
+(`is_dependency`, `iter_postorder`, `dependency_graph`). The settlement
+helpers — wrapping a `BaseException` as an ordinary `Exception`, and settling
+any `concurrent.futures.Future` at most once with the cancellation race
+swallowed — live on the `mechanics` module path, not the facade.
+A node built with `process=True` runs each attempt in a fresh child process — the private process attempt engine — with a timeout that stops it, retries, and cancel/kill.
 
 ## Where to look
 

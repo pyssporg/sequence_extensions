@@ -23,8 +23,8 @@ import pickle
 import threading
 import time
 
+from ..policy import non_negative, positive_or_none, validate_retries
 from .attempt import AttemptClaim, report_attempt
-from .policy import non_negative, positive_or_none, validate_retries
 from .settlement import finish_cancelled as cancel_future
 from .settlement import normalise_exception
 

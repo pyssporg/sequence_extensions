@@ -12,6 +12,12 @@ verification lives in `packages/futures/tests/`.
 
 ## API reference
 
+`GraphFuture`, `AttemptPolicy`, and `GraphPool` live on the module paths
+`sequence_extensions.futures.node`, `.policy`, and `.pool` respectively, and
+are re-exported from the `sequence_extensions.futures` package root. The
+`mechanics` and `shape` module paths carry the generic helpers and the shape
+snapshot.
+
 ## `GraphFuture`
 
 `class GraphFuture` — one node in the dependency graph.
@@ -20,9 +26,9 @@ verification lives in `packages/futures/tests/`.
 
 `function`, `arguments`, and `dependencies` are read-only once a pool binds the node. `override_arguments` replaces the arguments before a bind (pre-bind only); `reset_arguments` restores the construction-time arguments. `run` executes the node inline without a pool. `name` is settable through `set_name`; `future` is the underlying settlement handle used by a dispatch hook.
 
-### Static aliases
+### Static methods
 
-`GraphFuture.is_dependency`, `GraphFuture.iter_postorder`, and `GraphFuture.dependency_graph` are `staticmethod` aliases of the module-level functions, so a caller who imports only `GraphFuture` and `GraphPool` gets the common call surface. The module-level functions under [Module functions](#module-functions) are canonical: they are what the flow engine imports, and the aliases carry the same signatures and behaviour.
+`GraphFuture.is_dependency`, `GraphFuture.iter_postorder`, and `GraphFuture.dependency_graph` are the graph helpers. They are the only spelling — there is no module-level twin — so a caller who imports only `GraphFuture` and `GraphPool` reaches the common call surface. The settlement helpers live on the [`mechanics` module path](#module-mechanics).
 
 ### `__init__`
 
@@ -317,9 +323,9 @@ Each is a public subclass of the builtin it replaced, so a handler written again
 
 ---
 
-## Module functions
+## GraphFuture static methods
 
-### `is_dependency`
+### `GraphFuture.is_dependency`
 
 ```python
 def is_dependency(value) -> bool
@@ -330,7 +336,7 @@ def is_dependency(value) -> bool
 - **Raises:** nothing.
 - **Description:** Report whether a value is a graph dependency.
 
-### `iter_postorder`
+### `GraphFuture.iter_postorder`
 
 ```python
 def iter_postorder(nodes, deps_of, *, visiting=None)
@@ -341,7 +347,7 @@ def iter_postorder(nodes, deps_of, *, visiting=None)
 - **Raises:** `CycleError("dependency cycle detected")` when a node is reached again while still being visited.
 - **Description:** Yield the dependency-graph nodes reachable from `nodes`, leaves first.
 
-### `dependency_graph`
+### `GraphFuture.dependency_graph`
 
 ```python
 def dependency_graph(futures)
@@ -351,6 +357,32 @@ def dependency_graph(futures)
 - **Returns:** `dict[GraphFuture, tuple[GraphFuture, ...]]` — each reachable node exactly once, in `iter_postorder` order (leaves first, declared argument order preserved, deterministic), mapped to its direct dependencies that are themselves `GraphFuture`s.
 - **Raises:** `CycleError("dependency cycle detected")` for a cyclic declared graph.
 - **Description:** Map each reachable node to its direct graph dependencies; plain `concurrent.futures.Future` dependencies are omitted, and a future returned from a node body is chained at run time and not listed.
+
+## `AttemptPolicy`
+
+`AttemptPolicy` is the policy half of the one front (`GraphFuture`). It is a frozen value object bundling the attempt options: `AttemptPolicy(timeout=None, retries=0, retry_delay=0.0, on_attempt=None)`. It is re-exported from the `sequence_extensions.futures` package root and the umbrella; its module path is `sequence_extensions.futures.policy`.
+
+- **Fields:** `timeout` — seconds one attempt may run; `None` for no limit. In thread mode the attempt runs through `run_with_timeout` and cannot be stopped; in process mode (`process=True` on the node) the child is killed. `retries` — extra attempts after the first; `0` means one attempt. `retry_delay` — seconds to wait between attempts; the wait wakes on cancel. `on_attempt(attempt, status, error, duration)` — called once per attempt; `attempt` is 1-based, `status` is one of `"ok"`, `"error"`, `"timeout"`, or `"cancelled"`, `error` is the failure or `None`, and `duration` is monotonic seconds. An exception raised by the callback is swallowed.
+- **Raises:** at construction, `ValueError` for a non-positive or non-finite `timeout`, a negative `retries`, or a negative or non-finite `retry_delay`; `TypeError` for a non-callable `on_attempt`.
+- **Description:** `GraphFuture(fn, a, b, policy=AttemptPolicy(timeout=3, retries=2, on_attempt=cb))` is the bundled form; the flat `timeout=`/`retries=`/`retry_delay=`/`on_attempt=` keywords are sugar for it (pass one or the other, not both). The node's attempt bookkeeping is exactly-once: a cancel racing a finished attempt reports one `cancelled` or one real status, never both.
+
+### Private modules
+
+The object modules are the module paths `node` (the `GraphFuture` node), `pool` (scheduling), and `policy` (`AttemptPolicy` and the policy validators). The rest of the implementation lives in the private `sequence_extensions.futures._internal` subpackage: `attempt` (shared exactly-once attempt bookkeeping for both engines), `process` (the child-process attempt engine — one `spawn` child per attempt, SIGTERM then SIGKILL, EOF/timeout detection), `settlement` (exception normalisation and once-only settlement), `traversal` (deterministic post-order walk), `errors`. None of the `_internal` modules are importable surface; the public surface is the package root, the umbrella, and the module paths `node`, `pool`, `policy`, `mechanics`, and `shape`.
+
+## Module: `mechanics`
+
+`sequence_extensions.futures.mechanics` is a module path: the generic
+mechanics of working with `concurrent.futures.Future`, with no policy, run log,
+or run identity, plus this package's settlement rule so it has exactly one
+importable home. It imports the standard library plus that rule, and nothing
+from `sequence_extensions.flow`. Its eleven names are module-level only and
+listed in `mechanics.__all__`; they are not in the facade `__all__` (which
+stays at six names), the package root, or the umbrella. `normalise_exception`
+and `settle_exception` are re-exported here, and `settle_result` stays here
+rather than in the facade because its receiver is a plain
+`concurrent.futures.Future`.
+
 
 ### `normalise_exception`
 
@@ -373,30 +405,6 @@ def settle_exception(future, exc) -> None
 - **Returns:** `None`.
 - **Raises:** nothing; a done or cancelled future is left untouched, and the `concurrent.futures.InvalidStateError` from the cancellation race is swallowed.
 - **Description:** Settle `future` with `normalise_exception(exc)` at most once. Use it when you hold any `concurrent.futures.Future`; when you hold a `GraphFuture`, call its `settle_exception(exc)` instead. Public by design; the reason is owned by [Futures public interface](/packages/futures/docs/breakdown/02-architecture/public-interface.md).
-
-## `AttemptPolicy`
-
-`AttemptPolicy` is the policy half of the one front (`GraphFuture`). It is a frozen value object bundling the attempt options: `AttemptPolicy(timeout=None, retries=0, retry_delay=0.0, on_attempt=None)`. It is re-exported from the `graph_future` facade, the `sequence_extensions.futures` package root, and the umbrella.
-
-- **Fields:** `timeout` — seconds one attempt may run; `None` for no limit. In thread mode the attempt runs through `run_with_timeout` and cannot be stopped; in process mode (`process=True` on the node) the child is killed. `retries` — extra attempts after the first; `0` means one attempt. `retry_delay` — seconds to wait between attempts; the wait wakes on cancel. `on_attempt(attempt, status, error, duration)` — called once per attempt; `attempt` is 1-based, `status` is one of `"ok"`, `"error"`, `"timeout"`, or `"cancelled"`, `error` is the failure or `None`, and `duration` is monotonic seconds. An exception raised by the callback is swallowed.
-- **Raises:** at construction, `ValueError` for a non-positive or non-finite `timeout`, a negative `retries`, or a negative or non-finite `retry_delay`; `TypeError` for a non-callable `on_attempt`.
-- **Description:** `GraphFuture(fn, a, b, policy=AttemptPolicy(timeout=3, retries=2, on_attempt=cb))` is the bundled form; the flat `timeout=`/`retries=`/`retry_delay=`/`on_attempt=` keywords are sugar for it (pass one or the other, not both). The node's attempt bookkeeping is exactly-once: a cancel racing a finished attempt reports one `cancelled` or one real status, never both.
-
-### Private modules
-
-The implementation behind the facade lives in the private `sequence_extensions.futures._internal` subpackage: `node` (the `GraphFuture` node), `pool` (scheduling), `attempt` (shared exactly-once attempt bookkeeping for both engines), `process` (the child-process attempt engine — one `spawn` child per attempt, SIGTERM then SIGKILL, EOF/timeout detection), `policy` (`AttemptPolicy` and the policy validators), `settlement` (exception normalisation and once-only settlement), `traversal` (deterministic post-order walk), `errors`. None of these are importable surface; only the facade, the package root, the umbrella, and the three off-facade module paths (`mechanics`, `shape`, `graph_future`) are.
-
-## Module: `mechanics`
-
-`sequence_extensions.futures.mechanics` is the second module path: the generic
-mechanics of working with `concurrent.futures.Future`, with no policy, run log,
-or run identity. It imports the standard library plus this package's settlement
-rule, and nothing from `sequence_extensions.flow`. Its nine names are
-module-level only and listed in `mechanics.__all__`; they are not in the facade
-`__all__` (which stays at twelve names), the package root, or the umbrella.
-`settle_exception` is reused, not re-exported, and `settle_result` stays here
-rather than in the facade because its receiver is a plain
-`concurrent.futures.Future`.
 
 ### `ErrorValue`
 
@@ -501,10 +509,10 @@ def wait_all_ignoring_errors(futures) -> None
 
 ## Module: `shape`
 
-`sequence_extensions.futures.shape` is the third module path: a read-only snapshot of a
+`sequence_extensions.futures.shape` is a module path: a read-only snapshot of a
 graph's declared and runtime shape, with no policy, executor, or run log. Its three names
 are module-level only and listed in `shape.__all__`; they are not in the facade `__all__`
-(which stays at twelve names), the package root, or the umbrella.
+(which stays at six names), the package root, or the umbrella.
 
 ### `Edge`
 

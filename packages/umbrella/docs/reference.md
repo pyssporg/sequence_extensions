@@ -15,7 +15,7 @@ The component decomposition and file-by-file map are owned by
 [components](/packages/umbrella/docs/breakdown/02-architecture/components.md) and the
 [implementation asset map](/packages/umbrella/docs/breakdown/03-implementation/assets.md).
 
-`ext` names and four futures names (`GraphFuture`, `GraphPool`, `AttemptPolicy`, `graph_future`) are re-exported from the package root; the rest of the futures surface is imported from `sequence_extensions.futures`. `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, FlowExecutor`).
+`ext` names and three futures names (`GraphFuture`, `GraphPool`, `AttemptPolicy`) are re-exported from the package root; the rest of the futures surface is imported from `sequence_extensions.futures` or its module paths (`node`, `policy`, `pool`, `mechanics`, `shape`). `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, FlowExecutor`).
 
 ## Package exports
 
@@ -28,7 +28,6 @@ from sequence_extensions import (
     GraphFuture,
     GraphPool,
     AttemptPolicy,
-    graph_future,
 )
 
 from sequence_extensions.ext import KeyValueTuple, dict_ext, gen_ext, list_ext
@@ -40,12 +39,10 @@ from sequence_extensions.futures import (
     GraphFuture,
     GraphPool,
     UnboundNodeError,
-    dependency_graph,
-    is_dependency,
-    iter_postorder,
-    normalise_exception,
-    settle_exception,
 )
+
+from sequence_extensions.futures import mechanics
+from sequence_extensions.futures.shape import snapshot
 
 from sequence_extensions.flow import (
     node,
@@ -76,18 +73,15 @@ __version__ = "4.0.0"
 | `dict_ext` | Extended `dict` class with functional helpers |
 | `gen_ext` | Static helper functions for generators/iterables |
 | `KeyValueTuple` | `NamedTuple` with `.key` and `.value` attributes |
-| `graph_future` | Public module path that re-exports the twelve futures names |
+| `node`, `policy`, `pool` | Futures module paths for `GraphFuture`, `AttemptPolicy`, `GraphPool` (also re-exported from `sequence_extensions.futures`) |
 | `GraphFuture` | Dependency-graph future node |
 | `GraphPool` | Thread pool that binds and evaluates a `GraphFuture` graph |
 | `AttemptPolicy` | Frozen value object bundling a node's attempt options (`timeout`/`retries`/`retry_delay`/`on_attempt`) |
 | `AlreadyBoundError` | `ValueError`: a node reachable from a bind is already owned by another `GraphPool` |
 | `CycleError` | `ValueError`: the declared graph is cyclic |
 | `UnboundNodeError` | `RuntimeError`: `GraphFuture.result()` is read before any pool bound it |
-| `dependency_graph` | Map each reachable node to its direct graph dependencies |
-| `is_dependency` | Report whether a value is a graph dependency |
-| `iter_postorder` | Yield the reachable dependency-graph nodes, leaves first |
-| `normalise_exception` | Wrap a `BaseException` as `RuntimeError`; pass an `Exception` through |
-| `settle_exception` | Settle a `concurrent.futures.Future` with an exception at most once, swallowing the cancellation race |
+| `GraphFuture.is_dependency`, `GraphFuture.iter_postorder`, `GraphFuture.dependency_graph` | Static methods on the node: the dependency predicate and the deterministic graph walks |
+| `mechanics.normalise_exception` / `mechanics.settle_exception` | The settlement rule on the `mechanics` module path: wrap a `BaseException` as an ordinary `Exception`; settle a future at most once, swallowing the cancellation race |
 | `node` | Decorator: retry, backoff, timeout, and `auto_resolve` policy around a function; callable inline and `.submit()` |
 | `gather` | Resolve a container of node/future dependencies into one value, preserving container shape |
 | `FlowGraph` | Mutable graph value: `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes` |

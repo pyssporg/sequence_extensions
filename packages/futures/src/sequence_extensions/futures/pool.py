@@ -5,10 +5,12 @@ import concurrent.futures
 import threading
 import weakref
 
-from ..mechanics import cancel_pending
-from .errors import AlreadyBoundError
+from ._internal.errors import AlreadyBoundError
+from ._internal.traversal import reachable_nodes
+from .mechanics import cancel_pending
 from .node import GraphFuture, dependency_future
-from .traversal import reachable_nodes
+
+__all__ = ["GraphPool"]
 
 # Every GraphPool still alive, so the atexit handler can shut down lazily
 # created executors of pools used without ``with``.

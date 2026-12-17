@@ -16,7 +16,7 @@ from types import MappingProxyType
 import pytest
 
 from sequence_extensions.futures import mechanics
-from sequence_extensions.futures._internal.settlement import settle_exception
+from sequence_extensions.futures._internal.settlement import normalise_exception, settle_exception
 
 
 # ---------------------------------------------------------------- #
@@ -441,18 +441,17 @@ def test_errors_as_values_is_exported_only_from_mechanics():
     assert "errors_as_values" in mechanics.__all__
     assert "ErrorValue" in mechanics.__all__
     import sequence_extensions.futures as futures_package
-    import sequence_extensions.futures.graph_future as facade
 
-    assert "errors_as_values" not in facade.__all__
-    assert "ErrorValue" not in facade.__all__
     assert "errors_as_values" not in futures_package.__all__
     assert "ErrorValue" not in futures_package.__all__
-    assert len(facade.__all__) == 11
+    assert len(futures_package.__all__) == 6
 
 
 # ---------------------------------------------------------------- #
 # settlement rule reuse
 # ---------------------------------------------------------------- #
-def test_mechanics_reuses_the_shared_settlement_rule_without_re_exporting_it():
-    assert mechanics.settlement.settle_exception is settle_exception
-    assert not hasattr(mechanics, "settle_exception")
+def test_mechanics_reexports_the_settlement_rule():
+    assert mechanics.settle_exception is settle_exception
+    assert mechanics.normalise_exception is normalise_exception
+    assert "settle_exception" in mechanics.__all__
+    assert "normalise_exception" in mechanics.__all__

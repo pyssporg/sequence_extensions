@@ -1,7 +1,7 @@
 """Post-order dependency walk and the declared dependency graph."""
 
+from ..node import GraphFuture
 from .errors import CycleError
-from .node import GraphFuture
 
 
 def iter_postorder(nodes, deps_of, *, visiting=None):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import time
 
-from sequence_extensions.futures import normalise_exception
+from sequence_extensions.futures.mechanics import normalise_exception
 
 from ..config.context import execution_scope, frame_scope, in_node_body
 from ..graph import FlowNode

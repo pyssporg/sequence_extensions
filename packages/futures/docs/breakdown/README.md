@@ -8,9 +8,10 @@ library is the engine's substrate and a product of its own, with zero runtime
 dependencies and no sibling import or declaration; the layer order and the
 one-way rule live in the repository architecture document. The package is
 imported as `sequence_extensions.futures`; the `sequence_extensions` root
-re-exports `GraphFuture`, `GraphPool`, `AttemptPolicy`, and `graph_future`,
-while `is_dependency`, `iter_postorder`, and `dependency_graph` stay on the
-package path. The distribution is `sequence-extensions-futures`, version 4.0.0,
+re-exports `GraphFuture`, `GraphPool`, and `AttemptPolicy`, and the `node`,
+`policy`, `pool`, `mechanics`, and `shape` module paths stay importable
+directly; the graph helpers stay on `GraphFuture` as static methods, and the
+settlement helpers live on the `mechanics` module path. The distribution is `sequence-extensions-futures`, version 4.0.0,
 with `dependencies = []` and Python `>=3.11` (`packages/futures/pyproject.toml:6`);
 source lives under `packages/futures/src/sequence_extensions/futures/`, and the
 suite under `packages/futures/tests/` runs with `pytest packages/futures/tests`.

@@ -96,8 +96,5 @@ def test_shape_of_self_returned_future_raises_cycle_error():
 
 def test_shape_keeps_facade_surface_unchanged():
     package = pytest.importorskip("sequence_extensions.futures")
-    graph_future_module = pytest.importorskip("sequence_extensions.futures.graph_future")
     assert "GraphShape" not in package.__all__
     assert "snapshot" not in package.__all__
-    assert "GraphShape" not in graph_future_module.__all__
-    assert "snapshot" not in graph_future_module.__all__

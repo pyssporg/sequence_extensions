@@ -2,7 +2,7 @@
 
 This module is a secondary module path (like ``mechanics``): it is importable
 as ``sequence_extensions.futures.shape`` but is deliberately not exported from
-``sequence_extensions.futures`` or ``graph_future.__all__``.
+``sequence_extensions.futures.__all__``.
 
 A snapshot reports the graph at the moment it is taken:
 
@@ -22,8 +22,8 @@ before the returned edge of the same node.  A cyclic graph raises
 from dataclasses import dataclass
 from typing import Literal
 
-from ._internal.node import GraphFuture
 from ._internal.traversal import graph_dependencies, iter_postorder
+from .node import GraphFuture
 
 __all__ = [
     "Edge",

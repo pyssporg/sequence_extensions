@@ -18,13 +18,12 @@ from sequence_extensions.futures import (
     GraphFuture,
     GraphPool,
     UnboundNodeError,
-    dependency_graph,
-    is_dependency,
-    iter_postorder,
-    normalise_exception,
-    settle_exception,
 )
-from sequence_extensions.futures import graph_future as graph_future_module
+from sequence_extensions.futures.mechanics import normalise_exception, settle_exception
+
+iter_postorder = GraphFuture.iter_postorder
+dependency_graph = GraphFuture.dependency_graph
+is_dependency = GraphFuture.is_dependency
 
 _PUBLIC_SURFACE = [
     "AlreadyBoundError",
@@ -33,11 +32,6 @@ _PUBLIC_SURFACE = [
     "GraphFuture",
     "GraphPool",
     "UnboundNodeError",
-    "dependency_graph",
-    "is_dependency",
-    "iter_postorder",
-    "normalise_exception",
-    "settle_exception",
 ]
 
 # Shared by per-test in-flight counters; the counter state itself is local to
@@ -432,22 +426,35 @@ def test_settle_exception_swallows_a_race_after_the_done_check():
 
 def test_graph_future_carries_the_staticmethod_aliases():
     """The three graph helpers are also static-method aliases on GraphFuture."""
-    assert GraphFuture.is_dependency is is_dependency
-    assert GraphFuture.iter_postorder is iter_postorder
-    assert GraphFuture.dependency_graph is dependency_graph
+    assert isinstance(GraphFuture.__dict__["is_dependency"], staticmethod)
+    assert isinstance(GraphFuture.__dict__["iter_postorder"], staticmethod)
+    assert isinstance(GraphFuture.__dict__["dependency_graph"], staticmethod)
 
     class LocalSubclass(GraphFuture):
         pass
 
-    assert LocalSubclass.is_dependency is is_dependency
-    assert LocalSubclass.iter_postorder is iter_postorder
-    assert LocalSubclass.dependency_graph is dependency_graph
+    assert LocalSubclass.is_dependency is GraphFuture.is_dependency
+    assert LocalSubclass.iter_postorder is GraphFuture.iter_postorder
+    assert LocalSubclass.dependency_graph is GraphFuture.dependency_graph
 
 
-def test_public_surface_is_exactly_twelve_names():
-    """Both public module paths expose the same twelve names, in order."""
-    assert graph_future_module.__all__ == _PUBLIC_SURFACE
+def test_public_surface_is_exactly_six_names():
+    """The package root exposes the six public names, in order."""
     assert graph_package.__all__ == _PUBLIC_SURFACE
+
+
+def test_module_paths_export_their_one_object():
+    """node, policy, and pool are module paths, each exporting its object."""
+    import sequence_extensions.futures.node as node_module
+    import sequence_extensions.futures.policy as policy_module
+    import sequence_extensions.futures.pool as pool_module
+
+    assert node_module.__all__ == ["GraphFuture"]
+    assert node_module.GraphFuture is GraphFuture
+    assert policy_module.__all__ == ["AttemptPolicy"]
+    assert policy_module.AttemptPolicy is graph_package.AttemptPolicy
+    assert pool_module.__all__ == ["GraphPool"]
+    assert pool_module.GraphPool is GraphPool
 
 
 class _RecordingDispatchPool(GraphPool):

@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from sequence_extensions.futures import GraphPool, normalise_exception
+from sequence_extensions.futures import GraphPool
+from sequence_extensions.futures.mechanics import normalise_exception
 
 from .config.context import (
     FlowContext,

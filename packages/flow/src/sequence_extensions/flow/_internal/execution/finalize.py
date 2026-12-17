@@ -5,7 +5,8 @@ from __future__ import annotations
 import concurrent.futures
 import time
 
-from sequence_extensions.futures import GraphFuture, normalise_exception
+from sequence_extensions.futures import GraphFuture
+from sequence_extensions.futures.mechanics import normalise_exception
 
 from ..recording.records import skipped_record, utcnow
 from .attempt import (
