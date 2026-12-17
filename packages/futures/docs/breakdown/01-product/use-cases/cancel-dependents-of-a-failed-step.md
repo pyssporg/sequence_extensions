@@ -3,7 +3,7 @@ id: CP-077
 type: capability
 title: Cancel dependents of a failed step
 summary: A step that depends on a failed or cancelled step is cancelled, never submitted, and cancels its own dependents; its read raises CancelledError instead of borrowing the dependency's exception
-date: 2026-12-15
+date: 2026-12-17
 status: current
 ---
 
@@ -27,7 +27,7 @@ A step whose dependency settled with an exception, or was itself cancelled, is n
 2. Cancellation reaches its own dependents across a chain.
 3. A construct-only subclass inherits dependency cancellation.
 
-**The evidence** is `packages/futures/tests/test_graph_future.py:584` (`test_dependent_of_a_failed_node_is_cancelled`), `:619` (`test_cancellation_is_transitive_across_a_chain`), and `:693` (`test_construct_only_subclass_inherits_dependency_cancellation`). The mechanism is `packages/futures/src/sequence_extensions/futures/_internal/node.py:220`, which cancels a node whose dependency failed or was cancelled.
+**The evidence** is `packages/futures/tests/test_graph_future.py:584` (`test_dependent_of_a_failed_node_is_cancelled`), `:619` (`test_cancellation_is_transitive_across_a_chain`), and `:693` (`test_construct_only_subclass_inherits_dependency_cancellation`).
 
 **Where it fits.** The failure that triggers cancellation is (Decide what a failure does) `CP-076`; producing the failing step is (Evaluate a dependency graph) `CP-066`; a failure from returned work is (Chain a returned future) `CP-067`; cleanup at evaluation end is (Keep pools isolated and graphs acyclic) `CP-069`.
 

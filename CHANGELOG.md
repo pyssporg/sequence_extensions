@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`GraphFuture.reset_arguments()`.** Restores the arguments the node was
+  built with (wholesale), recomputing `dependencies`; the mirror of
+  `override_arguments`. Valid before a pool claims the node; raises
+  `AlreadyBoundError` afterwards.
+
 ### Changed
 
 - **`ProcessFuture` dissolved into `GraphFuture`.** The child-process attempt

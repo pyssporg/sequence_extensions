@@ -3,7 +3,7 @@ id: CP-069
 type: capability
 title: Keep pools isolated and graphs acyclic
 summary: Independent evaluations in one process cancel only their own work, a cycle fails instead of hanging, and steps never run without a request
-date: 2026-12-10
+date: 2026-12-17
 status: current
 ---
 

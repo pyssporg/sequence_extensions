@@ -106,6 +106,36 @@ def test_override_arguments_refuses_after_bind():
             node.override_arguments(2)
 
 
+def test_reset_arguments_restores_construction_arguments():
+    node = GraphFuture(lambda x, y: x + y, 1, y=2)
+    node.override_arguments(10, y=20)
+    assert node.arguments == {0: 10, "y": 20}
+    node.reset_arguments()
+    assert node.arguments == {0: 1, "y": 2}
+    assert node.run() == 3
+
+
+def test_reset_arguments_recomputes_dependencies():
+    dep = GraphFuture(lambda: 5)
+    node = GraphFuture(lambda x: x * 2, dep)
+    assert node.dependencies == [dep]
+    other = GraphFuture(lambda: 7)
+    node.override_arguments(other)
+    assert node.dependencies == [other]
+    node.reset_arguments()
+    assert node.dependencies == [dep]
+    with GraphPool(max_workers=1) as pool:
+        assert pool.result(node) == 10
+
+
+def test_reset_arguments_refuses_after_bind():
+    node = GraphFuture(lambda x: x, 1)
+    with GraphPool(max_workers=1) as pool:
+        pool.bind(node)
+        with pytest.raises(AlreadyBoundError, match="bound"):
+            node.reset_arguments()
+
+
 def test_run_executes_standalone_without_binding():
     node = GraphFuture(lambda x, y: x + y, 2, 40)
     assert node.run() == 42

@@ -176,6 +176,7 @@ class GraphFuture:
         # Keep positional order via integer keys: {0: arg0, 1: arg1, **kwargs}
         self.arguments = {**{i: arg for i, arg in enumerate(positional)}, **kwargs}
         self.dependencies = [x for x in self.arguments.values() if is_dependency(x)]
+        self._default_arguments = dict(self.arguments)
 
         self._process = bool(process)
         self._policy = policy
@@ -256,6 +257,25 @@ class GraphFuture:
                     "override arguments before binding"
                 )
             self.arguments = {**{i: arg for i, arg in enumerate(args)}, **kwargs}
+            self.dependencies = [x for x in self.arguments.values() if is_dependency(x)]
+        return self
+
+    def reset_arguments(self) -> "GraphFuture":
+        """
+        Restore the arguments this node was built with, recomputing its dependencies.
+
+        Undoes :meth:`override_arguments`: arguments go back to the
+        construction-time values wholesale, dependencies are recomputed from
+        them, and the node is usable before a pool claims it.  Returns
+        ``self``.  Raises ``AlreadyBoundError`` once a pool claimed the node.
+        """
+        with self._lock:
+            if self._bound_pool is not None:
+                raise AlreadyBoundError(
+                    "arguments are read-only after the node is bound to a pool; "
+                    "reset arguments before binding"
+                )
+            self.arguments = dict(self._default_arguments)
             self.dependencies = [x for x in self.arguments.values() if is_dependency(x)]
         return self
 

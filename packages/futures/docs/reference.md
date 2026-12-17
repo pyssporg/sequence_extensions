@@ -18,7 +18,7 @@ verification lives in `packages/futures/tests/`.
 
 `GraphFuture` is future-like, not a `concurrent.futures.Future`: `isinstance` is false and `concurrent.futures.wait`/`as_completed` reject it. It implements `result`, `exception`, `done`, `cancelled`, `cancel`, and `add_done_callback`; the wait parameter is named `wait_timeout`, and `add_done_callback` passes the node's underlying `concurrent.futures.Future` to the callback, not the node.
 
-`function`, `arguments`, and `dependencies` are read-only once a pool binds the node. `override_arguments` replaces the arguments before a bind (pre-bind only); `run` executes the node inline without a pool. `name` is settable through `set_name`; `future` is the underlying settlement handle used by a dispatch hook.
+`function`, `arguments`, and `dependencies` are read-only once a pool binds the node. `override_arguments` replaces the arguments before a bind (pre-bind only); `reset_arguments` restores the construction-time arguments. `run` executes the node inline without a pool. `name` is settable through `set_name`; `future` is the underlying settlement handle used by a dispatch hook.
 
 ### Static aliases
 
@@ -157,6 +157,17 @@ def override_arguments(self, *args, **kwargs) -> "GraphFuture"
 - **Returns:** `GraphFuture` — `self`, for chaining.
 - **Raises:** `TypeError` for a reserved argument name (`process`, `policy`, `timeout`, `retries`, `retry_delay`, `on_attempt`, `on_start`, `on_end`, `on_error`, `guard`); `AlreadyBoundError` (a `ValueError`) once a pool claimed the node.
 - **Description:** Replace `arguments` wholesale and recompute `dependencies`, so dependency substitution uses the new values. Wholesale replacement, not a merge: pass the complete argument set. Valid only before a pool binds the node.
+
+### `reset_arguments`
+
+```python
+def reset_arguments(self) -> "GraphFuture"
+```
+
+- **Parameters:** none.
+- **Returns:** `GraphFuture` — `self`, for chaining.
+- **Raises:** `AlreadyBoundError` (a `ValueError`) once a pool claimed the node.
+- **Description:** Restore the construction-time arguments, recomputing `dependencies`. Undoes `override_arguments` wholesale — including dependencies re-derived from the default values. Valid only before a pool binds the node.
 
 ### `set_name`
 

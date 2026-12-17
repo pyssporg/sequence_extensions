@@ -3,7 +3,7 @@ id: CP-068
 type: capability
 title: Bound and inspect a result
 summary: Wait for a value with a time bound, tell success from failure or cancellation, and read the failure without losing the pending work
-date: 2026-12-10
+date: 2026-12-17
 status: current
 ---
 
