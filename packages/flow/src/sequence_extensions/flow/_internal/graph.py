@@ -4,121 +4,125 @@ from __future__ import annotations
 
 import inspect
 
-from .config.context import current_frame, current_node_attempt, current_node_path
+from .config.context import Context
 from .config.options import UNSET
-from .params import _declared_policy, build_param_specs
+from .params import Params
 
 
 class PlanError(ValueError):
     """A plan entry conflicts with the code-bound graph shape."""
 
 
-def flatten_nodes(value, out, seen=None, depth=0):
-    if depth > 200:
-        return
-    if isinstance(value, FlowNode):
-        if value not in out:
-            out.append(value)
-        return
-    if isinstance(value, (list, tuple, set, frozenset)):
-        if seen is None:
-            seen = set()
-        marker = id(value)
-        if marker in seen:
+class GraphNodes:
+    """Graph-node collection, deduplication, and reference substitution."""
+
+    @staticmethod
+    def flatten_nodes(value, out, seen=None, depth=0):
+        if depth > 200:
             return
-        seen.add(marker)
-        try:
+        if isinstance(value, FlowNode):
+            if value not in out:
+                out.append(value)
+            return
+        if isinstance(value, (list, tuple, set, frozenset)):
+            if seen is None:
+                seen = set()
+            marker = id(value)
+            if marker in seen:
+                return
+            seen.add(marker)
+            try:
+                for item in value:
+                    GraphNodes.flatten_nodes(item, out, seen, depth + 1)
+            finally:
+                seen.discard(marker)
+            return
+        if isinstance(value, dict):
+            if seen is None:
+                seen = set()
+            marker = id(value)
+            if marker in seen:
+                return
+            seen.add(marker)
+            try:
+                for item in value.values():
+                    GraphNodes.flatten_nodes(item, out, seen, depth + 1)
+            finally:
+                seen.discard(marker)
+
+    @staticmethod
+    def unique_node_list(nodes):
+        out = []
+        seen = set()
+        for node in nodes:
+            if id(node) not in seen:
+                seen.add(id(node))
+                out.append(node)
+        return out
+
+    @staticmethod
+    def substitute_refs(value):
+        if isinstance(value, FlowNode):
+            refs = [value]
+            if value._has_value:
+                return value._value, True, refs
+            return None, False, refs
+        if isinstance(value, list):
+            out = []
+            refs = []
+            complete = True
             for item in value:
-                flatten_nodes(item, out, seen, depth + 1)
-        finally:
-            seen.discard(marker)
-        return
-    if isinstance(value, dict):
-        if seen is None:
-            seen = set()
-        marker = id(value)
-        if marker in seen:
-            return
-        seen.add(marker)
-        try:
-            for item in value.values():
-                flatten_nodes(item, out, seen, depth + 1)
-        finally:
-            seen.discard(marker)
-
-
-def unique_node_list(nodes):
-    out = []
-    seen = set()
-    for node in nodes:
-        if id(node) not in seen:
-            seen.add(id(node))
-            out.append(node)
-    return out
-
-
-def substitute_refs(value):
-    if isinstance(value, FlowNode):
-        refs = [value]
-        if value._has_value:
-            return value._value, True, refs
-        return None, False, refs
-    if isinstance(value, list):
-        out = []
-        refs = []
-        complete = True
-        for item in value:
-            resolved, ok, sub_refs = substitute_refs(item)
-            refs.extend(sub_refs)
-            if not ok:
-                complete = False
-            out.append(resolved)
-        return out, complete, unique_node_list(refs)
-    if isinstance(value, tuple):
-        out = []
-        refs = []
-        complete = True
-        for item in value:
-            resolved, ok, sub_refs = substitute_refs(item)
-            refs.extend(sub_refs)
-            if not ok:
-                complete = False
-            out.append(resolved)
-        if hasattr(value, "_fields"):
-            rebuilt = type(value)(*out)
-        else:
+                resolved, ok, sub_refs = GraphNodes.substitute_refs(item)
+                refs.extend(sub_refs)
+                if not ok:
+                    complete = False
+                out.append(resolved)
+            return out, complete, GraphNodes.unique_node_list(refs)
+        if isinstance(value, tuple):
+            out = []
+            refs = []
+            complete = True
+            for item in value:
+                resolved, ok, sub_refs = GraphNodes.substitute_refs(item)
+                refs.extend(sub_refs)
+                if not ok:
+                    complete = False
+                out.append(resolved)
+            if hasattr(value, "_fields"):
+                rebuilt = type(value)(*out)
+            else:
+                try:
+                    rebuilt = type(value)(out)
+                except Exception:
+                    rebuilt = tuple(out)
+            return rebuilt, complete, GraphNodes.unique_node_list(refs)
+        if isinstance(value, dict):
+            out = {}
+            refs = []
+            complete = True
+            for key, item in value.items():
+                resolved, ok, sub_refs = GraphNodes.substitute_refs(item)
+                refs.extend(sub_refs)
+                if not ok:
+                    complete = False
+                out[key] = resolved
+            return out, complete, GraphNodes.unique_node_list(refs)
+        if isinstance(value, (set, frozenset)):
+            out = []
+            refs = []
+            complete = True
+            for item in value:
+                resolved, ok, sub_refs = GraphNodes.substitute_refs(item)
+                refs.extend(sub_refs)
+                if not ok:
+                    complete = False
+                out.append(resolved)
             try:
                 rebuilt = type(value)(out)
             except Exception:
-                rebuilt = tuple(out)
-        return rebuilt, complete, unique_node_list(refs)
-    if isinstance(value, dict):
-        out = {}
-        refs = []
-        complete = True
-        for key, item in value.items():
-            resolved, ok, sub_refs = substitute_refs(item)
-            refs.extend(sub_refs)
-            if not ok:
-                complete = False
-            out[key] = resolved
-        return out, complete, unique_node_list(refs)
-    if isinstance(value, (set, frozenset)):
-        out = []
-        refs = []
-        complete = True
-        for item in value:
-            resolved, ok, sub_refs = substitute_refs(item)
-            refs.extend(sub_refs)
-            if not ok:
-                complete = False
-            out.append(resolved)
-        try:
-            rebuilt = type(value)(out)
-        except Exception:
-            rebuilt = set(out)
-        return rebuilt, complete, unique_node_list(refs)
-    return value, True, []
+                rebuilt = set(out)
+            return rebuilt, complete, GraphNodes.unique_node_list(refs)
+        return value, True, []
 
 
 class FlowNode:
@@ -226,21 +230,21 @@ class FlowNode:
         return self._provisional
 
     def result(self):
-        from .config.context import in_node_body
+        from .config.context import Context
 
         message = (
             "blocked on an incomplete future inside a node body; return the future "
             "instead (or submit a dependent node)"
         )
-        if in_node_body():
+        if Context.in_node_body():
             if self._pass_future is not None and not self._pass_future.future.done():
                 return self._pass_future.result()
             if not self._has_value:
                 raise RuntimeError(message)
         if self._pass_future is not None:
-            from .execution.attempt import _unwrap
+            from .execution.process import ChildResult
 
-            return _unwrap(self._pass_future.result())
+            return ChildResult.unwrap(self._pass_future.result())
         if self._has_value:
             return self._value
         raise RuntimeError(f"node {self.name!r} has no value yet; resolve or run the graph first")
@@ -397,7 +401,7 @@ class FlowNode:
         return dict(bound.arguments)
 
     def resubmit(self, nf, args, kwargs, *, parent_attempt=None):
-        new_specs, layout, _bound = build_param_specs(nf, args, kwargs)
+        new_specs, layout, _bound = Params.build_param_specs(nf, args, kwargs)
         old_by_name = {spec.name: spec for spec in self._specs}
         merged = []
         for spec in new_specs:
@@ -525,7 +529,7 @@ class FlowGraph:
         return node
 
     def next_instance(self, name, path, ctx):
-        frame = current_frame()
+        frame = Context.current_frame()
         if frame is None:
             frame = {}
             ctx.frames.append(frame)
@@ -535,7 +539,7 @@ class FlowGraph:
         return count
 
     def submit_node(self, nf, args, kwargs, ctx):
-        parent_path = current_node_path()
+        parent_path = Context.current_node_path()
         path = parent_path + (nf.name,)
         instance = self.next_instance(nf.name, path, ctx)
         key = (nf.name, path, instance)
@@ -545,13 +549,13 @@ class FlowGraph:
                 nf,
                 args,
                 kwargs,
-                parent_attempt=current_node_attempt(),
+                parent_attempt=Context.current_node_attempt(),
             )
             self.apply_plan_if_pending(existing)
             existing.clear_value()
             return existing
 
-        specs, layout, _bound = build_param_specs(nf, args, kwargs)
+        specs, layout, _bound = Params.build_param_specs(nf, args, kwargs)
         node = FlowNode(
             self,
             name=nf.name,
@@ -564,13 +568,13 @@ class FlowGraph:
             kwargs=kwargs,
             layout=layout,
             auto_resolve=bool(getattr(nf, "auto_resolve", False)),
-            declared_policy=_declared_policy(nf),
+            declared_policy=Params._declared_policy(nf),
         )
-        node._parent_attempt = current_node_attempt()
+        node._parent_attempt = Context.current_node_attempt()
         return self.add_node(node)
 
     def gather_node(self, template, deps, ctx):
-        parent_path = current_node_path()
+        parent_path = Context.current_node_path()
         path = parent_path + ("gather",)
         instance = self.next_instance("gather", path, ctx)
         key = ("gather", path, instance)
@@ -595,7 +599,7 @@ class FlowGraph:
         )
         node._gather_template = template
         node._gather_deps = list(deps)
-        node._parent_attempt = current_node_attempt()
+        node._parent_attempt = Context.current_node_attempt()
         return self.add_node(node)
 
     def lookup_target_node(self, target):

@@ -39,7 +39,7 @@ import os
 import threading
 from pathlib import Path
 
-from .serialize import canon, json_bytes, jsonable, sort_nested
+from .serialize import Serialize, jsonable
 
 try:  # POSIX advisory locks for fixed-clock reference files
     import fcntl
@@ -63,26 +63,6 @@ __all__ = [
 FIXED_LOG_LOCKS: dict[str, bool] = {}
 FIXED_LOG_LOCKS_GUARD = threading.Lock()
 
-
-def acquire_fixed_log_lock(path: Path) -> str:
-    key = str(path.resolve())
-    with FIXED_LOG_LOCKS_GUARD:
-        if key in FIXED_LOG_LOCKS:
-            raise RuntimeError(
-                f"fixed_clock log is already open by another run: {path} "
-                "(reference mode pins one file per node name)"
-            )
-        FIXED_LOG_LOCKS[key] = True
-    return key
-
-
-def release_fixed_log_lock(key: str | None) -> None:
-    if key is None:
-        return
-    with FIXED_LOG_LOCKS_GUARD:
-        FIXED_LOG_LOCKS.pop(key, None)
-
-
 #: The instant ``fixed_clock`` mode stamps on every engine-written
 #: timing field (the epoch — obvious, and never a real reading).
 FIXED_CLOCK = "1970-01-01T00:00:00+00:00"
@@ -93,80 +73,6 @@ FIXED_WORKER = "fixed"
 
 #: Engine-written timing fields ``fixed_clock`` mode pins.
 FIXED_TIMING_FIELDS = ("start", "end", "started", "ended")
-
-
-def pin_timing(record: dict) -> dict:
-    """Reference-mode copy of a record: timing pinned, worker constant."""
-    out = dict(record)
-    for field in FIXED_TIMING_FIELDS:
-        if field in out:
-            out[field] = FIXED_CLOCK
-    if "duration_ms" in out:
-        out["duration_ms"] = 0
-    if "worker" in out:
-        out["worker"] = FIXED_WORKER
-    return out
-
-
-def stamp_record(seq: int, record: dict) -> dict:
-    """A write line: ``seq``/``schema`` first, then the record fields."""
-    line = {"seq": seq, "schema": SCHEMA_VERSION}
-    line.update(record)
-    # Engine fields win: a record cannot spoof its own sequence.
-    line["seq"] = seq
-    line["schema"] = SCHEMA_VERSION
-    return line
-
-
-def canonical_order(item) -> tuple:
-    """Sort key for a buffered ``(arrival, record)`` pair.
-
-    ``run_start`` first, ``run_end`` last, node records between — by
-    what ran (path, parent attempt, attempt, instance, inputs), never by
-    completion order: on a frozen clock, completion order carries no
-    information.  Arrival index only breaks exact ties.
-    """
-    arrival, rec = item
-    kind = rec.get("record")
-    if kind == "run_start":
-        return (0, "", -1, -1, -1, "", "", arrival)
-    if kind == "run_end":
-        return (2, "", -1, -1, -1, "", "", arrival)
-    parent_attempt = rec.get("parent_attempt")
-    parent_attempt = parent_attempt if isinstance(parent_attempt, int) else -1
-    attempt = rec.get("attempt")
-    attempt = attempt if isinstance(attempt, int) else -1
-    instance = rec.get("instance")
-    instance = instance if isinstance(instance, int) else -1
-    return (
-        1,
-        "\x00".join(str(part) for part in (rec.get("path") or [rec.get("node")])),
-        parent_attempt,
-        attempt,
-        instance,
-        canon(rec.get("args")),
-        canon(rec.get("kwargs")),
-        arrival,
-    )
-
-
-def path_of(rec) -> tuple:
-    """The node-name path of a record, as a hashable tuple."""
-    path = rec.get("path")
-    if isinstance(path, (list, tuple)) and path:
-        return tuple(str(item) for item in path)
-    node = rec.get("node")
-    return (str(node),) if node is not None else ()
-
-
-def as_records(source) -> list:
-    """A log path (``str`` / ``Path``) is read via ``RunLog.records``; a
-    list or tuple of records passes through as a list."""
-    if isinstance(source, (str, Path)):
-        return RunLog.records(source)
-    if isinstance(source, (list, tuple)):
-        return list(source)
-    raise TypeError(f"expected a log path or a record list, got {type(source).__name__}")
 
 
 class RunLog:
@@ -188,6 +94,99 @@ class RunLog:
     byte-identical — for reference-file storage (golden files in git).
     The trade: a reference-mode file holds nothing until close.
     """
+
+    @staticmethod
+    def acquire_fixed_log_lock(path: Path) -> str:
+        key = str(path.resolve())
+        with FIXED_LOG_LOCKS_GUARD:
+            if key in FIXED_LOG_LOCKS:
+                raise RuntimeError(
+                    f"fixed_clock log is already open by another run: {path} "
+                    "(reference mode pins one file per node name)"
+                )
+            FIXED_LOG_LOCKS[key] = True
+        return key
+
+    @staticmethod
+    def release_fixed_log_lock(key: str | None) -> None:
+        if key is None:
+            return
+        with FIXED_LOG_LOCKS_GUARD:
+            FIXED_LOG_LOCKS.pop(key, None)
+
+    @staticmethod
+    def pin_timing(record: dict) -> dict:
+        """Reference-mode copy of a record: timing pinned, worker constant."""
+        out = dict(record)
+        for field in FIXED_TIMING_FIELDS:
+            if field in out:
+                out[field] = FIXED_CLOCK
+        if "duration_ms" in out:
+            out["duration_ms"] = 0
+        if "worker" in out:
+            out["worker"] = FIXED_WORKER
+        return out
+
+    @staticmethod
+    def stamp_record(seq: int, record: dict) -> dict:
+        """A write line: ``seq``/``schema`` first, then the record fields."""
+        line = {"seq": seq, "schema": SCHEMA_VERSION}
+        line.update(record)
+        # Engine fields win: a record cannot spoof its own sequence.
+        line["seq"] = seq
+        line["schema"] = SCHEMA_VERSION
+        return line
+
+    @staticmethod
+    def canonical_order(item) -> tuple:
+        """Sort key for a buffered ``(arrival, record)`` pair.
+
+        ``run_start`` first, ``run_end`` last, node records between — by
+        what ran (path, parent attempt, attempt, instance, inputs), never by
+        completion order: on a frozen clock, completion order carries no
+        information.  Arrival index only breaks exact ties.
+        """
+        arrival, rec = item
+        kind = rec.get("record")
+        if kind == "run_start":
+            return (0, "", -1, -1, -1, "", "", arrival)
+        if kind == "run_end":
+            return (2, "", -1, -1, -1, "", "", arrival)
+        parent_attempt = rec.get("parent_attempt")
+        parent_attempt = parent_attempt if isinstance(parent_attempt, int) else -1
+        attempt = rec.get("attempt")
+        attempt = attempt if isinstance(attempt, int) else -1
+        instance = rec.get("instance")
+        instance = instance if isinstance(instance, int) else -1
+        return (
+            1,
+            "\x00".join(str(part) for part in (rec.get("path") or [rec.get("node")])),
+            parent_attempt,
+            attempt,
+            instance,
+            Serialize.canon(rec.get("args")),
+            Serialize.canon(rec.get("kwargs")),
+            arrival,
+        )
+
+    @staticmethod
+    def path_of(rec) -> tuple:
+        """The node-name path of a record, as a hashable tuple."""
+        path = rec.get("path")
+        if isinstance(path, (list, tuple)) and path:
+            return tuple(str(item) for item in path)
+        node = rec.get("node")
+        return (str(node),) if node is not None else ()
+
+    @staticmethod
+    def as_records(source) -> list:
+        """A log path (``str`` / ``Path``) is read via ``RunLog.records``; a
+        list or tuple of records passes through as a list."""
+        if isinstance(source, (str, Path)):
+            return RunLog.records(source)
+        if isinstance(source, (list, tuple)):
+            return list(source)
+        raise TypeError(f"expected a log path or a record list, got {type(source).__name__}")
 
     def __init__(self, path, *, summary: bool = False, fixed_clock: bool = False):
         self.path = Path(path)
@@ -215,18 +214,18 @@ class RunLog:
         if not self.fixed_clock:
             self._fh = self.path.open("wb")
             return
-        key = acquire_fixed_log_lock(self.path)
+        key = RunLog.acquire_fixed_log_lock(self.path)
         try:
             fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o666)
         except BaseException:
-            release_fixed_log_lock(key)
+            RunLog.release_fixed_log_lock(key)
             raise
         if fcntl is not None:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError as exc:
                 os.close(fd)
-                release_fixed_log_lock(key)
+                RunLog.release_fixed_log_lock(key)
                 raise RuntimeError(
                     f"fixed_clock log is already open by another process: {self.path}"
                 ) from exc
@@ -235,7 +234,7 @@ class RunLog:
             self._fh = os.fdopen(fd, "wb")
         except BaseException:
             os.close(fd)
-            release_fixed_log_lock(key)
+            RunLog.release_fixed_log_lock(key)
             raise
         self._fixed_lock_key = key
 
@@ -260,7 +259,7 @@ class RunLog:
                     self._fh.close()
                     self._fh = None
         finally:
-            release_fixed_log_lock(self._fixed_lock_key)
+            RunLog.release_fixed_log_lock(self._fixed_lock_key)
             self._fixed_lock_key = None
 
     # ------------------------------------------------------------ #
@@ -284,7 +283,7 @@ class RunLog:
                 self._buffer.append((len(self._buffer), dict(record)))
                 return
             self._seq += 1
-            self._fh.write(json_bytes(stamp_record(self._seq, record)))
+            self._fh.write(Serialize.json_bytes(RunLog.stamp_record(self._seq, record)))
             self._fh.flush()
 
     def flush_canonical(self) -> None:
@@ -293,11 +292,11 @@ class RunLog:
         Nested mapping keys are sorted as well, so a result dict whose
         insertion order came from a set is byte-identical across processes.
         """
-        for _arrival, record in sorted(self._buffer, key=canonical_order):
+        for _arrival, record in sorted(self._buffer, key=RunLog.canonical_order):
             self._seq += 1
-            pinned = pin_timing(record)
-            nested = {key: sort_nested(value) for key, value in pinned.items()}
-            self._fh.write(json_bytes(stamp_record(self._seq, nested)))
+            pinned = RunLog.pin_timing(record)
+            nested = {key: Serialize.sort_nested(value) for key, value in pinned.items()}
+            self._fh.write(Serialize.json_bytes(RunLog.stamp_record(self._seq, nested)))
         self._fh.flush()
 
     @staticmethod
@@ -328,7 +327,7 @@ class RunLog:
         """
         out = []
         wanted_path = None if path is None else list(path)
-        for rec in as_records(records):
+        for rec in RunLog.as_records(records):
             if record is not None and rec.get("record") != record:
                 continue
             if node is not None and rec.get("node") != node:
@@ -355,7 +354,7 @@ class RunLog:
         """
         run = {}
         nodes = {}
-        for rec in as_records(records):
+        for rec in RunLog.as_records(records):
             kind = rec.get("record")
             if kind == "run_start":
                 run["node"] = rec.get("node")
@@ -363,7 +362,7 @@ class RunLog:
             elif kind == "run_end":
                 run["status"] = rec.get("status")
             elif kind == "node":
-                path = path_of(rec)
+                path = RunLog.path_of(rec)
                 detail = nodes.setdefault(
                     path,
                     {

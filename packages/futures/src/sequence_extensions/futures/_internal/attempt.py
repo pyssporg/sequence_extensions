@@ -11,6 +11,20 @@ path.
 import threading
 
 
+class Attempt:
+    """Shared per-attempt reporting helper."""
+
+    @staticmethod
+    def report_attempt(callback, attempt, status, error, duration) -> None:
+        """Invoke ``callback``; its exception is swallowed."""
+        if callback is None:
+            return
+        try:
+            callback(attempt, status, error, duration)
+        except BaseException:
+            pass  # a reporting failure must never affect settlement or retry
+
+
 class AttemptClaim:
     """Exactly-once report claim for the in-flight attempt."""
 
@@ -45,13 +59,3 @@ class AttemptClaim:
                 return None
             self.reported = True
             return (self.active_attempt, self.started)
-
-
-def report_attempt(callback, attempt, status, error, duration) -> None:
-    """Invoke ``callback``; its exception is swallowed."""
-    if callback is None:
-        return
-    try:
-        callback(attempt, status, error, duration)
-    except BaseException:
-        pass  # a reporting failure must never affect settlement or retry

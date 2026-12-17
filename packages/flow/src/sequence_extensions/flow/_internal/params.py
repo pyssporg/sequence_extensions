@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import inspect
 
-from .config.context import current_node
-from .config.options import UNSET, signature_parameters
+from .config.context import Context
+from .config.options import UNSET, OptionChecks
 
 
 class ParamSpec:
@@ -57,107 +57,114 @@ class ParamSpec:
         self.plan_bound = False
 
 
-def parent_param_value_ids():
-    node = current_node()
-    if node is None:
-        return set()
-    return {id(value) for value in getattr(node, "_runtime_param_values", {}).values()}
+class Params:
+    """Parameter-spec construction and declared-policy extraction."""
 
+    @staticmethod
+    def parent_param_value_ids():
+        node = Context.current_node()
+        if node is None:
+            return set()
+        return {id(value) for value in getattr(node, "_runtime_param_values", {}).values()}
 
-def build_param_specs(nf, args, kwargs):
-    from .graph import FlowNode
+    @staticmethod
+    def build_param_specs(nf, args, kwargs):
+        from .graph import FlowNode
 
-    target = getattr(nf, "fn", nf)
-    try:
-        sig = inspect.signature(target)
-    except (TypeError, ValueError):
-        return [], [], {}
-    infos = signature_parameters(sig)
-    try:
-        bound = sig.bind_partial(*args, **kwargs)
-    except TypeError:
-        bound = None
-    bound_args = dict(bound.arguments) if bound is not None else {}
-    parent_ids = parent_param_value_ids()
-    specs = []
-    for name, p, ann in infos:
-        supplied = name in bound_args
-        has_default = p.default is not inspect.Parameter.empty
-        if supplied:
-            value = bound_args[name]
-            if isinstance(value, FlowNode):
+        target = getattr(nf, "fn", nf)
+        try:
+            sig = inspect.signature(target)
+        except (TypeError, ValueError):
+            return [], [], {}
+        infos = OptionChecks.signature_parameters(sig)
+        try:
+            bound = sig.bind_partial(*args, **kwargs)
+        except TypeError:
+            bound = None
+        bound_args = dict(bound.arguments) if bound is not None else {}
+        parent_ids = Params.parent_param_value_ids()
+        specs = []
+        for name, p, ann in infos:
+            supplied = name in bound_args
+            has_default = p.default is not inspect.Parameter.empty
+            if supplied:
+                value = bound_args[name]
+                if isinstance(value, FlowNode):
+                    spec = ParamSpec(
+                        name,
+                        ann,
+                        False,
+                        None,
+                        has_default,
+                        value=None,
+                        has_value=False,
+                        dependency=value,
+                        settable=False,
+                        read_only=True,
+                        reason="supplied by another step",
+                    )
+                else:
+                    propagated = id(value) in parent_ids
+                    spec = ParamSpec(
+                        name,
+                        ann,
+                        not has_default,
+                        None if not has_default else p.default,
+                        has_default,
+                        value=value,
+                        settable=propagated,
+                        read_only=not propagated,
+                        reason=None if propagated else "the code passes this value explicitly",
+                    )
+            elif has_default:
                 spec = ParamSpec(
                     name,
                     ann,
                     False,
-                    None,
-                    has_default,
-                    value=None,
-                    has_value=False,
-                    dependency=value,
-                    settable=False,
-                    read_only=True,
-                    reason="supplied by another step",
+                    p.default,
+                    True,
+                    value=p.default,
+                    settable=True,
+                    read_only=False,
                 )
             else:
-                propagated = id(value) in parent_ids
                 spec = ParamSpec(
                     name,
                     ann,
-                    not has_default,
-                    None if not has_default else p.default,
-                    has_default,
-                    value=value,
-                    settable=propagated,
-                    read_only=not propagated,
-                    reason=None if propagated else "the code passes this value explicitly",
+                    True,
+                    None,
+                    False,
+                    value=None,
+                    has_value=False,
+                    settable=True,
+                    read_only=False,
                 )
-        elif has_default:
-            spec = ParamSpec(
-                name,
-                ann,
-                False,
-                p.default,
-                True,
-                value=p.default,
-                settable=True,
-                read_only=False,
-            )
-        else:
-            spec = ParamSpec(
-                name,
-                ann,
-                True,
-                None,
-                False,
-                value=None,
-                has_value=False,
-                settable=True,
-                read_only=False,
-            )
-        specs.append(spec)
-    positional_names = [
-        name
-        for name, p in sig.parameters.items()
-        if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
-    ]
-    layout = [positional_names[i] if i < len(positional_names) else None for i in range(len(args))]
-    return specs, layout, bound_args
+            specs.append(spec)
+        positional_names = [
+            name
+            for name, p in sig.parameters.items()
+            if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+        ]
+        layout = [
+            positional_names[i] if i < len(positional_names) else None
+            for i in range(len(args))
+        ]
+        return specs, layout, bound_args
 
+    @staticmethod
+    def build_root_specs(nf, args, kwargs):
+        specs, layout, bound_args = Params.build_param_specs(nf, args, kwargs)
+        for spec in specs:
+            if spec.dependency is None:
+                spec.settable = True
+                spec.read_only = False
+                spec.reason = None
+        return specs, layout, bound_args
 
-def build_root_specs(nf, args, kwargs):
-    specs, layout, bound_args = build_param_specs(nf, args, kwargs)
-    for spec in specs:
-        if spec.dependency is None:
-            spec.settable = True
-            spec.read_only = False
-            spec.reason = None
-    return specs, layout, bound_args
-
-
-def _declared_policy(nf):
-    return {
-        "retries": getattr(nf, "retries", UNSET),
-        "retry_delay_seconds": getattr(nf, "retry_delay_seconds", UNSET),
-        "timeout": getattr(nf, "timeout", UNSET),
-    }
+    @staticmethod
+    def _declared_policy(nf):
+        return {
+            "retries": getattr(nf, "retries", UNSET),
+            "retry_delay_seconds": getattr(nf, "retry_delay_seconds", UNSET),
+            "timeout": getattr(nf, "timeout", UNSET),
+        }

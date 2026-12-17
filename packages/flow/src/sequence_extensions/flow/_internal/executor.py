@@ -12,48 +12,27 @@ from typing import Any, Literal
 from sequence_extensions.futures import GraphPool
 from sequence_extensions.futures.mechanics import normalise_exception
 
-from .config.context import (
-    FlowContext,
-    current_context,
-    execution_scope,
-    frame_scope,
-    in_process_worker,
-)
+from .config.context import Context, FlowContext
 from .config.options import (
     DEFAULT_LOG_DIR,
     DEFAULT_MAX_WORKERS,
     UNSET,
-    check_bool,
-    check_int,
-    check_str,
-    validate_node_policy,
+    OptionChecks,
 )
-from .execution.attempt import _unwrap
-from .execution.finalize import failed_node_paths, finalize_run, ordered_node_records
+from .execution.finalize import Finalize
 from .execution.pass_engine import Pass
+from .execution.process import ChildResult
 from .graph import (
     FlowGraph,
     FlowNode,
+    GraphNodes,
     PlanError,
-    flatten_nodes,
-    substitute_refs,
 )
-from .params import _declared_policy, build_root_specs
-from .planning.binding import prepare_plan, root_inputs_from_plan
-from .planning.document import (
-    build_plan_document,
-    decode_plan,
-    load_plan_document,
-    validate_plan_document,
-    write_plan_document,
-)
-from .recording.records import (
-    new_run_id,
-    run_end_record,
-    run_start_record,
-    utcnow,
-)
-from .recording.runlog import RunLog, stamp_record
+from .params import Params
+from .planning.binding import PlanBinding
+from .planning.document import PlanDocument
+from .recording.records import Records
+from .recording.runlog import RunLog
 
 try:
     from .version import __version__ as PACKAGE_VERSION
@@ -78,22 +57,22 @@ class Run:
     failed_nodes: tuple[tuple[str, ...], ...] = ()
 
 
-def validated_policy_mapping(policy):
-    if not isinstance(policy, dict):
-        raise ValueError(f"policy must be a dict, got {policy!r}")
-    unknown = set(policy) - {"retries", "retry_delay_seconds", "timeout"}
-    if unknown:
-        raise ValueError(f"unknown policy key(s) {sorted(unknown)}")
-    validate_node_policy(
-        policy.get("retries", UNSET),
-        policy.get("retry_delay_seconds", UNSET),
-        policy.get("timeout", UNSET),
-    )
-    return dict(policy)
-
-
 class FlowExecutor:
     """The flow executor: graph operations, default pool, and run lifecycle."""
+
+    @staticmethod
+    def _validated_policy_mapping(policy):
+        if not isinstance(policy, dict):
+            raise ValueError(f"policy must be a dict, got {policy!r}")
+        unknown = set(policy) - {"retries", "retry_delay_seconds", "timeout"}
+        if unknown:
+            raise ValueError(f"unknown policy key(s) {sorted(unknown)}")
+        OptionChecks.validate_node_policy(
+            policy.get("retries", UNSET),
+            policy.get("retry_delay_seconds", UNSET),
+            policy.get("timeout", UNSET),
+        )
+        return dict(policy)
 
     def __init__(
         self,
@@ -111,17 +90,17 @@ class FlowExecutor:
                 raise ValueError(f"pool must be a GraphPool or None, got {pool!r}")
             if process_workers is not None:
                 raise ValueError("choose either pool= or process_workers=, not both")
-        check_int(max_workers, "max_workers", minimum=1)
+        OptionChecks.check_int(max_workers, "max_workers", minimum=1)
         if process_workers is not None:
-            check_int(process_workers, "process_workers", minimum=1)
+            OptionChecks.check_int(process_workers, "process_workers", minimum=1)
         if log == "":
             log = None
         if log is not None and not isinstance(log, (str, Path)):
             raise ValueError(f"log must be a directory path, None, or '', got {log!r}")
-        check_bool(summary, "summary")
-        check_bool(fixed_clock, "fixed_clock")
+        OptionChecks.check_bool(summary, "summary")
+        OptionChecks.check_bool(fixed_clock, "fixed_clock")
         if name is not None:
-            check_str(name, "name")
+            OptionChecks.check_str(name, "name")
         self.pool = pool
         self.max_workers = max_workers
         self.process_workers = process_workers
@@ -176,22 +155,22 @@ class FlowExecutor:
     def construct(self, node, *args, plan=None, **kwargs):
         if not getattr(node, "is_node_function", False):
             raise TypeError(f"construct() expects a @node function, got {node!r}")
-        if current_context() is not None:
+        if Context.current_context() is not None:
             raise RuntimeError(
                 "construct() is a top-level operation; a node body composes nodes "
                 "by submitting them and returning a future"
             )
-        if in_process_worker():
+        if Context.in_process_worker():
             raise RuntimeError("construct() inside a process worker is not supported")
         if plan is not None:
             if args or kwargs:
                 raise ValueError("construct() with plan= gets its root inputs from the plan")
-            document = validate_plan_document(load_plan_document(plan))
-            decoded = decode_plan(document)
-            args, kwargs = root_inputs_from_plan(node, decoded)
+            document = PlanDocument.validate_plan_document(PlanDocument.load_plan_document(plan))
+            decoded = PlanDocument.decode_plan(document)
+            args, kwargs = PlanBinding.root_inputs_from_plan(node, decoded)
         else:
             decoded = None
-        root_specs, layout, _bound = build_root_specs(node, args, kwargs)
+        root_specs, layout, _bound = Params.build_root_specs(node, args, kwargs)
         root = FlowNode(
             None,
             name=node.name,
@@ -204,7 +183,7 @@ class FlowExecutor:
             kwargs=kwargs,
             layout=layout,
             auto_resolve=bool(getattr(node, "auto_resolve", False)),
-            declared_policy=_declared_policy(node),
+            declared_policy=Params._declared_policy(node),
         )
         root._parent_attempt = None
         graph = FlowGraph(root)
@@ -217,12 +196,12 @@ class FlowExecutor:
             mode="construct",
         )
         if decoded is not None:
-            prepare_plan(graph, node, decoded, root_specs)
+            PlanBinding.prepare_plan(graph, node, decoded, root_specs)
         root._runtime_param_values = root.runtime_args_map(args, kwargs)
         result = None
         try:
-            with frame_scope():
-                with execution_scope(
+            with Context.frame_scope():
+                with Context.execution_scope(
                     ctx=ctx,
                     path=root.path,
                     node=root,
@@ -236,7 +215,7 @@ class FlowExecutor:
         except Exception:
             result = None
         refs = []
-        flatten_nodes(result, refs)
+        GraphNodes.flatten_nodes(result, refs)
         root._return_refs = refs
         return graph
 
@@ -288,7 +267,7 @@ class FlowExecutor:
         if not future.future.cancelled():
             pool.bind(future)
         try:
-            result = _unwrap(future.result())
+            result = ChildResult.unwrap(future.result())
         except BaseException as exc:
             node._error = normalise_exception(exc)
             node.clear_value()
@@ -296,7 +275,7 @@ class FlowExecutor:
         if node._kind == "gather":
             node.set_value(result, provisional=True)
             return
-        resolved, complete, refs = substitute_refs(result)
+        resolved, complete, refs = GraphNodes.substitute_refs(result)
         node._return_refs = refs
         if complete:
             node.set_value(resolved, provisional=True)
@@ -335,7 +314,7 @@ class FlowExecutor:
         if policy is not None:
             if not isinstance(policy, dict):
                 raise ValueError(f"policy must be a dict, got {policy!r}")
-            policy_override = validated_policy_mapping(policy)
+            policy_override = FlowExecutor._validated_policy_mapping(policy)
         if params:
             for name, value in params.items():
                 spec = target._spec(name)
@@ -368,9 +347,9 @@ class FlowExecutor:
     def export_plan(self, graph, path=None, *, values=False):
         if not isinstance(graph, FlowGraph):
             raise TypeError(f"export_plan() expects a FlowGraph, got {graph!r}")
-        document = build_plan_document(graph, values=values)
+        document = PlanDocument.build_plan_document(graph, values=values)
         if path is not None:
-            write_plan_document(document, path)
+            PlanDocument.write_plan_document(document, path)
         return document
 
     # ------------------------------------------------------------ #
@@ -381,9 +360,9 @@ class FlowExecutor:
             raise TypeError(f"run() expects a FlowGraph, got {graph!r}")
         if cancel is not None and not isinstance(cancel, threading.Event):
             raise ValueError(f"cancel must be a threading.Event or None, got {cancel!r}")
-        if current_context() is not None:
+        if Context.current_context() is not None:
             raise RuntimeError("run() is a top-level operation")
-        if in_process_worker():
+        if Context.in_process_worker():
             raise RuntimeError("run() inside a process worker is not supported")
         pool = self.ensure_pool()
         for node in graph.nodes:
@@ -391,7 +370,7 @@ class FlowExecutor:
                 node.clear_value()
             node._pass_obj = None
             node._pass_future = None
-        run_id = new_run_id(self.name or graph._root.name, fixed=self.fixed_clock)
+        run_id = Records.new_run_id(self.name or graph._root.name, fixed=self.fixed_clock)
         runlog = (
             RunLog(
                 Path(self.log) / f"{run_id}.jsonl",
@@ -416,7 +395,7 @@ class FlowExecutor:
             process_mode=self.process_workers is not None,
         )
         started_clock = time.perf_counter()
-        started = utcnow()
+        started = Records.utcnow()
         if cancel is not None and cancel.is_set():
             ctx.cancelled.set()
         watcher_stop = threading.Event()
@@ -434,7 +413,7 @@ class FlowExecutor:
         failed_nodes = ()
         cancelled = bool(ctx.cancelled.is_set())
         try:
-            start_record = run_start_record(
+            start_record = Records.run_start_record(
                 run_id=run_id,
                 node=self.name or graph._root.name,
                 attempt=1,
@@ -485,7 +464,7 @@ class FlowExecutor:
                 if done:
                     time.sleep(0)
             cancelled = bool(ctx.cancelled.is_set())
-            result_value, error = finalize_run(graph, pass_, run_failed=run_failed)
+            result_value, error = Finalize.finalize_run(graph, pass_, run_failed=run_failed)
             if cancel is not None and cancel.is_set():
                 cancelled = True
             if cancelled:
@@ -495,11 +474,11 @@ class FlowExecutor:
                 status = "error"
             else:
                 status = "ok"
-            failed_nodes = failed_node_paths(graph, pass_)
-            ended = utcnow()
+            failed_nodes = Finalize.failed_node_paths(graph, pass_)
+            ended = Records.utcnow()
             duration_ms = int((time.perf_counter() - started_clock) * 1000)
-            ordered = ordered_node_records(graph, pass_, run_failed=run_failed)
-            end_record = run_end_record(
+            ordered = Finalize.ordered_node_records(graph, pass_, run_failed=run_failed)
+            end_record = Records.run_end_record(
                 run_id=run_id,
                 status=status,
                 ended=ended,
@@ -531,7 +510,7 @@ class FlowExecutor:
             )
             raw_records = [start_record, *ordered, end_record]
             graph.set_records(
-                [stamp_record(index, record) for index, record in enumerate(raw_records, 1)]
+                [RunLog.stamp_record(index, record) for index, record in enumerate(raw_records, 1)]
             )
             if status == "error":
                 try:

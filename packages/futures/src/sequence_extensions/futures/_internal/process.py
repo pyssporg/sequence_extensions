@@ -22,47 +22,10 @@ import threading
 import time
 from functools import partial
 
-from ..policy import non_negative, positive_or_none, validate_retries
-from .attempt import AttemptClaim, report_attempt
-from .child import REAP_GRACE, SPAWN, child_entry, terminate
-from .settlement import finish_cancelled as cancel_future
-
-
-def process_node_body(fn, *args, **kwargs):
-    """Process-mode wrapper: reject a future return with a clear ``TypeError``."""
-    from ..node import GraphFuture
-
-    result = fn(*args, **kwargs)
-    if isinstance(result, (GraphFuture, concurrent.futures.Future)):
-        raise TypeError(
-            "a node body run in process mode must return a picklable value, not a future"
-        )
-    return result
-
-
-def start_process_attempt(node, args, kwargs):
-    """Start a ``ProcessAttempt`` for ``node`` and wire its outcome back."""
-    from .chaining import forward_process
-
-    if node._cancel_event.is_set() or node.future.done():
-        return
-    process_attempt = ProcessAttempt(
-        partial(process_node_body, node.function, *args, **kwargs),
-        timeout=node._timeout,
-        retries=node._retries,
-        retry_delay=node._retry_delay,
-        on_attempt=node._on_attempt,
-    )
-    with node._lock:
-        if node._cancel_event.is_set() or node.future.done():
-            cancel_early = True
-        else:
-            node._active_process = process_attempt
-            cancel_early = False
-    if cancel_early:
-        process_attempt.cancel()
-        return
-    process_attempt.add_done_callback(partial(forward_process, node))
+from ..policy import AttemptPolicy
+from .attempt import Attempt, AttemptClaim
+from .child import REAP_GRACE, SPAWN, ChildProcess
+from .settlement import Settlement
 
 
 class ProcessAttempt(concurrent.futures.Future):
@@ -98,6 +61,43 @@ class ProcessAttempt(concurrent.futures.Future):
     terminates a straggler.
     """
 
+    @staticmethod
+    def node_body(fn, *args, **kwargs):
+        """Process-mode wrapper: reject a future return with a clear ``TypeError``."""
+        from ..node import GraphFuture
+
+        result = fn(*args, **kwargs)
+        if isinstance(result, (GraphFuture, concurrent.futures.Future)):
+            raise TypeError(
+                "a node body run in process mode must return a picklable value, not a future"
+            )
+        return result
+
+    @staticmethod
+    def start(node, args, kwargs):
+        """Start a ``ProcessAttempt`` for ``node`` and wire its outcome back."""
+        from .chaining import Chaining
+
+        if node._cancel_event.is_set() or node.future.done():
+            return
+        process_attempt = ProcessAttempt(
+            partial(ProcessAttempt.node_body, node.function, *args, **kwargs),
+            timeout=node._timeout,
+            retries=node._retries,
+            retry_delay=node._retry_delay,
+            on_attempt=node._on_attempt,
+        )
+        with node._lock:
+            if node._cancel_event.is_set() or node.future.done():
+                cancel_early = True
+            else:
+                node._active_process = process_attempt
+                cancel_early = False
+        if cancel_early:
+            process_attempt.cancel()
+            return
+        process_attempt.add_done_callback(partial(Chaining.forward_process, node))
+
     def __init__(
         self, fn, *args, timeout=None, retries=0, retry_delay=0.0, on_attempt=None, **kwargs
     ):
@@ -109,9 +109,9 @@ class ProcessAttempt(concurrent.futures.Future):
         self._fn = fn
         self._args = args
         self._kwargs = kwargs
-        self._timeout = positive_or_none(timeout, "timeout")
-        self._retries = validate_retries(retries)
-        self._retry_delay = non_negative(retry_delay, "retry_delay")
+        self._timeout = AttemptPolicy.positive_or_none(timeout, "timeout")
+        self._retries = AttemptPolicy.validate_retries(retries)
+        self._retry_delay = AttemptPolicy.non_negative(retry_delay, "retry_delay")
         self._on_attempt = on_attempt
         self.attempts = 0
         self._cancel_event = threading.Event()
@@ -142,10 +142,10 @@ class ProcessAttempt(concurrent.futures.Future):
         with self._proc_lock:
             proc = self._proc
         if proc is not None:
-            terminate(proc)
+            ChildProcess.terminate(proc)
         if claimed is not None:
             attempt, started = claimed
-            report_attempt(
+            Attempt.report_attempt(
                 self._on_attempt, attempt, "cancelled", None, time.monotonic() - started
             )
 
@@ -186,7 +186,7 @@ class ProcessAttempt(concurrent.futures.Future):
         if self._claim.finish() is None:
             return
         status, error = self.status_of(kind, payload)
-        report_attempt(self._on_attempt, attempt, status, error, duration)
+        Attempt.report_attempt(self._on_attempt, attempt, status, error, duration)
 
     @staticmethod
     def status_of(kind, payload):
@@ -237,13 +237,13 @@ class ProcessAttempt(concurrent.futures.Future):
 
     def finish_cancelled(self) -> None:
         """End a running future as cancelled, the transition ``Future`` lacks."""
-        cancel_future(self)
+        Settlement.finish_cancelled(self)
 
     def run_attempt(self):
         """Run one attempt; return ``(kind, payload)``, never raising."""
         recv, sender = SPAWN.Pipe(duplex=False)
         proc = SPAWN.Process(
-            target=child_entry,
+            target=ChildProcess.child_entry,
             args=(sender, self._fn, self._args, self._kwargs),
             daemon=True,
         )
@@ -269,26 +269,26 @@ class ProcessAttempt(concurrent.futures.Future):
         deadline = None if self._timeout is None else time.monotonic() + self._timeout
         while True:
             if self._cancel_event.is_set():
-                terminate(proc)
+                ChildProcess.terminate(proc)
                 return ("cancelled", None)
             remaining = None if deadline is None else max(deadline - time.monotonic(), 0.0)
             if not recv.poll(remaining):
-                terminate(proc)
+                ChildProcess.terminate(proc)
                 return ("timeout", self.timeout_error())
             try:
                 message = recv.recv()
             except EOFError:
                 if self._cancel_event.is_set():
-                    terminate(proc)
+                    ChildProcess.terminate(proc)
                     return ("cancelled", None)
                 code = proc.exitcode
-                terminate(proc)
+                ChildProcess.terminate(proc)
                 return (
                     "error",
                     ChildProcessError(f"child exited with code {code} before sending a result"),
                 )
             if self._cancel_event.is_set():
-                terminate(proc)
+                ChildProcess.terminate(proc)
                 return ("cancelled", None)
             self.reap_child(proc)
             return message
@@ -297,7 +297,7 @@ class ProcessAttempt(concurrent.futures.Future):
         """Let a child that sent its message exit; stop it if it hangs."""
         proc.join(REAP_GRACE)
         if proc.is_alive():
-            terminate(proc)
+            ChildProcess.terminate(proc)
 
     def timeout_error(self) -> TimeoutError:
         return TimeoutError(f"attempt {self.attempts} exceeded {self._timeout} s; child killed")

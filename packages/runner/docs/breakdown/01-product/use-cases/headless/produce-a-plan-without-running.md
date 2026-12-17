@@ -29,7 +29,7 @@ A host that wants to inspect or hand off a run asks for the plan only. `run_flow
 2. A seed supplies the root parameters; each override is merged in order after planning, and a supplied document is not mutated.
 3. `to_dict()` returns the plan under `plan` and reports `run` as `None`.
 4. Nothing executes: no node is called, and no run log directory or file appears where the run would have written one.
-5. The returned document is the execution input: the same call without `plan_only` runs the gated document (`headless.py:215`).
+5. The returned document is the execution input: the same call without `plan_only` runs the gated document (`headless.py:292`).
 
 **The evidence** is `packages/runner/tests/test_headless.py:148` (`test_plan_only_returns_a_document_without_a_run`) and `packages/runner/tests/test_headless.py:171` (`test_overrides_are_applied_in_order`). Those tests prove the plan-only unit, the frozen projection, the absent log, and override order; no test compares a plan-only document with the document of the later execution, so outcome 5 is the branch order in `headless.py`, not a tested equality.
 

@@ -42,10 +42,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `node.py` keeps `GraphFuture` and `pool.py` keeps `GraphPool`; the rest is
   distributed: `thread_attempt` (thread engine), `process` + `child` (child
   process engine), `binding` (graph wiring), `chaining` (result forwarding),
-  `lifecycle` (hooks), `arguments`, `policy_resolution`, `attempt`,
-  `settlement`, `timeout`, `errors_as_values`, `containers`, `fanout`,
-  `traversal`, `errors`. `mechanics.py` is now the thin public module path
-  over the mechanics `_internal` modules. Public surface unchanged.
+  `lifecycle` (hooks), `arguments`, `attempt`, `settlement`, `timeout`,
+  `errors_as_values`, `containers`, `fanout`, `traversal`, `errors`.
+  `mechanics.py` is now the thin public module path over the mechanics
+  `_internal` modules. Public surface unchanged.
+- **Module-level free functions grouped onto owner and namespace classes.**
+  Across `futures`, `flow`, and `flow_runner`, helpers are `@staticmethod`s
+  on their owner (`GraphFuture`, `AttemptPolicy`, `GraphPool`, `GraphShape`,
+  `TimedRun`, `ErrorValue`, `ProcessAttempt`, `Unset`, `Slot`, `NodeFunction`,
+  `ChildResult`, `FlowExecutor`, `RunLog`, `HeadlessRun`) or on a stateless
+  class naming the concern (`Arguments`, `PoolBinding`, `Chaining`,
+  `Lifecycle`, `Settlement`, `Traversal`, `Containers`, `Fanout`,
+  `ChildProcess`, `Context`, `OptionChecks`, `AttemptExecution`,
+  `AttemptRecords`, `Gather`, `NodePickling`, `ProcessChild`, `Direct`,
+  `Finalize`, `Cancellation`, `GraphNodes`, `Params`, `PlanBinding`,
+  `PlanDocument`, `PlanSchema`, `AttemptRecording`, `Records`, `Serialize`,
+  `Discovery`, `ModuleLoader`, `FlowSelection`, `PlanRunner`, `CLI`).
+  `_internal.policy_resolution` is folded into `AttemptPolicy.resolve`.
+  Public module-level names, `__all__` lists, documented module paths, and
+  pickle/monkeypatch anchors are unchanged.
 - **`node`, `policy`, and `pool` are module paths at the package root.**
   `GraphFuture`, `AttemptPolicy`, and `GraphPool` moved out of `_internal` to
   `sequence_extensions.futures.node`, `.policy`, and `.pool`, each exporting

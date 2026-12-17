@@ -19,16 +19,25 @@ this module and is not added to the package facade, because its receiver is a
 plain ``concurrent.futures.Future`` rather than a graph object.
 """
 
-from ._internal.containers import resolve_containers
-from ._internal.errors_as_values import ErrorValue, errors_as_values
-from ._internal.fanout import cancel_pending, wait_all_ignoring_errors
-from ._internal.settlement import (
-    forward_settlement,
-    normalise_exception,
-    settle_exception,
-    settle_result,
-)
-from ._internal.timeout import TimedRun, run_with_timeout
+from ._internal.containers import Containers as _Containers
+from ._internal.errors_as_values import ErrorValue
+from ._internal.fanout import Fanout as _Fanout
+from ._internal.settlement import Settlement as _Settlement
+from ._internal.timeout import TimedRun
+
+cancel_pending = _Fanout.cancel_pending
+errors_as_values = ErrorValue.wrap
+forward_settlement = _Settlement.forward_settlement
+normalise_exception = _Settlement.normalise_exception
+resolve_containers = _Containers.resolve_containers
+run_with_timeout = TimedRun.run_with_timeout
+settle_exception = _Settlement.settle_exception
+settle_result = _Settlement.settle_result
+wait_all_ignoring_errors = _Fanout.wait_all_ignoring_errors
+
+# The owner classes are internal; only their module-level callable aliases above
+# belong to this public module path.
+del _Containers, _Fanout, _Settlement
 
 __all__ = [
     "ErrorValue",

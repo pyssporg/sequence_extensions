@@ -8,20 +8,11 @@ import time
 
 from sequence_extensions.futures import GraphFuture
 
-from ..config.context import execution_scope
-from ..graph import FlowNode, flatten_nodes
-from .attempt import (
-    collect_unwrapped,
-    deadlock_guard,
-    dependency_identities_for_log,
-    new_state,
-    node_attempt_record,
-    patch_child_record,
-    run_body,
-    unwrap_args,
-)
-from .gather import contains_dependency, scan_template
-from .process import ChildFailure, run_child_attempt
+from ..config.context import Context
+from ..graph import FlowNode, GraphNodes
+from .attempt import AttemptExecution, AttemptRecords, AttemptState
+from .gather import Gather
+from .process import ChildFailure, ProcessChild
 
 
 class Pending:
@@ -102,7 +93,7 @@ class Pass:
             retries=retries,
             retry_delay=delay,
             on_attempt=self._on_attempt(node),
-            guard=deadlock_guard,
+            guard=AttemptExecution.deadlock_guard,
             **kwargs,
         )
         future.set_name(node.name)
@@ -119,7 +110,7 @@ class Pass:
         if node._kind == "gather":
 
             def gather_body(*args, **kwargs):
-                with execution_scope(
+                with Context.execution_scope(
                     ctx=ctx,
                     path=node.path,
                     node=node,
@@ -127,7 +118,7 @@ class Pass:
                     process_worker=False,
                     in_body=True,
                 ):
-                    return collect_unwrapped(args[0], *args[1:])
+                    return AttemptExecution.collect_unwrapped(args[0], *args[1:])
 
             return self.make_future(
                 node,
@@ -158,12 +149,12 @@ class Pass:
                 "policy_sources": dict(sources),
                 "dependencies": [
                     {"name": d.name, "path": list(d.path), "instance": d.instance}
-                    for d in dependency_identities_for_log(node)
+                    for d in AttemptRecords.dependency_identities_for_log(node)
                 ],
             }
             return self.make_future(
                 node,
-                run_child_attempt,
+                ProcessChild.run_child_attempt,
                 (header, *raw_args),
                 raw_kwargs,
                 process=True,
@@ -179,9 +170,9 @@ class Pass:
                 node._needs_rebuild = False
 
         def body(*args, **kwargs):
-            args, kwargs = unwrap_args(args, kwargs)
-            state = new_state(args, kwargs, states)
-            result = run_body(
+            args, kwargs = AttemptExecution.unwrap_args(args, kwargs)
+            state = AttemptState.new_state(args, kwargs, states)
+            result = AttemptExecution.run_body(
                 ctx,
                 node,
                 state,
@@ -207,19 +198,21 @@ class Pass:
 
     def convert_result_for_run(self, node, result, state):
         refs = []
-        flatten_nodes(result, refs)
+        GraphNodes.flatten_nodes(result, refs)
         node._return_refs = refs
         if isinstance(result, FlowNode):
             returned = self.ensure_future(result)
         elif isinstance(result, (GraphFuture, concurrent.futures.Future)):
             returned = result
-        elif contains_dependency(result):
+        elif Gather.contains_dependency(result):
             deps = []
-            template = scan_template(result, deps)
+            template = Gather.scan_template(result, deps)
             dep_futures = [
                 self.ensure_future(dep) if isinstance(dep, FlowNode) else dep for dep in deps
             ]
-            returned = GraphFuture(collect_unwrapped, template, *dep_futures, process=False)
+            returned = GraphFuture(
+                AttemptExecution.collect_unwrapped, template, *dep_futures, process=False
+            )
         else:
             return result
         state.returned = returned
@@ -285,7 +278,7 @@ class Pass:
                 group.pending = Pending(attempt, state)
                 return
             group.entries.append(
-                node_attempt_record(
+                AttemptRecords.node_attempt_record(
                     self.ctx,
                     node,
                     state=state,
@@ -298,11 +291,11 @@ class Pass:
             return
         if status == "error" and isinstance(error, ChildFailure):
             for rec in (*error.records, error.draft):
-                group.entries.append(patch_child_record(rec, node, attempt))
+                group.entries.append(AttemptRecords.patch_child_record(rec, node, attempt))
             return
         fallback_args, fallback_kwargs = self.node_call_args.get(node, ((), {}))
         group.entries.append(
-            node_attempt_record(
+            AttemptRecords.node_attempt_record(
                 self.ctx,
                 node,
                 state=state,

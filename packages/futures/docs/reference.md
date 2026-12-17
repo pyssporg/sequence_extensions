@@ -368,7 +368,7 @@ def dependency_graph(futures)
 
 ### Private modules
 
-The object modules are the module paths `node` (the `GraphFuture` node), `pool` (scheduling), and `policy` (`AttemptPolicy` and the policy validators). The rest of the implementation lives in the private `sequence_extensions.futures._internal` subpackage, in single-purpose modules: `attempt` (shared exactly-once attempt bookkeeping for both engines), `thread_attempt` (the thread-mode attempt engine — timeout, retries, reporting), `process` (the child-process attempt engine — one `spawn` child per attempt, SIGTERM then SIGKILL, EOF/timeout detection), `child` (child-side IPC and termination), `binding` (claiming reachable nodes and wiring their dependency callbacks), `chaining` (forwarding returned and process outcomes into a node's future), `lifecycle` (the `on_start`/`on_error`/`on_end` hooks), `arguments` (reserved names, positional layout, dependency discovery), `policy_resolution` (`policy=` versus flat attempt options), `settlement` (exception normalisation, once-only settlement, result/exception forwarding), `timeout` (`TimedRun`, `run_with_timeout`), `errors_as_values` (`ErrorValue`, `errors_as_values`), `containers` (`resolve_containers`), `fanout` (`cancel_pending`, `wait_all_ignoring_errors`), `traversal` (deterministic post-order walk), `errors`. None of the `_internal` modules are importable surface; the public surface is the package root, the umbrella, and the module paths `node`, `pool`, `policy`, `mechanics`, and `shape`.
+The object modules are the module paths `node` (the `GraphFuture` node), `pool` (scheduling), and `policy` (`AttemptPolicy`, its validators, and `AttemptPolicy.resolve`). The rest of the implementation lives in the private `sequence_extensions.futures._internal` subpackage, in single-purpose modules whose helpers are static methods on one owner class: `attempt` (`Attempt.report_attempt`, `AttemptClaim` — shared exactly-once attempt bookkeeping for both engines), `thread_attempt` (`ThreadAttempt` — the thread-mode attempt engine for timeout, retries, reporting), `process` (`ProcessAttempt` — the child-process attempt engine with `ProcessAttempt.start` and `ProcessAttempt.node_body`, one `spawn` child per attempt, SIGTERM then SIGKILL, EOF/timeout detection), `child` (`ChildProcess` — child-side IPC, spawn entry point, and termination), `binding` (`PoolBinding` — `wire_node`, `on_dep_done`, `submit_node`, `bind_returned`, `bind_graph` claiming reachable nodes and wiring their dependency callbacks), `chaining` (`Chaining` — `complete_result`, `forward_result`, `forward_process` forwarding returned and process outcomes into a node's future), `lifecycle` (`Lifecycle` — `fire`, `start`, `end` for the `on_start`/`on_error`/`on_end` hooks), `arguments` (`Arguments` — `reject_reserved`, `build_arguments`, `dependencies_of` for reserved names, positional layout, dependency discovery), `settlement` (`Settlement` — `finish_cancelled`, `normalise_exception`, `settle_exception`, `settle_result`, `forward_settlement` for exception normalisation, once-only settlement, result/exception forwarding), `timeout` (`TimedRun.run_with_timeout`), `errors_as_values` (`ErrorValue.wrap`), `containers` (`Containers` — `default_resolve`, `resolve_containers`, `collect`), `fanout` (`Fanout` — `cancel_pending`, `wait_all_ignoring_errors`), `traversal` (`Traversal` — `iter_postorder`, `graph_dependencies`, `reachable_nodes`, `dependency_graph` for the deterministic post-order walk), `errors`. Policy resolution lives on `AttemptPolicy.resolve`; there is no separate `policy_resolution` module. None of the `_internal` modules are importable surface; the public surface is the package root, the umbrella, and the module paths `node`, `pool`, `policy`, `mechanics`, and `shape`.
 
 ## Module: `mechanics`
 
@@ -376,12 +376,13 @@ The object modules are the module paths `node` (the `GraphFuture` node), `pool` 
 mechanics of working with `concurrent.futures.Future`, with no policy, run log,
 or run identity, plus this package's settlement rule so it has exactly one
 importable home. It imports the standard library plus that rule, and nothing
-from `sequence_extensions.flow`. Its eleven names are module-level only and
-listed in `mechanics.__all__`; they are not in the facade `__all__` (which
-stays at six names), the package root, or the umbrella. `normalise_exception`
-and `settle_exception` are re-exported here, and `settle_result` stays here
-rather than in the facade because its receiver is a plain
-`concurrent.futures.Future`.
+from `sequence_extensions.flow`. Its eleven names are module-level aliases to
+their owner static methods and are listed in `mechanics.__all__` (no internal
+owner class is exported from this public surface); they are not in the facade
+`__all__` (which stays at six names), the package root, or the umbrella.
+`normalise_exception` and `settle_exception` are re-exported here, and
+`settle_result` stays here rather than in the facade because its receiver is a
+plain `concurrent.futures.Future`.
 
 
 ### `normalise_exception`
@@ -511,7 +512,8 @@ def wait_all_ignoring_errors(futures) -> None
 
 `sequence_extensions.futures.shape` is a module path: a read-only snapshot of a
 graph's declared and runtime shape, with no policy, executor, or run log. Its three names
-are module-level only and listed in `shape.__all__`; they are not in the facade `__all__`
+are module-level and listed in `shape.__all__` (`snapshot` is an alias to
+`GraphShape.snapshot`); they are not in the facade `__all__`
 (which stays at six names), the package root, or the umbrella.
 
 ### `Edge`

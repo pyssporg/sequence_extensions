@@ -35,32 +35,32 @@ class TimedRun:
             return "error"
         return "ok"
 
+    @staticmethod
+    def run_with_timeout(target, timeout, *, thread_name="futures-timeout") -> "TimedRun":
+        """Run ``target`` on a daemon thread and join it with ``timeout``.
 
-def run_with_timeout(target, timeout, *, thread_name="futures-timeout") -> TimedRun:
-    """Run ``target`` on a daemon thread and join it with ``timeout``.
+        ``timed_out`` when the body outlives the budget, ``error`` when it raised,
+        else ``value``.  The call itself never raises: an error is reported in the
+        result, not propagated.
 
-    ``timed_out`` when the body outlives the budget, ``error`` when it raised,
-    else ``value``.  The call itself never raises: an error is reported in the
-    result, not propagated.
+        A timed-out run cannot stop the thread — a thread cannot be preempted, so
+        the body may still land its side effects after the verdict.  That
+        limitation is why process mode (``process=True`` on a graph node) uses a
+        fresh child per attempt: a child is what a deadline can really kill.
+        """
+        box = {}
 
-    A timed-out run cannot stop the thread — a thread cannot be preempted, so
-    the body may still land its side effects after the verdict.  That
-    limitation is why process mode (``process=True`` on a graph node) uses a
-    fresh child per attempt: a child is what a deadline can really kill.
-    """
-    box = {}
+        def runner():
+            try:
+                box["value"] = target()
+            except BaseException as exc:
+                box["error"] = exc
 
-    def runner():
-        try:
-            box["value"] = target()
-        except BaseException as exc:
-            box["error"] = exc
-
-    thread = threading.Thread(target=runner, name=thread_name, daemon=True)
-    thread.start()
-    thread.join(timeout)
-    if thread.is_alive():
-        return TimedRun(timed_out=True)
-    if "error" in box:
-        return TimedRun(error=box["error"])
-    return TimedRun(value=box.get("value"))
+        thread = threading.Thread(target=runner, name=thread_name, daemon=True)
+        thread.start()
+        thread.join(timeout)
+        if thread.is_alive():
+            return TimedRun(timed_out=True)
+        if "error" in box:
+            return TimedRun(error=box["error"])
+        return TimedRun(value=box.get("value"))

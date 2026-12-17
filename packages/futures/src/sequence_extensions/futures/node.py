@@ -5,31 +5,16 @@ import threading
 import time
 from functools import partial
 
-from ._internal import arguments, lifecycle
-from ._internal.attempt import AttemptClaim, report_attempt
+from ._internal.arguments import Arguments
+from ._internal.attempt import Attempt, AttemptClaim
 from ._internal.errors import AlreadyBoundError, UnboundNodeError
-from ._internal.policy_resolution import resolve_policy
-from ._internal.process import start_process_attempt
-from ._internal.settlement import finish_cancelled, settle_exception
+from ._internal.lifecycle import Lifecycle
+from ._internal.process import ProcessAttempt
+from ._internal.settlement import Settlement
 from ._internal.thread_attempt import ThreadAttempt
+from .policy import AttemptPolicy
 
 __all__ = ["GraphFuture"]
-
-
-def is_dependency(value) -> bool:
-    """Return whether ``value`` is a graph dependency.
-
-    A graph node may depend on another graph node (:class:`GraphFuture`) or
-    a plain :class:`concurrent.futures.Future`.  Edge construction and
-    argument resolution use this predicate; a pool subclass that inspects a
-    node's ``dependencies`` can rely on it to identify them.
-    """
-    return isinstance(value, (GraphFuture, concurrent.futures.Future))
-
-
-def dependency_future(dep):
-    """The underlying ``concurrent.futures.Future`` of a dependency."""
-    return dep.future if isinstance(dep, GraphFuture) else dep
 
 
 class GraphFuture:
@@ -64,6 +49,22 @@ class GraphFuture:
     # The declared function and edges are mutable until a pool claims the node,
     # then frozen: changing them after wiring would silently corrupt scheduling.
     FROZEN_AFTER_BIND = frozenset({"function", "arguments", "dependencies"})
+
+    @staticmethod
+    def is_dependency(value) -> bool:
+        """Return whether ``value`` is a graph dependency.
+
+        A graph node may depend on another graph node (:class:`GraphFuture`) or
+        a plain :class:`concurrent.futures.Future`.  Edge construction and
+        argument resolution use this predicate; a pool subclass that inspects a
+        node's ``dependencies`` can rely on it to identify them.
+        """
+        return isinstance(value, (GraphFuture, concurrent.futures.Future))
+
+    @staticmethod
+    def dependency_future(dep):
+        """The underlying ``concurrent.futures.Future`` of a dependency."""
+        return dep.future if isinstance(dep, GraphFuture) else dep
 
     def __setattr__(self, name, value):
         if name in self.FROZEN_AFTER_BIND and getattr(self, "_bound_pool", None) is not None:
@@ -118,7 +119,7 @@ class GraphFuture:
         else:
             raise TypeError("GraphFuture() missing required argument: 'function'")
 
-        policy = resolve_policy(
+        policy = AttemptPolicy.resolve(
             policy,
             timeout=timeout,
             retries=retries,
@@ -138,8 +139,10 @@ class GraphFuture:
         self.name = getattr(function, "__name__", str(function))
 
         # Keep positional order via integer keys: {0: arg0, 1: arg1, **kwargs}
-        self.arguments = arguments.build_arguments(positional, kwargs)
-        self.dependencies = arguments.dependencies_of(self.arguments, is_dependency)
+        self.arguments = Arguments.build_arguments(positional, kwargs)
+        self.dependencies = Arguments.dependencies_of(
+            self.arguments, GraphFuture.is_dependency
+        )
         self._default_arguments = dict(self.arguments)
 
         self._process = bool(process)
@@ -210,15 +213,17 @@ class GraphFuture:
         keyword name is rejected with ``TypeError``.  Returns ``self``.
         Raises ``AlreadyBoundError`` once a pool claimed the node.
         """
-        arguments.reject_reserved(kwargs)
+        Arguments.reject_reserved(kwargs)
         with self._lock:
             if self._bound_pool is not None:
                 raise AlreadyBoundError(
                     "arguments are read-only after the node is bound to a pool; "
                     "override arguments before binding"
                 )
-            self.arguments = arguments.build_arguments(args, kwargs)
-            self.dependencies = arguments.dependencies_of(self.arguments, is_dependency)
+            self.arguments = Arguments.build_arguments(args, kwargs)
+            self.dependencies = Arguments.dependencies_of(
+                self.arguments, GraphFuture.is_dependency
+            )
         return self
 
     def reset_arguments(self) -> "GraphFuture":
@@ -237,7 +242,9 @@ class GraphFuture:
                     "reset arguments before binding"
                 )
             self.arguments = dict(self._default_arguments)
-            self.dependencies = arguments.dependencies_of(self.arguments, is_dependency)
+            self.dependencies = Arguments.dependencies_of(
+                self.arguments, GraphFuture.is_dependency
+            )
         return self
 
     # ------------------------------------------------------------ #
@@ -326,17 +333,17 @@ class GraphFuture:
             process_attempt = self._active_process if self._process else None
         if claimed is not None:
             attempt, started = claimed
-            report_attempt(
+            Attempt.report_attempt(
                 self._on_attempt, attempt, "cancelled", None, time.monotonic() - started
             )
         if process_attempt is not None:
             process_attempt.cancel()
-        return finish_cancelled(self.future)
+        return Settlement.finish_cancelled(self.future)
 
     def dependency_failed_or_cancelled(self) -> bool:
         """True when a dependency settled with an exception or was cancelled."""
         for dependency in self.dependencies:
-            future = dependency_future(dependency)
+            future = GraphFuture.dependency_future(dependency)
             if future.cancelled():
                 return True
             if future.done() and future.exception() is not None:
@@ -353,7 +360,7 @@ class GraphFuture:
     # ------------------------------------------------------------ #
     def settle_exception(self, exc) -> None:
         """Settle this node's future unless it is already done."""
-        settle_exception(self.future, exc)
+        Settlement.settle_exception(self.future, exc)
 
     def _run(self) -> None:
         """Execute this node on a worker thread and settle ``future``."""
@@ -363,8 +370,8 @@ class GraphFuture:
                 # but before the worker picked it up; do not run side effects.
                 return
             self._started = True
-            self.future.add_done_callback(partial(lifecycle.end, self))
-        lifecycle.start(self)
+            self.future.add_done_callback(partial(Lifecycle.end, self))
+        Lifecycle.start(self)
         try:
             args, kwargs = self.resolve_arguments()
         except BaseException as e:
@@ -376,7 +383,7 @@ class GraphFuture:
             self.settle_exception(e)
             return
         if self._process:
-            start_process_attempt(self, args, kwargs)
+            ProcessAttempt.start(self, args, kwargs)
         else:
             ThreadAttempt(self, args, kwargs).run()
 
@@ -389,11 +396,12 @@ class GraphFuture:
         kw = {k: v for k, v in self.arguments.items() if not isinstance(k, int)}
 
         def materialize(v):
-            return dependency_future(v).result() if is_dependency(v) else v
+            return (
+                GraphFuture.dependency_future(v).result()
+                if GraphFuture.is_dependency(v)
+                else v
+            )
 
         args = [materialize(pos[k]) for k in sorted(pos)]
         kwargs = {k: materialize(v) for k, v in kw.items()}
         return args, kwargs
-
-
-GraphFuture.is_dependency = staticmethod(is_dependency)

@@ -6,6 +6,7 @@ import pytest
 
 from sequence_extensions.flow import FlowExecutor, node
 from sequence_extensions.flow._internal.planning import binding
+from sequence_extensions.flow._internal.planning.binding import PlanBinding
 
 
 def _plan(**parameters):
@@ -63,36 +64,36 @@ def test_bind_inputs_covers_positional_defaults_and_extra_kwargs():
     def fn(a, /, b, c=3, *, d=4, **extra):
         return a, b, c, d, extra
 
-    args, kwargs = binding.bind_inputs(fn, {"a": 1, "b": 2, "d": 9}, reserved="plan")
+    args, kwargs = PlanBinding.bind_inputs(fn, {"a": 1, "b": 2, "d": 9}, reserved="plan")
     assert args == (1, 2, 3)
     assert kwargs == {"d": 9}
 
-    args, kwargs = binding.bind_inputs(lambda **kw: kw, {"plan": 5}, reserved="plan")
+    args, kwargs = PlanBinding.bind_inputs(lambda **kw: kw, {"plan": 5}, reserved="plan")
     assert args == ()
     assert kwargs == {"plan": 5}
 
-    args, kwargs = binding.bind_inputs(lambda **kw: kw, {"x": 1}, reserved="plan")
+    args, kwargs = PlanBinding.bind_inputs(lambda **kw: kw, {"x": 1}, reserved="plan")
     assert (args, kwargs) == ((), {"x": 1})
 
-    args, kwargs = binding.bind_inputs(lambda plan=11: plan, {}, reserved="plan")
+    args, kwargs = PlanBinding.bind_inputs(lambda plan=11: plan, {}, reserved="plan")
     assert (args, kwargs) == ((11,), {})
 
 
 def test_bind_inputs_rejects_reserved_and_unknown_inputs():
     with pytest.raises(ValueError, match="must be positional"):
-        binding.bind_inputs(lambda *, plan: plan, {"plan": 1}, reserved="plan")
+        PlanBinding.bind_inputs(lambda *, plan: plan, {"plan": 1}, reserved="plan")
 
     with pytest.raises(ValueError, match="must be positional"):
-        binding.bind_inputs(lambda *plan: plan, {"plan": (1,)}, reserved="plan")
+        PlanBinding.bind_inputs(lambda *plan: plan, {"plan": (1,)}, reserved="plan")
 
     with pytest.raises(ValueError, match="must be positional"):
-        binding.bind_inputs(lambda **plan: plan, {"plan": 1}, reserved="plan")
+        PlanBinding.bind_inputs(lambda **plan: plan, {"plan": 1}, reserved="plan")
 
     with pytest.raises(ValueError, match="unknown root input"):
-        binding.bind_inputs(lambda x: x, {"x": 1, "nope": 2}, reserved="plan")
+        PlanBinding.bind_inputs(lambda x: x, {"x": 1, "nope": 2}, reserved="plan")
 
     with pytest.raises(ValueError, match="invalid root inputs"):
-        binding.bind_inputs(lambda a, b: (a, b), {"a": 1}, reserved="plan")
+        PlanBinding.bind_inputs(lambda a, b: (a, b), {"a": 1}, reserved="plan")
 
 
 def test_signature_failures_fall_back_to_plain_mapping(monkeypatch):
@@ -100,9 +101,9 @@ def test_signature_failures_fall_back_to_plain_mapping(monkeypatch):
         raise TypeError("no signature")
 
     monkeypatch.setattr(binding.inspect, "signature", boom)
-    assert binding.bind_inputs(lambda x: x, {"x": 1}, reserved="plan") == ((), {"x": 1})
-    assert binding.has_var_keyword(lambda x: x) is False
-    assert binding.signature_param_specs(node(lambda: 1)) == []
+    assert PlanBinding.bind_inputs(lambda x: x, {"x": 1}, reserved="plan") == ((), {"x": 1})
+    assert PlanBinding.has_var_keyword(lambda x: x) is False
+    assert PlanBinding.signature_param_specs(node(lambda: 1)) == []
 
     called = {"n": 0}
 
@@ -117,13 +118,13 @@ def test_signature_failures_fall_back_to_plain_mapping(monkeypatch):
     decoded = {
         "parameters": [{"name": "x", "type": "", "required": False, "default": None, "value": 1}]
     }
-    assert binding.root_inputs_from_plan(node(lambda **kw: kw), decoded) == ((), {"x": 1})
+    assert PlanBinding.root_inputs_from_plan(node(lambda **kw: kw), decoded) == ((), {"x": 1})
 
 
 def test_root_inputs_from_plan_rejects_missing_required():
     decoded = {"parameters": [{"name": "x", "type": "", "required": True, "default": None}]}
     with pytest.raises(ValueError, match="missing required root parameter"):
-        binding.root_inputs_from_plan(node(lambda x: x), decoded)
+        PlanBinding.root_inputs_from_plan(node(lambda x: x), decoded)
 
 
 def test_prepare_plan_rejects_unknown_node_parameter_and_accepts_varkw(tmp_path):
@@ -208,13 +209,13 @@ def test_reachable_node_functions_scans_containers_defaults_and_closure():
         return payload, kw
 
     root = node(helper)
-    found = binding.reachable_node_functions(root)
+    found = PlanBinding.reachable_node_functions(root)
     assert {"leaf1", "leaf2", "leaf3", "leaf4", "twin", "helper"} <= set(found)
 
 
 def test_reachable_node_functions_handles_builtins_and_empty_closure_cells():
     builtin_node = node(len)
-    found = binding.reachable_node_functions(builtin_node)
+    found = PlanBinding.reachable_node_functions(builtin_node)
     assert "len" in found
 
     def outer():
@@ -227,7 +228,7 @@ def test_reachable_node_functions_handles_builtins_and_empty_closure_cells():
         return inner
 
     empty_cell_fn = outer()
-    found = binding.reachable_node_functions(node(empty_cell_fn))
+    found = PlanBinding.reachable_node_functions(node(empty_cell_fn))
     assert any(nf.fn is empty_cell_fn for nf in found.values())
 
 
@@ -244,5 +245,5 @@ def test_reachable_node_functions_visits_global_names_and_nested_codes():
 
         return nested
 
-    found = binding.reachable_node_functions(node(root))
+    found = PlanBinding.reachable_node_functions(node(root))
     assert "referenced" in found

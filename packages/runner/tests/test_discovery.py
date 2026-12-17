@@ -8,7 +8,7 @@ import pytest
 
 from sequence_extensions.flow import node
 from sequence_extensions.flow_runner import find_nodes
-from sequence_extensions.flow_runner._internal.discovery import describe_nodes
+from sequence_extensions.flow_runner._internal.discovery import Discovery
 
 
 def test_duplicate_node_name_for_different_objects_is_rejected():
@@ -33,7 +33,7 @@ def test_describe_nodes_reports_first_docstring_line_and_empty_docstring():
     module = types.ModuleType("docmod")
     module.documented = node(documented)
     module.undocumented = node(undocumented)
-    assert describe_nodes(module) == [
+    assert Discovery.describe_nodes(module) == [
         ("documented", "First line."),
         ("undocumented", ""),
     ]

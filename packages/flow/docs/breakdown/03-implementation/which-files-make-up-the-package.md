@@ -20,14 +20,14 @@ The flow distribution owns one import package at `packages/flow/src/sequence_ext
 the schemas beside it, and the tests and docs beside the package.
 
 - `__init__.py` is the public surface: exactly `node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, `RunLog`.
-- `_internal/graph.py` defines `FlowGraph`, `FlowNode`, identity lookup, policy resolution, invalidation, pruning, `blocked_frontier`/`has_unresolved_nodes`/`dependents`.
-- `_internal/params.py` defines `ParamSpec`, `build_param_specs`, `build_root_specs`, call layout, and `_declared_policy`.
-- `_internal/executor.py` defines `FlowExecutor`, `Run`, construct/resolve/enable_auto_resolve/override/reset_overrides/export_plan/run, cancellation watcher, run-log lifecycle, and the plan load/export bridge.
-- `packages/flow/src/sequence_extensions/flow/_internal/config/options.py:12` holds internal `UNSET`, defaults, validation, and signature helpers.
-- `packages/flow/src/sequence_extensions/flow/_internal/config/context.py:12` holds `FlowContext`, the execution `ContextVar`, `frame_scope`, `execution_scope`, and worker/body markers.
-- `packages/flow/src/sequence_extensions/flow/_internal/planning/document.py:49` builds, validates, loads, decodes, and writes `flow-plan/3` documents.
-- `packages/flow/src/sequence_extensions/flow/_internal/planning/binding.py:53` validates a plan against the root signature and reachable node functions, binds root inputs, and stores per-identity plan entries.
-- `packages/flow/src/sequence_extensions/flow/_internal/planning/schema.py:90` builds the draft 2020-12 schema from plain data.
+- `_internal/graph.py` defines `FlowGraph`, `FlowNode`, `GraphNodes` (`flatten_nodes`, `unique_node_list`, `substitute_refs`), identity lookup, policy resolution, invalidation, pruning, `blocked_frontier`/`has_unresolved_nodes`/`dependents`.
+- `_internal/params.py` defines `ParamSpec` and `Params` (`parent_param_value_ids`, `build_param_specs`, `build_root_specs`, `_declared_policy`), call layout.
+- `_internal/executor.py` defines `FlowExecutor` (`_validated_policy_mapping` and the graph operations), `Run`, construct/resolve/enable_auto_resolve/override/reset_overrides/export_plan/run, cancellation watcher, run-log lifecycle, and the plan load/export bridge.
+- `packages/flow/src/sequence_extensions/flow/_internal/config/options.py:12` holds internal `Unset` (`get_unset` alias), defaults, and `OptionChecks` validation/signature helpers.
+- `packages/flow/src/sequence_extensions/flow/_internal/config/context.py:12` holds `FlowContext`, the execution `ContextVar`, and `Context` (`frame_scope`, `execution_scope`, accessors, worker/body markers).
+- `packages/flow/src/sequence_extensions/flow/_internal/planning/document.py:29` defines `PlanDocument`, which builds, validates, loads, decodes, and writes `flow-plan/3` documents.
+- `packages/flow/src/sequence_extensions/flow/_internal/planning/binding.py:10` defines `PlanBinding`, which validates a plan against the root signature and reachable node functions, binds root inputs, and stores per-identity plan entries.
+- `packages/flow/src/sequence_extensions/flow/_internal/planning/schema.py:25` defines `PlanSchema` (`plan_schema` alias), which builds the draft 2020-12 schema from plain data.
 - `packages/flow/src/sequence_extensions/schemas/flow-plan-3.schema.json:1` is the checked-in normative schema, shipped as package data.
 
 Execution helpers and recording modules are (Execution and recording modules) `INFO-063`.

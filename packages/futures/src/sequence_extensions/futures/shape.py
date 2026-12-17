@@ -22,7 +22,7 @@ before the returned edge of the same node.  A cyclic graph raises
 from dataclasses import dataclass
 from typing import Literal
 
-from ._internal.traversal import graph_dependencies, iter_postorder
+from ._internal.traversal import Traversal
 from .node import GraphFuture
 
 __all__ = [
@@ -62,28 +62,31 @@ class GraphShape:
             dependents.setdefault(edge.target, []).append(edge.source)
         return {target: tuple(sources) for target, sources in dependents.items()}
 
-
-def _successors(node: GraphFuture):
-    returned = node._returned_future
-    if returned is None:
-        return graph_dependencies(node)
-    return graph_dependencies(node) + (returned,)
-
-
-def snapshot(roots) -> GraphShape:
-    """
-    Return the shape of the graph rooted at ``roots``.
-
-    ``roots`` is a single ``GraphFuture`` or an iterable of root nodes, walked
-    in order.  Raises ``CycleError`` on a cyclic graph.
-    """
-    root_nodes = (roots,) if isinstance(roots, GraphFuture) else tuple(roots)
-    nodes = tuple(iter_postorder(root_nodes, _successors))
-    edges = []
-    for node in nodes:
-        for dep in graph_dependencies(node):
-            edges.append(Edge(node, dep, "declared"))
+    @staticmethod
+    def _successors(node: GraphFuture):
         returned = node._returned_future
-        if returned is not None:
-            edges.append(Edge(node, returned, "returned"))
-    return GraphShape(root_nodes, nodes, tuple(edges))
+        if returned is None:
+            return Traversal.graph_dependencies(node)
+        return Traversal.graph_dependencies(node) + (returned,)
+
+    @staticmethod
+    def snapshot(roots) -> "GraphShape":
+        """
+        Return the shape of the graph rooted at ``roots``.
+
+        ``roots`` is a single ``GraphFuture`` or an iterable of root nodes, walked
+        in order.  Raises ``CycleError`` on a cyclic graph.
+        """
+        root_nodes = (roots,) if isinstance(roots, GraphFuture) else tuple(roots)
+        nodes = tuple(Traversal.iter_postorder(root_nodes, GraphShape._successors))
+        edges = []
+        for node in nodes:
+            for dep in Traversal.graph_dependencies(node):
+                edges.append(Edge(node, dep, "declared"))
+            returned = node._returned_future
+            if returned is not None:
+                edges.append(Edge(node, returned, "returned"))
+        return GraphShape(root_nodes, nodes, tuple(edges))
+
+
+snapshot = GraphShape.snapshot

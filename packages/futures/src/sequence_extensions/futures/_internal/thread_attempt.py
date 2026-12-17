@@ -2,9 +2,9 @@
 
 import time
 
-from .attempt import report_attempt
-from .chaining import complete_result
-from .timeout import run_with_timeout
+from .attempt import Attempt
+from .chaining import Chaining
+from .timeout import TimedRun
 
 
 class ThreadAttempt:
@@ -37,13 +37,17 @@ class ThreadAttempt:
             if finished is not None:
                 attempt_n, _ = finished
                 if cancelled:
-                    report_attempt(node._on_attempt, attempt_n, "cancelled", None, duration)
+                    Attempt.report_attempt(
+                        node._on_attempt, attempt_n, "cancelled", None, duration
+                    )
                 else:
-                    report_attempt(node._on_attempt, attempt_n, status, error, duration)
+                    Attempt.report_attempt(
+                        node._on_attempt, attempt_n, status, error, duration
+                    )
             if self.is_cancelled():
                 return
             if status == "ok":
-                complete_result(node, value)
+                Chaining.complete_result(node, value)
                 return
             if attempt == total:
                 node.settle_exception(error)
@@ -59,7 +63,7 @@ class ThreadAttempt:
         """Run one attempt; return ``(status, error, value)``."""
         node = self.node
         if node._timeout is not None:
-            outcome = run_with_timeout(
+            outcome = TimedRun.run_with_timeout(
                 lambda: node.function(*self.args, **self.kwargs),
                 node._timeout,
                 thread_name="graph-attempt",

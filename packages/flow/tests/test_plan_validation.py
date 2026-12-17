@@ -7,12 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from sequence_extensions.flow._internal.planning.document import (
-    decode_plan,
-    decode_value,
-    load_plan_document,
-    validate_plan_document,
-)
+from sequence_extensions.flow._internal.planning.document import PlanDocument
 
 
 def _param(name="x"):
@@ -48,7 +43,7 @@ def test_valid_document_with_node_and_edge_is_returned():
         nodes=[_node(0), _node(1, "other")],
         edges=[{"from": 0, "to": 1, "param": "x"}],
     )
-    assert validate_plan_document(doc) is doc
+    assert PlanDocument.validate_plan_document(doc) is doc
 
 
 @pytest.mark.parametrize(
@@ -174,7 +169,7 @@ def test_invalid_documents_are_rejected(mutate, match):
     doc = _document(parameters=[_param()], nodes=[_node()])
     mutate(doc)
     with pytest.raises(ValueError, match=match):
-        validate_plan_document(doc)
+        PlanDocument.validate_plan_document(doc)
 
 
 def _strip_node():
@@ -185,40 +180,40 @@ def _strip_node():
 
 def test_non_dict_document_is_rejected():
     with pytest.raises(ValueError, match="document must be an object"):
-        validate_plan_document([])
+        PlanDocument.validate_plan_document([])
 
 
 def test_load_plan_document_dict_path_and_errors(tmp_path):
     doc = _document()
-    assert load_plan_document(doc) is doc
+    assert PlanDocument.load_plan_document(doc) is doc
 
     path = tmp_path / "plan.json"
     path.write_text(json.dumps(doc), encoding="utf-8")
-    assert load_plan_document(path) == doc
+    assert PlanDocument.load_plan_document(path) == doc
 
     with pytest.raises(ValueError, match="cannot read plan document"):
-        load_plan_document(tmp_path / "missing.json")
+        PlanDocument.load_plan_document(tmp_path / "missing.json")
 
     bad = tmp_path / "bad.json"
     bad.write_text("{not json", encoding="utf-8")
     with pytest.raises(ValueError, match="not valid JSON"):
-        load_plan_document(bad)
+        PlanDocument.load_plan_document(bad)
 
     array = tmp_path / "array.json"
     array.write_text("[1, 2]", encoding="utf-8")
     with pytest.raises(ValueError, match="must be a JSON object"):
-        load_plan_document(array)
+        PlanDocument.load_plan_document(array)
 
     with pytest.raises(TypeError, match="plan must be"):
-        load_plan_document(123)
+        PlanDocument.load_plan_document(123)
 
 
 def test_decode_value_and_plan_decode_path_objects():
     encoded = {"path": "data/case.csv", "sha256": "abc"}
-    assert decode_value(encoded, "Path") == Path("data/case.csv")
-    assert decode_value(encoded, "") == Path("data/case.csv")
-    assert decode_value(encoded, "int") == encoded
-    assert decode_value({"path": "x"}, "Path") == {"path": "x"}
+    assert PlanDocument.decode_value(encoded, "Path") == Path("data/case.csv")
+    assert PlanDocument.decode_value(encoded, "") == Path("data/case.csv")
+    assert PlanDocument.decode_value(encoded, "int") == encoded
+    assert PlanDocument.decode_value({"path": "x"}, "Path") == {"path": "x"}
 
     doc = _document(
         parameters=[{**_param("file"), "type": "Path", "default": encoded, "value": encoded}],
@@ -227,7 +222,7 @@ def test_decode_value_and_plan_decode_path_objects():
     doc["nodes"][0]["params"] = [
         {**_param("file"), "type": "Path", "default": encoded, "value": encoded}
     ]
-    decoded = decode_plan(doc)
+    decoded = PlanDocument.decode_plan(doc)
     assert decoded["parameters"][0]["default"] == Path("data/case.csv")
     assert decoded["parameters"][0]["value"] == Path("data/case.csv")
     assert decoded["nodes"][0]["params"][0]["default"] == Path("data/case.csv")

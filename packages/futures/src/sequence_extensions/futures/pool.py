@@ -5,8 +5,8 @@ import concurrent.futures
 import threading
 import weakref
 
-from ._internal import binding
-from .mechanics import cancel_pending
+from ._internal.binding import PoolBinding
+from ._internal.fanout import Fanout
 from .node import GraphFuture
 
 __all__ = ["GraphPool"]
@@ -14,16 +14,6 @@ __all__ = ["GraphPool"]
 # Every GraphPool still alive, so the atexit handler can shut down lazily
 # created executors of pools used without ``with``.
 LIVE_POOLS = weakref.WeakSet()
-
-
-def shutdown_live_pools() -> None:
-    """Idempotently shut down the executors of all live pools (atexit hook)."""
-    for pool in list(LIVE_POOLS):
-        if pool._executor is not None:
-            pool._executor.shutdown(wait=True, cancel_futures=True)
-
-
-atexit.register(shutdown_live_pools)
 
 
 class GraphPool:
@@ -48,6 +38,13 @@ class GraphPool:
     that settled with an exception, or was itself cancelled, is cancelled
     rather than submitted.  The executor's worker pool bounds concurrency.
     """
+
+    @staticmethod
+    def shutdown_live_pools() -> None:
+        """Idempotently shut down the executors of all live pools (atexit hook)."""
+        for pool in list(LIVE_POOLS):
+            if pool._executor is not None:
+                pool._executor.shutdown(wait=True, cancel_futures=True)
 
     def __init__(self, max_workers: int | None = 16):
         """Create a pool; the executor is created lazily on first use."""
@@ -110,7 +107,7 @@ class GraphPool:
             self._shutdown = True
             nodes = list(self._nodes)
             executor = self._executor
-        cancel_pending(node.future for node in nodes)
+        Fanout.cancel_pending(node.future for node in nodes)
         if executor is not None:
             executor.shutdown(wait=True, cancel_futures=True)
             with self._bind_lock:
@@ -167,18 +164,18 @@ class GraphPool:
     ) -> None:
         """Walk the dependency graph (post-order) and wire every node.
 
-        Delegates to ``_internal.binding.bind_graph``; see that function for
+        Delegates to ``PoolBinding.bind_graph``; see that method for
         the cycle-detection, serialization, and claim-only rules.
         """
-        binding.bind_graph(self, graph_future, source=source, dispatch=dispatch)
+        PoolBinding.bind_graph(self, graph_future, source=source, dispatch=dispatch)
 
     def wire_node(self, node: GraphFuture, *, dispatch=True) -> None:
         """Claim ``node`` for this pool and queue it once its dependencies finish.
 
-        Delegates to ``_internal.binding.wire_node``; kept as a method so a
+        Delegates to ``PoolBinding.wire_node``; kept as a method so a
         subclass or test can patch the per-node claim step.
         """
-        binding.wire_node(self, node, dispatch=dispatch)
+        PoolBinding.wire_node(self, node, dispatch=dispatch)
 
     def schedule_node(self, node: GraphFuture) -> None:
         """Hand a ready ``node`` to this pool's executor (dispatch base method).
@@ -219,3 +216,6 @@ class GraphPool:
         :meth:`schedule_node`.
         """
         executor.submit(node._run)
+
+
+atexit.register(GraphPool.shutdown_live_pools)
