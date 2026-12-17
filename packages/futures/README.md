@@ -11,7 +11,8 @@ thread pool once their dependencies complete. It supports dependency-ordered
 evaluation, chained returned work, bounded result inspection, failure and
 cancellation ownership, static and resolved
 graph-shape viewing as text or plain data, step lifecycle observation, per-step
-attempt bounds, and named argument override with selective subtree re-run. Code
+attempt bounds, named argument override, and selective re-evaluation of only the
+changed step and its dependents. Code
 lives in [`src/sequence_extensions/futures/`](src/sequence_extensions/futures/);
 the package root re-exports nine names, including `GraphFuture`, `GraphPool`,
 `AttemptPolicy`, `Edge`, `GraphShape`, and `snapshot`; `GraphFuture` also
@@ -64,8 +65,9 @@ A node built with `process=True` runs each attempt in a fresh child process — 
 
 This package is the engine's substrate and a product of its own. It makes
 futures usable: dependency ordering, a bounded attempt in a child process,
-result forwarding, cycle detection, settling, graph-shape inspection, and
-named override with selective subtree re-run, over ordinary functions. It
+result forwarding, cycle detection, settling, graph-shape inspection, named
+input override, and selective re-evaluation of only the changed step and its
+dependents, over ordinary functions. It
 imports and declares no sibling, and it keeps no run record. The layer order and
 the one-way rule live in the [architecture document](/docs/architecture.md); the
 mechanics in the [futures library internals](docs/breakdown/02-architecture/graph-substrate.md).

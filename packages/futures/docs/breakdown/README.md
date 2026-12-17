@@ -7,8 +7,8 @@ thread pool; a node built with `process=True` runs each attempt in a child proce
 The library supports dependency-ordered evaluation, chained returned work,
 bounded result inspection, failure and cancellation ownership, static and
 resolved graph-shape viewing as text or
-plain data, lifecycle observation, attempt bounds, and named input override
-with selective rerun of only affected steps. The library is the engine's
+plain data, lifecycle observation, attempt bounds, named input override, and
+selective re-evaluation of only the changed step and its dependents. The library is the engine's
 substrate and a product of its own, with zero runtime dependencies and no
 sibling import or declaration; the layer order and the one-way rule live in the
 repository architecture document. The package is imported as

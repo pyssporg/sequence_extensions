@@ -10,7 +10,7 @@ def _forty_one_plus_one():
     return 42
 
 
-def test_lifecycle_callbacks_fire_once_in_order_on_success():
+def test_lifecycle_callbacks_fire_once_in_order_on_success():  # CP-089
     events = []
     node = GraphFuture(
         lambda: events.append("body") or 7,
@@ -22,7 +22,7 @@ def test_lifecycle_callbacks_fire_once_in_order_on_success():
     assert events == [("start", False), "body", ("end", True)]
 
 
-def test_lifecycle_callbacks_fire_error_then_end_on_exception():
+def test_lifecycle_callbacks_fire_error_then_end_on_exception():  # CP-089
     events = []
     boom = RuntimeError("boom")
 
@@ -40,7 +40,7 @@ def test_lifecycle_callbacks_fire_error_then_end_on_exception():
     assert events == ["start", ("error", boom), "end"]
 
 
-def test_lifecycle_callbacks_swallow_hook_exceptions():
+def test_lifecycle_callbacks_swallow_hook_exceptions():  # CP-089
     def boom(n):
         raise RuntimeError("hook exploded")
 
@@ -48,14 +48,14 @@ def test_lifecycle_callbacks_swallow_hook_exceptions():
     assert node.run() == 1
 
 
-def test_lifecycle_callbacks_do_not_fire_for_pending_cancelled_node():
+def test_lifecycle_callbacks_do_not_fire_for_pending_cancelled_node():  # CP-089
     events = []
     node = GraphFuture(lambda: events.append("body"), on_start=lambda n: events.append("start"))
     node.cancel()
     assert events == []
 
 
-def test_lifecycle_callbacks_fire_on_end_without_error_when_cancelled_after_start():
+def test_lifecycle_callbacks_fire_on_end_without_error_when_cancelled_after_start():  # CP-089
     events = []
 
     def body():
@@ -72,7 +72,7 @@ def test_lifecycle_callbacks_fire_on_end_without_error_when_cancelled_after_star
     assert events == []
 
 
-def test_override_arguments_recomputes_dependencies():
+def test_override_arguments_recomputes_dependencies():  # CP-091
     dep = GraphFuture(lambda: 5)
     node = GraphFuture(lambda x: x * 2, 1, dep)
     assert node.dependencies == [dep]
@@ -84,7 +84,7 @@ def test_override_arguments_recomputes_dependencies():
         assert pool.result(node) == 14
 
 
-def test_override_arguments_wholesale_replacement():
+def test_override_arguments_wholesale_replacement():  # CP-091
     node = GraphFuture(lambda x, y: x + y, 1, 2)
     node.override_arguments(y=20, x=10)
     assert node.arguments == {"y": 20, "x": 10}
@@ -92,13 +92,13 @@ def test_override_arguments_wholesale_replacement():
     assert node.run() == 30
 
 
-def test_override_arguments_rejects_reserved_names():
+def test_override_arguments_rejects_reserved_names():  # CP-091
     node = GraphFuture(lambda x: x, 1)
     with pytest.raises(TypeError, match="reserved"):
         node.override_arguments(timeout=1)
 
 
-def test_override_arguments_refuses_after_bind():
+def test_override_arguments_refuses_after_bind():  # CP-091
     node = GraphFuture(lambda x: x, 1)
     with GraphPool(max_workers=1) as pool:
         pool.bind(node)
@@ -106,7 +106,7 @@ def test_override_arguments_refuses_after_bind():
             node.override_arguments(2)
 
 
-def test_reset_arguments_restores_construction_arguments():
+def test_reset_arguments_restores_construction_arguments():  # CP-091
     node = GraphFuture(lambda x, y: x + y, 1, y=2)
     node.override_arguments(10, y=20)
     assert node.arguments == {0: 10, "y": 20}
@@ -115,7 +115,7 @@ def test_reset_arguments_restores_construction_arguments():
     assert node.run() == 3
 
 
-def test_reset_arguments_recomputes_dependencies():
+def test_reset_arguments_recomputes_dependencies():  # CP-091
     dep = GraphFuture(lambda: 5)
     node = GraphFuture(lambda x: x * 2, dep)
     assert node.dependencies == [dep]
@@ -128,7 +128,7 @@ def test_reset_arguments_recomputes_dependencies():
         assert pool.result(node) == 10
 
 
-def test_reset_arguments_refuses_after_bind():
+def test_reset_arguments_refuses_after_bind():  # CP-091
     node = GraphFuture(lambda x: x, 1)
     with GraphPool(max_workers=1) as pool:
         pool.bind(node)

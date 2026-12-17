@@ -25,12 +25,10 @@ Embedding tools want per-step signals — a heartbeat for long steps, a metric p
 
 1. A step that runs reports start before its body and settlement after it settles, once in that order.
 2. On failure, the failure observation carries the failure and fires immediately before the settlement observation.
-3. A step cancelled before it starts reports no observations; the test evidence does not cover a step cancelled after it starts, so this leaf makes no claim about that case.
+3. A step cancelled before it starts reports no observations; a step cancelled after it starts is outside this promise, so this leaf makes no claim about that case.
 4. Observations are delivered per step execution without editing or wrapping the step body.
 5. An observer that raises does not break the run or change the step's outcome.
 
-**The evidence** is `packages/futures/tests/test_lifecycle.py:13` (`test_lifecycle_callbacks_fire_once_in_order_on_success`), `:25` (`test_lifecycle_callbacks_fire_error_then_end_on_exception`), `:43` (`test_lifecycle_callbacks_swallow_hook_exceptions`), and `:51` (`test_lifecycle_callbacks_do_not_fire_for_pending_cancelled_node`). The test at `:58` (`test_lifecycle_callbacks_fire_on_end_without_error_when_cancelled_after_start`) actually cancels before the run and asserts no observations, so post-start cancellation reporting has no evidence. Re-observation of a step re-run after an input change is not tested.
+**Where it fits.** What a failure observation means is (Decide what a failure does) `CP-076`; per-attempt outcome and duration reports are (Declare a step's attempt bound) `CP-090`; a step that runs again after a change is (Re-evaluate only the changed step and its dependents) `CP-092`.
 
-**Where it fits.** What a failure observation means is (Decide what a failure does) `CP-076`; per-attempt outcome and duration reports are (Declare a step's attempt bound) `CP-090`; a step that runs again after a change is (Change one input and re-run only affected steps) `CP-091`.
-
-**Where it strains.** Observations are notifications, not controls: they cannot cancel, retry, or rewrite a step. Delivery does not make the run wait for an observer, and an observer's failure is swallowed silently — a failing observer is the observer's problem, not the run's. Post-start cancellation and re-observation after re-execution are not proven by the suite.
+**Where it strains.** Observations are notifications, not controls: they cannot cancel, retry, or rewrite a step. Delivery does not make the run wait for an observer, and an observer's failure is swallowed silently — a failing observer is the observer's problem, not the run's. Post-start cancellation and re-observation after re-execution are not yet promised.

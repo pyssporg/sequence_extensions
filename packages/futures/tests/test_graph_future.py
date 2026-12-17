@@ -77,7 +77,7 @@ def test_nested_future_one_nest_3():
         assert nested_future_1_result == 5
 
 
-def test_nested_future_multinested():
+def test_nested_future_multinested():  # CP-067
     """Run with multinested, GraphFuture returned from first node"""
     with GraphPool(max_workers=6) as executor:
         future_1 = GraphFuture(fn_3, 5, 5)
@@ -86,7 +86,7 @@ def test_nested_future_multinested():
         assert res == 10
 
 
-def test_nested_future_multinested_2():
+def test_nested_future_multinested_2():  # CP-067
     """Run with multinested, GraphFuture returned from second node"""
     with GraphPool(max_workers=6) as executor:
         future_1 = GraphFuture(fn_2, 5, 5)
@@ -108,7 +108,7 @@ def test_nested_future_chaining_keeps_node_identity():
         assert future_1.function == fn_3
 
 
-def test_nested_future_split():
+def test_nested_future_split():  # CP-066
     """Split graph: 6 nodes in 3 dependency layers.
 
     Layer 1 (leaves): fn_1(5,4)=5, fn_1(2,4)=2, fn_2(2,4)=4, fn_2(4,8)=8
@@ -137,7 +137,7 @@ def test_nested_future_split():
         assert dependency_result == 8
 
 
-def test_diamond_graph_shared_dependency():
+def test_diamond_graph_shared_dependency():  # CP-066
     """Diamond: two parents share one dependency; the shared node runs once."""
     calls = []
 
@@ -163,7 +163,7 @@ def test_diamond_graph_shared_dependency():
         assert len(calls) == 1  # shared dependency executed exactly once
 
 
-def test_exception():
+def test_exception():  # CP-068, CP-076
     """A node whose fn raises: the exception propagates from result()."""
     with GraphPool(max_workers=6) as executor:
         future_1 = GraphFuture(fn_exception, 45)
@@ -175,7 +175,7 @@ def test_exception():
         assert future_1.succeeded() is False
 
 
-def test_unbound_node_fn_never_called():
+def test_unbound_node_fn_never_called():  # CP-066
     """A node that is never bound to a pool never has its fn invoked."""
     called = []
 
@@ -254,7 +254,7 @@ def test_pool_rejects_invalid_max_workers():
         GraphPool(max_workers=True)
 
 
-def test_pool_result_timeout_param():
+def test_pool_result_timeout_param():  # CP-068
     """GraphPool.result(graph_future, wait_timeout=None) — wait_timeout exists and works."""
     with GraphPool(max_workers=2) as p:
         gf = GraphFuture(lambda: (time.sleep(0.2), 42)[1])
@@ -300,7 +300,7 @@ def test_bind_submits_ready_leaves():
         assert gf.result(wait_timeout=2) == 7
 
 
-def test_bind_is_idempotent():
+def test_bind_is_idempotent():  # CP-066, CP-068
     """Binding twice does not run the node twice."""
     calls = []
 
@@ -359,7 +359,7 @@ def test_pool_shutdown_with_pending_nodes():
         pending.result()
 
 
-def test_chained_inner_future_raising():
+def test_chained_inner_future_raising():  # CP-067, CP-076
     """A chained inner future that raises: the exception propagates to the
     outer node."""
 
@@ -378,7 +378,7 @@ def test_chained_inner_future_raising():
         assert outer.succeeded() is False
 
 
-def test_body_may_return_a_plain_future():
+def test_body_may_return_a_plain_future():  # CP-067
     """A returned plain future is joined without a worker waiting on it."""
     inner = Future()
     inner.set_result(7)
@@ -387,7 +387,7 @@ def test_body_may_return_a_plain_future():
         assert p.result(node, wait_timeout=5) == 7
 
 
-def test_chained_inner_cycle_outer_settles():
+def test_chained_inner_cycle_outer_settles():  # CP-067
     """A chained inner future that is cyclic (the fn returns the outer node
     itself): the outer settles with ValueError, no hang."""
     outer = None
@@ -419,7 +419,7 @@ def test_pool_cycle_detection_whitebox():
         assert p.result(fresh) == 7
 
 
-def test_pool_cycle_detection_public_path():
+def test_pool_cycle_detection_public_path():  # CP-066
     """Public-path cycle: a node that depends on itself (via post-hoc
     mutation) raises ValueError without deadlock."""
     a = GraphFuture(lambda: 1)
@@ -430,7 +430,7 @@ def test_pool_cycle_detection_public_path():
             p.result(a)
 
 
-def test_bind_graph_dedup():
+def test_bind_graph_dedup():  # CP-066
     """White-box: calling pool.result twice keeps _nodes length stable
     (bind_graph dedups nodes)."""
     with GraphPool(max_workers=2) as p:
@@ -442,7 +442,7 @@ def test_bind_graph_dedup():
         assert len(p._nodes) == first_len
 
 
-def test_double_wire_double_submit_idempotent():
+def test_double_wire_double_submit_idempotent():  # CP-066
     """Rebinding a graph twice does not double-run its node bodies."""
     calls = []
 
@@ -461,7 +461,7 @@ def test_double_wire_double_submit_idempotent():
         assert len(calls) == 1
 
 
-def test_succeeded_false_after_exception():
+def test_succeeded_false_after_exception():  # CP-068, CP-076
     gf = GraphFuture(fn_exception, 1)
     with GraphPool(max_workers=2) as p:
         with pytest.raises(RuntimeError):
@@ -491,7 +491,7 @@ def test_set_name():
     assert gf.name == "my_node"
 
 
-def test_succeeded():
+def test_succeeded():  # CP-068
     gf = GraphFuture(lambda: 1)
     assert gf.succeeded() is False
     with GraphPool(max_workers=2) as p:
@@ -505,7 +505,7 @@ def test_str_repr_contain_name():
     assert "my_node" in repr(gf)
 
 
-def test_future_passthroughs():
+def test_future_passthroughs():  # CP-068
     with GraphPool(max_workers=2) as p:
         gf = GraphFuture(lambda: 42)
         assert gf.done() is False
@@ -555,7 +555,7 @@ def test_pool_reentrant_enter_raises():
             pass
 
 
-def test_multi_dependency_node():
+def test_multi_dependency_node():  # CP-066
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda: 2)
     c = GraphFuture(lambda x, y: x + y, a, b)
@@ -563,7 +563,7 @@ def test_multi_dependency_node():
         assert p.result(c) == 3
 
 
-def test_result_timeout():
+def test_result_timeout():  # CP-068
     """Deterministic timeout test: worker signals it started, then blocks on
     an Event; the timeout must raise while the future is provably pending."""
     started = threading.Event()
@@ -588,7 +588,7 @@ def test_result_timeout():
         assert gf.result(wait_timeout=5) == 42
 
 
-def test_dependent_of_a_failed_node_is_cancelled():
+def test_dependent_of_a_failed_node_is_cancelled():  # CP-076
     """A dependent of a failed node is cancelled; its body never runs."""
     ran = []
 
@@ -623,7 +623,7 @@ def test_dependent_of_a_failed_node_is_cancelled():
     assert ran == []
 
 
-def test_cancellation_is_transitive_across_a_chain():
+def test_cancellation_is_transitive_across_a_chain():  # CP-076
     """Cancellation propagates through every downstream dependent."""
     ran = []
 
@@ -653,7 +653,7 @@ def test_cancellation_is_transitive_across_a_chain():
     assert ran == []
 
 
-def test_failure_does_not_cancel_independent_siblings():
+def test_failure_does_not_cancel_independent_siblings():  # CP-076
     """A failed node cancels its dependents but not unrelated work."""
     with GraphPool(max_workers=2) as p:
         failed = GraphFuture(_instantly_raises)
@@ -669,7 +669,7 @@ def test_failure_does_not_cancel_independent_siblings():
             dependent.result(wait_timeout=2)
 
 
-def test_cancelled_dependent_read_raises_cancelled_error():
+def test_cancelled_dependent_read_raises_cancelled_error():  # CP-068, CP-076
     """Both the node read and the pool read raise CancelledError, never hang."""
     with GraphPool(max_workers=2) as p:
         failed = GraphFuture(_instantly_raises)
@@ -697,7 +697,7 @@ class _ConstructOnlyPool(GraphPool):
         self.dispatched.append(node)
 
 
-def test_construct_only_subclass_inherits_dependency_cancellation():
+def test_construct_only_subclass_inherits_dependency_cancellation():  # CP-076
     """A dispatch subclass reaches the rule through the pool's submit seam."""
     failed = GraphFuture(lambda: 1)
     failed.future.set_exception(RuntimeError("boom"))

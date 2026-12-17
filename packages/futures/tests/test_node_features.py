@@ -77,7 +77,7 @@ def _wait_for_path(path, timeout=10.0):
 # ---------------------------------------------------------------- #
 # Thread mode: retries, timeout, reporting
 # ---------------------------------------------------------------- #
-def test_thread_retries_end_in_success():
+def test_thread_retries_end_in_success():  # CP-090
     calls = []
 
     def flaky():
@@ -92,7 +92,7 @@ def test_thread_retries_end_in_success():
     assert len(calls) == 3
 
 
-def test_thread_timeout_is_per_attempt_and_retries():
+def test_thread_timeout_is_per_attempt_and_retries():  # CP-090
     calls = []
 
     def slow_first():
@@ -107,7 +107,7 @@ def test_thread_timeout_is_per_attempt_and_retries():
     assert len(calls) == 2
 
 
-def test_thread_timeout_exhausted_raises_timeout_error():
+def test_thread_timeout_exhausted_raises_timeout_error():  # CP-090
     def slow():
         time.sleep(0.3)
         return "late"
@@ -118,7 +118,7 @@ def test_thread_timeout_exhausted_raises_timeout_error():
             pool.result(node, wait_timeout=5)
 
 
-def test_thread_on_attempt_reports_each_attempt_and_status():
+def test_thread_on_attempt_reports_each_attempt_and_status():  # CP-090
     events = []
     calls = []
 
@@ -166,14 +166,14 @@ def test_thread_on_attempt_callback_exception_is_swallowed():
 # ---------------------------------------------------------------- #
 # Process mode: retries, timeout, returned future
 # ---------------------------------------------------------------- #
-def test_process_retries_end_in_success(tmp_path):
+def test_process_retries_end_in_success(tmp_path):  # CP-090
     counter = tmp_path / "attempts"
     with GraphPool(max_workers=1) as pool:
         node = GraphFuture(_flaky, str(counter), 3, process=True, retries=2)
         assert pool.result(node, wait_timeout=30) == 3
 
 
-def test_process_timeout_kills_child_and_retries_per_attempt(tmp_path):
+def test_process_timeout_kills_child_and_retries_per_attempt(tmp_path):  # CP-090
     counter = tmp_path / "attempts"
     events = []
     with GraphPool(max_workers=1) as pool:
@@ -192,7 +192,7 @@ def test_process_timeout_kills_child_and_retries_per_attempt(tmp_path):
     assert multiprocessing.active_children() == []
 
 
-def test_process_timeout_exhausted_raises_timeout_error(tmp_path):
+def test_process_timeout_exhausted_raises_timeout_error(tmp_path):  # CP-090
     marker = tmp_path / "finished"
     with GraphPool(max_workers=1) as pool:
         node = GraphFuture(_sleep_then_mark, 5.0, str(marker), process=True, timeout=0.2)
@@ -214,7 +214,7 @@ def test_process_on_attempt_callback_exception_is_swallowed(tmp_path):
         assert pool.result(node, wait_timeout=30) == 2
 
 
-def test_process_returned_future_is_a_clear_type_error():
+def test_process_returned_future_is_a_clear_type_error():  # CP-067
     with GraphPool(max_workers=1) as pool:
         node = GraphFuture(_returns_future, process=True)
         with pytest.raises(TypeError, match="not a future"):
@@ -328,7 +328,7 @@ def test_cancel_after_done_returns_false():
         assert node.result() == 5
 
 
-def test_retry_delay_wait_wakes_on_cancel_thread_mode():
+def test_retry_delay_wait_wakes_on_cancel_thread_mode():  # CP-090
     first_error = threading.Event()
 
     def always_fails():
@@ -349,7 +349,7 @@ def test_retry_delay_wait_wakes_on_cancel_thread_mode():
         assert node.cancelled() is True
 
 
-def test_retry_delay_wait_wakes_on_cancel_process_mode():
+def test_retry_delay_wait_wakes_on_cancel_process_mode():  # CP-090
     first_error = threading.Event()
 
     def report(attempt, status, error, duration):
@@ -392,7 +392,7 @@ def test_retry_delay_wait_wakes_on_cancel_process_mode():
         {"retry_delay": float("inf")},
     ],
 )
-def test_graph_future_invalid_attempt_policy_is_rejected(kwargs):
+def test_graph_future_invalid_attempt_policy_is_rejected(kwargs):  # CP-090
     with pytest.raises(ValueError):
         GraphFuture(_add, 1, 2, **kwargs)
 

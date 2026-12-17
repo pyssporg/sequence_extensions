@@ -7,7 +7,7 @@ import pytest
 from sequence_extensions.futures import CycleError, GraphFuture, GraphPool, shape
 
 
-def test_shape_declared_graph_reports_postorder_nodes_and_edges():
+def test_shape_declared_graph_reports_postorder_nodes_and_edges():  # CP-088
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda: 2)
     c = GraphFuture(lambda x, y: x + y, a, b)
@@ -21,7 +21,7 @@ def test_shape_declared_graph_reports_postorder_nodes_and_edges():
     assert snapshot.dependents == {a: (c,), b: (c,)}
 
 
-def test_shape_over_multiple_roots_preserves_argument_order():
+def test_shape_over_multiple_roots_preserves_argument_order():  # CP-088
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda: 2)
     snapshot = shape.snapshot([a, b])
@@ -30,7 +30,7 @@ def test_shape_over_multiple_roots_preserves_argument_order():
     assert snapshot.edges == ()
 
 
-def test_shape_omits_plain_future_dependencies():
+def test_shape_omits_plain_future_dependencies():  # CP-088
     dep = concurrent.futures.Future()
     dep.set_result(1)
     node = GraphFuture(lambda x: x, dep)
@@ -40,7 +40,7 @@ def test_shape_omits_plain_future_dependencies():
     assert snapshot.dependents == {}
 
 
-def test_shape_records_returned_graph_futures_after_run():
+def test_shape_records_returned_graph_futures_after_run():  # CP-088
     inner = GraphFuture(lambda: 2)
     outer = GraphFuture(lambda: inner)
     with GraphPool(max_workers=1) as pool:
@@ -53,7 +53,7 @@ def test_shape_records_returned_graph_futures_after_run():
     assert snapshot.dependents == {inner: (outer,)}
 
 
-def test_shape_chain_visible_while_inner_future_is_still_pending():
+def test_shape_chain_visible_while_inner_future_is_still_pending():  # CP-088
     inner = GraphFuture(lambda: 2)
     outer = GraphFuture(lambda: inner)
     outer._run()
@@ -64,7 +64,7 @@ def test_shape_chain_visible_while_inner_future_is_still_pending():
     ]
 
 
-def test_shape_of_unrun_graph_has_no_returned_edges():
+def test_shape_of_unrun_graph_has_no_returned_edges():  # CP-088
     inner = GraphFuture(lambda: 2)
     outer = GraphFuture(lambda: inner)
     snapshot = shape.snapshot(outer)
@@ -73,7 +73,7 @@ def test_shape_of_unrun_graph_has_no_returned_edges():
     assert snapshot.edges == ()
 
 
-def test_shape_omits_plain_returned_futures():
+def test_shape_omits_plain_returned_futures():  # CP-088
     def body():
         future = concurrent.futures.Future()
         future.set_result(1)
@@ -87,14 +87,14 @@ def test_shape_omits_plain_returned_futures():
     assert snapshot.edges == ()
 
 
-def test_shape_of_self_returned_future_raises_cycle_error():
+def test_shape_of_self_returned_future_raises_cycle_error():  # CP-088
     node = GraphFuture(lambda: 1)
     node._returned_future = node
     with pytest.raises(CycleError, match="cycle"):
         shape.snapshot(node)
 
 
-def test_shape_names_are_promoted_on_the_facade():
+def test_shape_names_are_promoted_on_the_facade():  # CP-088
     package = pytest.importorskip("sequence_extensions.futures")
     from sequence_extensions.futures import shape
 
@@ -106,7 +106,7 @@ def test_shape_names_are_promoted_on_the_facade():
     assert package.snapshot is shape.snapshot
 
 
-def test_graph_render_and_to_dict_before_run_show_declared_edges_and_execute_nothing():
+def test_graph_render_and_to_dict_before_run_show_declared_edges_and_execute_nothing():  # CP-088
     calls = []
 
     def base():
@@ -151,7 +151,7 @@ def test_graph_render_and_to_dict_before_run_show_declared_edges_and_execute_not
     ]
 
 
-def test_graph_render_shows_returned_edge_in_dataflow_direction_after_run():
+def test_graph_render_shows_returned_edge_in_dataflow_direction_after_run():  # CP-088
     inner = GraphFuture(lambda: 20).set_name("inner")
     outer = GraphFuture(lambda: inner).set_name("outer")
 
@@ -173,7 +173,7 @@ def test_graph_render_shows_returned_edge_in_dataflow_direction_after_run():
     assert data["edges"] == [{"source": 0, "target": 1, "kind": "returned"}]
 
 
-def test_graph_render_duplicate_names_use_stable_indices_and_escape_names():
+def test_graph_render_duplicate_names_use_stable_indices_and_escape_names():  # CP-088
     first = GraphFuture(lambda: 1).set_name("dup")
     second = GraphFuture(lambda: 1).set_name("dup")
     join = GraphFuture(lambda x, y: x + y, first, second).set_name("join node\nline2")
@@ -188,7 +188,7 @@ def test_graph_render_duplicate_names_use_stable_indices_and_escape_names():
     assert snapshot.to_dict()["nodes"][2]["name"] == "join node\nline2"
 
 
-def test_graph_render_callable_without_name_is_deterministic():
+def test_graph_render_callable_without_name_is_deterministic():  # CP-088
     class CallableBody:
         def __call__(self):
             return 1
@@ -205,7 +205,7 @@ def test_graph_render_callable_without_name_is_deterministic():
     ]
 
 
-def test_explicit_outer_resolution_shows_inner_graph_without_running_dependents():
+def test_explicit_outer_resolution_shows_inner_graph_without_running_dependents():  # CP-088
     calls = []
 
     def inner_body():

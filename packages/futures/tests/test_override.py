@@ -16,7 +16,7 @@ def _add(a, b):
     return a + b
 
 
-def test_override_maps_named_argument_onto_positional_slot():
+def test_override_maps_named_argument_onto_positional_slot():  # CP-091
     base = GraphFuture(lambda: 10).set_name("base")
     left = GraphFuture(_scale, base, 2).set_name("left")
 
@@ -28,7 +28,7 @@ def test_override_maps_named_argument_onto_positional_slot():
     assert "factor" not in left.arguments
 
 
-def test_override_maps_onto_existing_keyword_slot_and_adds_keyword():
+def test_override_maps_onto_existing_keyword_slot_and_adds_keyword():  # CP-091
     base = GraphFuture(lambda: 10).set_name("base")
     node = GraphFuture(_scale, value=base, factor=2).set_name("scale")
     node.override(factor=5)
@@ -44,7 +44,7 @@ def test_override_maps_onto_existing_keyword_slot_and_adds_keyword():
     assert merged.run() == 12
 
 
-def test_override_handles_keyword_only_var_kwargs_and_positional_only():
+def test_override_handles_keyword_only_var_kwargs_and_positional_only():  # CP-091
     def keyword_only(value, *, factor=2):
         return value * factor
 
@@ -75,7 +75,7 @@ def test_override_handles_keyword_only_var_kwargs_and_positional_only():
     assert appended.run() == 9
 
 
-def test_override_handles_uninspectable_callable_as_keyword():
+def test_override_handles_uninspectable_callable_as_keyword():  # CP-091
     class Uninspectable:
         @property
         def __signature__(self):
@@ -90,20 +90,20 @@ def test_override_handles_uninspectable_callable_as_keyword():
     assert node.run() == {"answer": 42}
 
 
-def test_override_unknown_parameter_raises_type_error_naming_parameter():
+def test_override_unknown_parameter_raises_type_error_naming_parameter():  # CP-091
     node = GraphFuture(_scale, 2, 3)
     with pytest.raises(TypeError, match="missing"):
         node.override(missing=1)
     assert node.arguments == {0: 2, 1: 3}
 
 
-def test_override_rejects_reserved_option_names():
+def test_override_rejects_reserved_option_names():  # CP-091
     node = GraphFuture(lambda x: x, 1)
     with pytest.raises(TypeError, match="reserved"):
         node.override(timeout=1)
 
 
-def test_override_pre_bind_merges_arguments_and_recomputes_dependencies():
+def test_override_pre_bind_merges_arguments_and_recomputes_dependencies():  # CP-091
     first = GraphFuture(lambda: 5).set_name("first")
     second = GraphFuture(lambda: 7).set_name("second")
     node = GraphFuture(lambda x, y: x + y, first, 2)
@@ -116,7 +116,7 @@ def test_override_pre_bind_merges_arguments_and_recomputes_dependencies():
         assert pool.result(node, wait_timeout=5) == 9
 
 
-def test_override_after_bind_reruns_only_invalidated_subtree():
+def test_override_after_bind_reruns_only_invalidated_subtree():  # CP-091, CP-092
     calls = {"base": 0, "left": 0, "outer": 0, "right": 0, "total": 0, "inner": 0}
 
     def base_value():
@@ -174,7 +174,7 @@ def test_override_after_bind_reruns_only_invalidated_subtree():
     }
 
 
-def test_override_on_upstream_invalidates_all_downstream_nodes():
+def test_override_on_upstream_invalidates_all_downstream_nodes():  # CP-092
     calls = {"base": 0, "left": 0, "right": 0, "total": 0}
 
     def base_value(value=10):
@@ -206,7 +206,7 @@ def test_override_on_upstream_invalidates_all_downstream_nodes():
     assert calls == {"base": 2, "left": 2, "right": 2, "total": 2}
 
 
-def test_override_in_flight_target_is_rejected_without_mutating_state():
+def test_override_in_flight_target_is_rejected_without_mutating_state():  # CP-092
     started = threading.Event()
     release = threading.Event()
 
@@ -228,7 +228,7 @@ def test_override_in_flight_target_is_rejected_without_mutating_state():
         assert pool.result(node, wait_timeout=5) == 1
 
 
-def test_override_rejects_in_flight_downstream_and_leaves_path_intact():
+def test_override_rejects_in_flight_downstream_and_leaves_path_intact():  # CP-092
     total_started = threading.Event()
     total_release = threading.Event()
     calls = {"left": 0, "right": 0, "total": 0}
@@ -263,7 +263,7 @@ def test_override_rejects_in_flight_downstream_and_leaves_path_intact():
         assert pool.result(total, wait_timeout=5) == 50
 
 
-def test_override_returned_inner_graph_survives_rerun_without_stale_edge():
+def test_override_returned_inner_graph_survives_rerun_without_stale_edge():  # CP-088, CP-092
     calls = {"outer": [], "inner": []}
 
     def outer_body(value=20):
@@ -299,7 +299,7 @@ def test_override_returned_inner_graph_survives_rerun_without_stale_edge():
     assert calls["inner"] == [20, 30]
 
 
-def test_override_after_cancel_reruns_without_stale_attempt_completion():
+def test_override_after_cancel_reruns_without_stale_attempt_completion():  # CP-092
     finished = threading.Event()
     release = threading.Event()
     started = threading.Event()
@@ -327,7 +327,7 @@ def test_override_after_cancel_reruns_without_stale_attempt_completion():
     assert calls == [1, 2]
 
 
-def test_override_epoch_guard_ignores_stale_forwarded_result():
+def test_override_epoch_guard_ignores_stale_forwarded_result():  # CP-092
     from sequence_extensions.futures._internal.chaining import Chaining
 
     with GraphPool(max_workers=1) as pool:
@@ -342,7 +342,7 @@ def test_override_epoch_guard_ignores_stale_forwarded_result():
         assert pool.result(node, wait_timeout=5) == 30
 
 
-def test_override_bound_to_unknown_pool_state_fails_cleanly():
+def test_override_bound_to_unknown_pool_state_fails_cleanly():  # CP-091
     node = GraphFuture(lambda x: x, 1)
     node._bound_pool = object()
     with pytest.raises(RuntimeError, match="pool"):

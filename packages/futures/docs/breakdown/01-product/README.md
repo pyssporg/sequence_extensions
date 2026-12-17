@@ -5,8 +5,8 @@ user-observable terms: evaluate a dependency graph in dependency order, chain a
 returned future, bound and inspect a result, decide what a failure does
 (including dependent cancellation), inspect
 a graph's static and resolved shape as readable text or plain data, observe a
-step's lifecycle, declare a step's attempt bound, and change one named input to
-re-run only affected steps. Read before promising or changing a `futures`
+step's lifecycle, declare a step's attempt bound, override one named input of a
+built step, and re-evaluate only the changed step and its dependents. Read before promising or changing a `futures`
 capability, or when checking that a library feature has a real user need behind
 it.
 

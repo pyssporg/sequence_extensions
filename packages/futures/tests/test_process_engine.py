@@ -126,7 +126,7 @@ def test_base_exception_is_normalised_into_an_ordinary_one():
 # ---------------------------------------------------------------- #
 # Timeout
 # ---------------------------------------------------------------- #
-def test_timeout_kills_the_child(tmp_path):
+def test_timeout_kills_the_child(tmp_path):  # CP-090
     marker = tmp_path / "finished"
     future = ProcessAttempt(_sleep_then_touch, 5.0, str(marker), timeout=0.2)
     with pytest.raises(TimeoutError, match="attempt 1 exceeded"):
@@ -136,7 +136,7 @@ def test_timeout_kills_the_child(tmp_path):
     assert multiprocessing.active_children() == []  # and it is gone, not orphaned
 
 
-def test_timeout_is_per_attempt(tmp_path):
+def test_timeout_is_per_attempt(tmp_path):  # CP-090
     counter = tmp_path / "slow"
     future = ProcessAttempt(_slow_first, str(counter), 5.0, timeout=0.3, retries=1)
     assert future.result(timeout=30) == 2
@@ -146,14 +146,14 @@ def test_timeout_is_per_attempt(tmp_path):
 # ---------------------------------------------------------------- #
 # Retries
 # ---------------------------------------------------------------- #
-def test_retries_end_in_success(tmp_path):
+def test_retries_end_in_success(tmp_path):  # CP-090
     counter = tmp_path / "attempts"
     future = ProcessAttempt(_flaky, str(counter), 3, retries=2)
     assert future.result(timeout=30) == 3
     assert future.attempts == 3
 
 
-def test_exhausted_retries_raise_the_last_failure():
+def test_exhausted_retries_raise_the_last_failure():  # CP-090
     future = ProcessAttempt(_boom, "x", retries=2)
     with pytest.raises(ValueError, match="bad x"):
         future.result(timeout=30)

@@ -29,8 +29,6 @@ A caller may need a result now, may be willing to wait only a short time, and ma
 4. A cancelled step reports cancellation on read, and the success check is false.
 5. Reading a step that has settled reports the same outcome without running it again.
 
-**The evidence** is `packages/futures/tests/test_graph_future.py:566` (`test_result_timeout`), `:257` (`test_pool_result_timeout_param`) for a bounded wait that leaves the step pending and readable, `:508` (`test_future_passthroughs`), `:494` (`test_succeeded`), `:464` (`test_succeeded_false_after_exception`), and `:166` (`test_exception`) for outcome reads, `:672` (`test_cancelled_dependent_read_raises_cancelled_error`) for a cancelled read, and `:303` (`test_bind_is_idempotent`) for a repeated request that runs the step once.
-
 **Where it fits.** Producing the step being inspected is (Evaluate a dependency graph) `CP-066`; a step that forwards another result is (Chain a returned future) `CP-067`.
 
 **Where it strains.** A timeout bounds the wait, not the work; the step keeps running until it finishes or its evaluation is cleaned up. Inspection does not cancel, retry, or record anything. Reading a step does not start a step that no evaluation has requested.

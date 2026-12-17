@@ -58,7 +58,7 @@ def _in_flight_counter():
     return state, enter, leave
 
 
-def test_diamond_branches_overlap_within_the_bound():
+def test_diamond_branches_overlap_within_the_bound():  # CP-066
     """Two ready branches of a diamond run together within max_workers."""
     barrier = threading.Barrier(2, timeout=5)
     state, enter, leave = _in_flight_counter()
@@ -94,7 +94,7 @@ def test_diamond_branches_overlap_within_the_bound():
     assert state["peak"] == 2
 
 
-def test_independent_roots_overlap_when_bound_before_read():
+def test_independent_roots_overlap_when_bound_before_read():  # CP-066
     """Two roots bound before either is read run at the same time."""
     barrier = threading.Barrier(2, timeout=5)
     state, enter, leave = _in_flight_counter()
@@ -117,7 +117,7 @@ def test_independent_roots_overlap_when_bound_before_read():
     assert state["peak"] == 2
 
 
-def test_concurrency_never_exceeds_max_workers():
+def test_concurrency_never_exceeds_max_workers():  # CP-066
     """Six ready roots on two workers overlap but never exceed the bound."""
     barrier = threading.Barrier(2, timeout=5)
     state, enter, leave = _in_flight_counter()
@@ -246,7 +246,7 @@ def test_is_dependency_predicate():
     assert is_dependency("x") is False
 
 
-def test_body_keyboard_interrupt_arrives_wrapped():
+def test_body_keyboard_interrupt_arrives_wrapped():  # CP-076
     """A body's KeyboardInterrupt cannot hang the future; it arrives wrapped."""
 
     def stop():
@@ -262,7 +262,7 @@ class Boom(Exception):
     pass
 
 
-def test_result_reraises_the_same_exception_object():
+def test_result_reraises_the_same_exception_object():  # CP-076
     """The exception raised by a body is the object re-raised from result."""
     error = Boom("boom")
 

@@ -13,15 +13,15 @@ from packages.futures.examples import attempts, cli, graph_futures, mechanics
 from sequence_extensions.futures.mechanics import ErrorValue
 
 
-def test_graph_futures_diamond():
+def test_graph_futures_diamond():  # CP-066
     assert graph_futures.diamond_graph() == 50
 
 
-def test_graph_futures_chained_future():
+def test_graph_futures_chained_future():  # CP-067
     assert graph_futures.chained_future() == 20
 
 
-def test_graph_futures_plain_future_dependency():
+def test_graph_futures_plain_future_dependency():  # CP-067
     assert graph_futures.plain_future_dependency() == 20
 
 
@@ -67,7 +67,7 @@ def test_attempts_cancel_running_node():
     }
 
 
-def test_attempts_process_retry(tmp_path):
+def test_attempts_process_retry(tmp_path):  # CP-090
     assert attempts.process_retry(tmp_path / "attempts") == (
         2,
         [(1, "error"), (2, "ok")],
