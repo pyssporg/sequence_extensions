@@ -2,8 +2,8 @@
 
 The capabilities a caller needs from the futures library, stated in
 user-observable terms: evaluate a dependency graph in dependency order, chain a
-returned future, bound and inspect a result, keep independent evaluations
-isolated, decide what a failure does (including dependent cancellation), inspect
+returned future, bound and inspect a result, decide what a failure does
+(including dependent cancellation), inspect
 a graph's static and resolved shape as readable text or plain data, observe a
 step's lifecycle, declare a step's attempt bound, and change one named input to
 re-run only affected steps. Read before promising or changing a `futures`

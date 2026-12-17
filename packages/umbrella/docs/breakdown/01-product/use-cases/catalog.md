@@ -19,7 +19,7 @@ Each leaf is a capability concretizing `INFO-001`, with a request, a goal, an ob
 
 The ext helper leaves under `/packages/ext/docs/breakdown/01-product/use-cases/` cover chained sequence transformations, reshaping results between sequences and keyed records, bounded recursive walks, predicate and membership questions, set-like combination of two result lists, merging and inverting keyed maps, aggregation, and rendering or coercion for reports.
 
-The futures leaves under `/packages/futures/docs/breakdown/01-product/use-cases/` cover dependency-ordered evaluation, chained returned work, bounded result inspection, independent evaluation isolation, and failure and dependent-cancellation ownership, together with static and resolved graph-shape viewing as text or plain data, step lifecycle observation, per-step attempt bounds, and named input override with selective subtree re-run.
+The futures leaves under `/packages/futures/docs/breakdown/01-product/use-cases/` cover dependency-ordered evaluation, chained returned work, bounded result inspection, and failure and dependent-cancellation ownership, together with static and resolved graph-shape viewing as text or plain data, step lifecycle observation, per-step attempt bounds, and named input override with selective subtree re-run.
 
 The execution leaves under `execution/` cover authoring in Python, concurrency and its bound, run cancellation, DAG ordering, retry and timeout, audit, parameters outside code, embedding, byte-stable logs, composite nodes, occurrence identity among repeats, the effective policy an attempt used, and the failure set of a run.
 

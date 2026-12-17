@@ -8,8 +8,8 @@ that can be stopped, and the waiting, chaining, collecting, and settling
 mechanics arrive ready-made. The dependency-graph future and its pool are one
 facet: `GraphFuture` nodes form a DAG, and `GraphPool` runs them on a bounded
 thread pool once their dependencies complete. It supports dependency-ordered
-evaluation, chained returned work, bounded result inspection, independent
-evaluation isolation, failure and cancellation ownership, static and resolved
+evaluation, chained returned work, bounded result inspection, failure and
+cancellation ownership, static and resolved
 graph-shape viewing as text or plain data, step lifecycle observation, per-step
 attempt bounds, and named argument override with selective subtree re-run. Code
 lives in [`src/sequence_extensions/futures/`](src/sequence_extensions/futures/);

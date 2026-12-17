@@ -203,3 +203,30 @@ def test_graph_render_callable_without_name_is_deterministic():
     assert data["nodes"] == [
         {"index": 0, "name": "CallableBody", "function": "CallableBody"}
     ]
+
+
+def test_explicit_outer_resolution_shows_inner_graph_without_running_dependents():
+    calls = []
+
+    def inner_body():
+        calls.append("inner")
+        return 20
+
+    def outer_body():
+        calls.append("outer")
+        return GraphFuture(inner_body).set_name("inner")
+
+    def dependent_body(value):
+        calls.append("dependent")
+        return value * 2
+
+    outer = GraphFuture(outer_body).set_name("outer")
+    dependent = GraphFuture(dependent_body, outer).set_name("dependent")
+
+    with GraphPool(max_workers=2) as pool:
+        assert pool.result(outer) == 20
+        assert calls == ["outer", "inner"]
+        rendered = dependent.graph()
+        assert "inner -> outer [returned]" in rendered
+        assert "outer -> dependent [declared]" in rendered
+        assert calls == ["outer", "inner"]

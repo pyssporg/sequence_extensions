@@ -1,7 +1,7 @@
 """Contract tests for graph-level acceptance claims.
 
 Covers CP-066 point 4 (independent steps overlap and never exceed the bound),
-CP-069 and INFO-053 (public post-order and dependency predicate surface, the
+and INFO-053 (public post-order and dependency predicate surface, the
 wrapped KeyboardInterrupt contract and exception identity, cross-pool
 rejection).
 """

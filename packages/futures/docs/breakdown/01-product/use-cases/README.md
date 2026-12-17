@@ -2,8 +2,8 @@
 
 The capabilities a program calls directly through the futures library:
 dependency-ordered evaluation `CP-066`, chained returned work `CP-067`, bounded
-result inspection `CP-068`, independent evaluation isolation `CP-069`, failure
-and dependent-cancellation ownership `CP-076`, graph-shape inspection with text
+result inspection `CP-068`, failure and dependent-cancellation ownership
+`CP-076`, graph-shape inspection with text
 and plain data `CP-088`, step lifecycle observation `CP-089`, per-step attempt
 bounds `CP-090`, and named override with selective subtree re-run `CP-091`.
 
