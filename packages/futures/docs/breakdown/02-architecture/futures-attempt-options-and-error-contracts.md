@@ -2,8 +2,8 @@
 id: INFO-054
 type: info
 title: Futures attempt options and error contracts
-summary: Attempt options on GraphFuture, their validation and cancel behaviour, and the stable error contracts for the futures surface
-date: 2026-12-15
+summary: Attempt options on GraphFuture, their validation and cancel behaviour, and the stable error contracts for the futures surface including named override
+date: 2026-12-17
 status: current
 ---
 
@@ -15,7 +15,7 @@ The caller configuring attempts or handling errors on a graph future uses this n
 
 ---
 
-Attempt options are reserved keyword-only names on `GraphFuture`; a callable argument with one of those names is not supported. `process` selects the child-process mode; the policy options are:
+Attempt options are reserved keyword-only names on `GraphFuture`; a callable argument with one of those names is not supported, and `override(**named)` together with `override_arguments(...)` rejects those names with `TypeError` (`packages/futures/src/sequence_extensions/futures/_internal/arguments.py:27`). `process` selects the child-process mode; the policy options are:
 
 | Option | Scope, default | Meaning |
 | --- | --- | --- |
@@ -43,3 +43,10 @@ With `process` `True`, each attempt runs after its dependencies resolve and a re
 | Node bound to another pool | `AlreadyBoundError` (a `ValueError`) |
 | Node function raises | its exception propagates |
 | Non-callable lifecycle hook or `guard`/`on_attempt` | `TypeError` |
+| Reserved option name in `override`/`override_arguments` | `TypeError` naming the reserved name |
+| Unknown named parameter in `override` (no `**kwargs`) | `TypeError` naming the parameter |
+| Post-bind `override` with target/dependent in-flight | `RuntimeError`; no state change |
+| `override` on node not tracked by its bound pool | `RuntimeError`; no state change |
+| Legacy `override_arguments`/`reset_arguments` after bind | `AlreadyBoundError` (a `ValueError`) |
+
+Named override rejects reserved and unknown names with `TypeError` before mutation, and a post-bind in-flight target or dependent raises `RuntimeError` before any reset; the tests cover those contracts in `packages/futures/tests/test_override.py:95`, `:102`, `:223`, and `:258`, and the legacy bound refusal in `packages/futures/tests/test_lifecycle.py:106` and `:136`.

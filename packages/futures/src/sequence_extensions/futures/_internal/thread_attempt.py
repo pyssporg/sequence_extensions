@@ -16,10 +16,11 @@ class ThreadAttempt:
     settles as the node's exception.
     """
 
-    def __init__(self, node, args, kwargs):
+    def __init__(self, node, args, kwargs, *, epoch=None):
         self.node = node
         self.args = args
         self.kwargs = kwargs
+        self.epoch = node._epoch if epoch is None else epoch
 
     def run(self) -> None:
         """Attempt loop: one attempt at a time until success, cancel, or end."""
@@ -28,12 +29,18 @@ class ThreadAttempt:
         for attempt in range(1, total + 1):
             if self.is_cancelled():
                 return
+            with node._lock:
+                if self.is_stale():
+                    return
+                claim = node._attempt_claim
             started = time.monotonic()
-            node._attempt_claim.begin(attempt, started)
+            claim.begin(attempt, started)
             status, error, value = self.attempt_once(attempt)
+            if self.is_stale():
+                return
             cancelled = self.is_cancelled()
             duration = time.monotonic() - started
-            finished = node._attempt_claim.finish()
+            finished = claim.finish()
             if finished is not None:
                 attempt_n, _ = finished
                 if cancelled:
@@ -47,17 +54,25 @@ class ThreadAttempt:
             if self.is_cancelled():
                 return
             if status == "ok":
-                Chaining.complete_result(node, value)
+                Chaining.complete_result(node, value, epoch=self.epoch)
                 return
             if attempt == total:
-                node.settle_exception(error)
+                node.settle_exception(error, epoch=self.epoch)
                 return
             if node._retry_delay and node._cancel_event.wait(node._retry_delay):
                 return
 
+    def is_stale(self) -> bool:
+        """True when this attempt belongs to an invalidated evaluation epoch."""
+        return self.epoch != self.node._epoch
+
     def is_cancelled(self) -> bool:
-        """True when the node was cancelled or its future is already settled."""
-        return self.node._cancel_event.is_set() or self.node.future.done()
+        """True when the node was cancelled, invalidated, or already settled."""
+        return (
+            self.is_stale()
+            or self.node._cancel_event.is_set()
+            or self.node.future.done()
+        )
 
     def attempt_once(self, attempt):
         """Run one attempt; return ``(status, error, value)``."""

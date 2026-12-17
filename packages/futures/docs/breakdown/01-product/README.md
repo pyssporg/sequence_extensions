@@ -1,12 +1,14 @@
 # 01-product — futures product
 
 The capabilities a caller needs from the futures library, stated in
-user-observable terms: order steps by their dependencies, chain returned work,
-bound and inspect a result, run a bounded attempt in a child process, keep
-independent evaluations isolated and acyclic, rely on a shared dependency
-running once, and decide what a failure does. Read before promising or changing
-a `futures` capability, or when checking that a library feature has a real user
-need behind it.
+user-observable terms: evaluate a dependency graph in dependency order, chain a
+returned future, bound and inspect a result, keep independent evaluations
+isolated, decide what a failure does (including dependent cancellation), inspect
+a graph's static and resolved shape as readable text or plain data, observe a
+step's lifecycle, declare a step's attempt bound, and change one named input to
+re-run only affected steps. Read before promising or changing a `futures`
+capability, or when checking that a library feature has a real user need behind
+it.
 
 ## How to read this folder
 

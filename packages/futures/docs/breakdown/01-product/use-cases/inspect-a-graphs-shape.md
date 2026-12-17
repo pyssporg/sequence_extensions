@@ -1,35 +1,36 @@
 ---
 id: CP-088
 type: capability
-title: Inspect a graph's shape
-summary: See a built graph's steps and their connections, in evaluation order, without executing anything
+title: Inspect a graph's shape and connections
+summary: See a built graph's steps, order, edges, and roots as readable text and plain data before anything runs, and see resolved inner graphs and returned edges after a step returns one
 date: 2026-12-17
 status: current
 ---
 
-# Inspect a graph's shape
+# Inspect a graph's shape and connections
 
 ## Purpose
 
-The engineer building tooling around a built graph uses this capability to see its steps and edges before anything runs; without it, inspecting a graph means running it or re-deriving its wiring by hand.
+The engineer building tooling around a graph uses this capability to see its steps and connections before anything runs and again after returned work appears; without it, inspection means running the graph or re-deriving its wiring by hand.
 
 ---
 
-A caller may hold a built graph and need to know what is in it — its steps, their order, and which step produces which input — for a preview, a pre-flight check, or a layout. The answer must come without starting work, and once work starts it must be possible to see edges the running steps create.
+A caller may hold a built graph and need to know what is in it — its steps, their order, its edges, and its roots — for a preview, a pre-flight check, or a layout. The view must come without starting work, and once a step runs and hands back an inner graph, a fresh view must show that resolved inner graph and its returned edge alongside the declared edges. Both a readable text rendering and plain shape data are observable outcomes.
 
-**The request** is "show me this graph's steps and connections without running it."
+**The request** is "show me this graph's steps and connections without running it, and show me the resolved inner graph once a step returns one."
 
-**The goal** is an inspection that names every reachable step, reports them in the order they would be evaluated, lists each wiring as an edge, and starts nothing.
+**The goal** is a read-only view that names every reachable step, reports steps in evaluation order, lists each connection as an edge, reports roots, starts nothing, and reflects resolved inner work after it appears.
 
-**The observable outcome** is that a snapshot of a built graph reports its steps in evaluation order and each argument dependency as an edge; plain pending results created outside the graph never appear as steps; a snapshot of a graph whose steps have not run reports no returned-work edges.
+**The observable outcome** is that a static view of a built graph reports its steps in order, its edges, and its roots as readable text and as plain data; rendering executes no step and starts no evaluation; pending results created outside the graph never appear as steps; after an outer step returns an inner graph, a fresh view includes the inner graph and the returned edge `inner -> outer` alongside declared edges; steps with duplicate names stay distinguishable; and a cyclic graph fails visibly.
 
-1. A built graph reports every reachable step, in the order they would be evaluated, and each argument dependency as an edge.
-2. Steps outside the requested subgraph are absent.
-3. A pending result produced outside the graph does not appear as a step.
-4. Snapshotting an unrun graph reports no returned-work edges; the snapshot binds nothing and runs nothing.
+1. A built graph reports every reachable step, in evaluation order, its declared edges, and its roots, both as readable text and as plain data.
+2. Rendering the view executes no step and starts no evaluation; a static view has no returned edges.
+3. A pending result created outside the graph does not appear as a step.
+4. After an outer step runs and returns an inner graph, a fresh view shows the inner graph and its returned edge `inner -> outer` alongside declared edges; duplicate names remain distinguishable.
+5. A cyclic graph fails visibly instead of rendering or looping forever.
 
-**The evidence** is `packages/futures/tests/test_shape.py:10` (`test_shape_declared_graph_reports_postorder_nodes_and_edges`), `:24` (`test_shape_over_multiple_roots_preserves_argument_order`), `:33` (`test_shape_omits_plain_future_dependencies`), `:67` (`test_shape_of_unrun_graph_has_no_returned_edges`), `:76` (`test_shape_omits_plain_returned_futures`), and `:97` (`test_shape_keeps_facade_surface_unchanged`).
+**The evidence** is `packages/futures/tests/test_shape.py:10` (`test_shape_declared_graph_reports_postorder_nodes_and_edges`), `:24` (`test_shape_over_multiple_roots_preserves_argument_order`), `:33` (`test_shape_omits_plain_future_dependencies`), `:43` (`test_shape_records_returned_graph_futures_after_run`), `:56` (`test_shape_chain_visible_while_inner_future_is_still_pending`), `:67` (`test_shape_of_unrun_graph_has_no_returned_edges`), `:90` (`test_shape_of_self_returned_future_raises_cycle_error`), `:97` (`test_shape_names_are_promoted_on_the_facade`), `:109` (`test_graph_render_and_to_dict_before_run_show_declared_edges_and_execute_nothing`), `:154` (`test_graph_render_shows_returned_edge_in_dataflow_direction_after_run`), `:176` (`test_graph_render_duplicate_names_use_stable_indices_and_escape_names`), and `:191` (`test_graph_render_callable_without_name_is_deterministic`); a fresh view after a changed input is `packages/futures/tests/test_override.py:266` (`test_override_returned_inner_graph_survives_rerun_without_stale_edge`).
 
-**Where it fits.** Building the graph being inspected is (Evaluate a dependency graph) `CP-066`; edges created by returned work are described by (Chain a returned future) `CP-067`; seeing inside the graph hidden by returned work is (Understand a returned future's inner graph) `CP-092`.
+**Where it fits.** Building the graph being inspected is (Evaluate a dependency graph) `CP-066`; a step handing back a pending result is (Chain a returned future) `CP-067`; changing an input and refreshing the view is (Change one input and re-run only affected steps) `CP-091`.
 
-**Where it strains.** The snapshot is read-only and reports only what the graph has already produced: an edge from a step that has not yet handed back its pending result is unknowable until it happens; plain futures stay invisible by design; the inspection is a snapshot, not a watch — take another one to see more.
+**Where it strains.** The view is a read-only snapshot of what the graph has produced so far: a returned edge is unknowable until the outer step returns the inner graph. Pending results created outside the graph stay invisible by design. The view is not a live watch; take another one to see more. A cyclic graph fails the view rather than rendering.

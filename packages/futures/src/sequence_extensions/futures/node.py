@@ -17,6 +17,17 @@ from .policy import AttemptPolicy
 __all__ = ["GraphFuture"]
 
 
+def _function_name(function) -> str:
+    """A deterministic display name for a callable, never a memory address."""
+    name = getattr(function, "__name__", None)
+    if isinstance(name, str) and name:
+        return name
+    qualname = getattr(function, "__qualname__", None)
+    if isinstance(qualname, str) and qualname:
+        return qualname
+    return type(function).__name__
+
+
 class GraphFuture:
     """
     A small dependency-graph future.
@@ -136,7 +147,7 @@ class GraphFuture:
                 raise TypeError(f"{label} must be callable, got {type(hook).__name__}")
 
         self.function = function
-        self.name = getattr(function, "__name__", str(function))
+        self.name = _function_name(function)
 
         # Keep positional order via integer keys: {0: arg0, 1: arg1, **kwargs}
         self.arguments = Arguments.build_arguments(positional, kwargs)
@@ -157,6 +168,9 @@ class GraphFuture:
         self._guard = guard
 
         self._queued = False
+        # Generation of this evaluation; invalidating bumps it so late
+        # callbacks/attempts from the previous run cannot settle the new future.
+        self._epoch = 0
         self.future = concurrent.futures.Future()
         # The pool that claimed this node.  Ownership is the only pool state
         # the node keeps; scheduling and dependency callbacks live in the pool.
@@ -200,6 +214,16 @@ class GraphFuture:
         """Set a human-readable name for this node; returns ``self`` for chaining."""
         self.name = name
         return self
+
+    def graph(self) -> str:
+        """Render this node's reachable graph as deterministic ASCII text.
+
+        Equivalent to ``GraphShape.snapshot(self).render()``; inspection only,
+        so nothing is executed or bound.
+        """
+        from .shape import GraphShape
+
+        return GraphShape.snapshot(self).render()
 
     # ------------------------------------------------------------ #
     # Manipulation (valid before a pool claims the node)
@@ -246,6 +270,51 @@ class GraphFuture:
                 self.arguments, GraphFuture.is_dependency
             )
         return self
+
+    def override(self, **named) -> "GraphFuture":
+        """Merge named argument overrides and, if bound, invalidate downstream.
+
+        Before a pool binds the node, ``named`` is merged into the current
+        arguments by callable parameter name and ``dependencies`` is
+        recomputed; unlike :meth:`override_arguments` this is a merge, not a
+        wholesale replacement.  After the node is bound to a pool, the merge is
+        applied to that node and the node plus every transitive dependent in
+        the same pool (following declared and returned edges) is reset so the
+        next ``pool.result(...)`` re-runs only that invalidated path.  Upstream
+        settled nodes are untouched.  Rejects with ``RuntimeError`` if the node
+        or any invalidated dependent is in-flight (started and not settled).
+        Returns ``self``.
+        """
+        Arguments.reject_reserved(named)
+        with self._lock:
+            if self._bound_pool is None:
+                merged = Arguments.merge_named(self.function, self.arguments, named)
+                self.arguments = merged
+                self.dependencies = Arguments.dependencies_of(
+                    merged, GraphFuture.is_dependency
+                )
+                return self
+            pool = self._bound_pool
+        from ._internal.binding import PoolBinding
+
+        PoolBinding.override_node(pool, self, named)
+        return self
+
+    def _reset_evaluation_state(self) -> None:
+        """Reset one invalidated node so a later bind re-runs it cleanly.
+
+        Caller must hold ``self._lock``.  Preserves ``_bound_pool`` and
+        ``_default_arguments``; clears lifecycle, attempt, cancel, process,
+        returned-chain, and epoch state.
+        """
+        self._epoch += 1
+        self.future = concurrent.futures.Future()
+        self._queued = False
+        self._started = False
+        self._cancel_event = threading.Event()
+        self._attempt_claim = AttemptClaim()
+        self._active_process = None
+        self._returned_future = None
 
     # ------------------------------------------------------------ #
     # Result access
@@ -358,13 +427,28 @@ class GraphFuture:
     # ------------------------------------------------------------ #
     # Execution (runs on a pool worker thread)
     # ------------------------------------------------------------ #
-    def settle_exception(self, exc) -> None:
-        """Settle this node's future unless it is already done."""
-        Settlement.settle_exception(self.future, exc)
+    def settle_exception(self, exc, *, epoch=None) -> None:
+        """Settle this node's future unless it is already done.
 
-    def _run(self) -> None:
+        With ``epoch`` supplied, a stale completion from a previous evaluation
+        is ignored instead of settling the new future.
+        """
+        if epoch is None:
+            Settlement.settle_exception(self.future, exc)
+            return
+        with self._lock:
+            if epoch != self._epoch:
+                return
+            future = self.future
+        Settlement.settle_exception(future, exc)
+
+    def _run(self, epoch=None) -> None:
         """Execute this node on a worker thread and settle ``future``."""
         with self._lock:
+            if epoch is None:
+                epoch = self._epoch
+            elif epoch != self._epoch:
+                return
             if self.future.done():
                 # The pool may have cancelled this node after it was queued
                 # but before the worker picked it up; do not run side effects.
@@ -380,12 +464,12 @@ class GraphFuture:
             # Settlement normalises SystemExit/KeyboardInterrupt, so a hung
             # future is impossible; the attempt's own layer decides what to
             # report.
-            self.settle_exception(e)
+            self.settle_exception(e, epoch=epoch)
             return
         if self._process:
-            ProcessAttempt.start(self, args, kwargs)
+            ProcessAttempt.start(self, args, kwargs, epoch=epoch)
         else:
-            ThreadAttempt(self, args, kwargs).run()
+            ThreadAttempt(self, args, kwargs, epoch=epoch).run()
 
     def resolve_arguments(self):
         """

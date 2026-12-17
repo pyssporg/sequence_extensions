@@ -29,9 +29,12 @@ _PUBLIC_SURFACE = [
     "AlreadyBoundError",
     "AttemptPolicy",
     "CycleError",
+    "Edge",
     "GraphFuture",
     "GraphPool",
+    "GraphShape",
     "UnboundNodeError",
+    "snapshot",
 ]
 
 # Shared by per-test in-flight counters; the counter state itself is local to
@@ -438,8 +441,8 @@ def test_graph_future_carries_the_staticmethod_aliases():
     assert LocalSubclass.dependency_graph is GraphFuture.dependency_graph
 
 
-def test_public_surface_is_exactly_six_names():
-    """The package root exposes the six public names, in order."""
+def test_public_surface_is_exactly_nine_names():
+    """The package root exposes the nine public names, in order."""
     assert graph_package.__all__ == _PUBLIC_SURFACE
 
 

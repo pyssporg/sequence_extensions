@@ -14,9 +14,11 @@ verification lives in `packages/futures/tests/`.
 
 `GraphFuture`, `AttemptPolicy`, and `GraphPool` live on the module paths
 `sequence_extensions.futures.node`, `.policy`, and `.pool` respectively, and
-are re-exported from the `sequence_extensions.futures` package root. The
-`mechanics` and `shape` module paths carry the generic helpers and the shape
-snapshot.
+are re-exported from the `sequence_extensions.futures` package root. That root
+exports nine names: the three objects, three error types, and `Edge`,
+`GraphShape`, and `snapshot`. The `mechanics` module path carries the generic
+helpers; the `shape` module path carries the shape snapshot names, which are
+also re-exported from the package root (not from the umbrella).
 
 ## `GraphFuture`
 
@@ -24,7 +26,7 @@ snapshot.
 
 `GraphFuture` is future-like, not a `concurrent.futures.Future`: `isinstance` is false and `concurrent.futures.wait`/`as_completed` reject it. It implements `result`, `exception`, `done`, `cancelled`, `cancel`, and `add_done_callback`; the wait parameter is named `wait_timeout`, and `add_done_callback` passes the node's underlying `concurrent.futures.Future` to the callback, not the node.
 
-`function`, `arguments`, and `dependencies` are read-only once a pool binds the node. `override_arguments` replaces the arguments before a bind (pre-bind only); `reset_arguments` restores the construction-time arguments. `run` executes the node inline without a pool. `name` is settable through `set_name`; `future` is the underlying settlement handle used by a dispatch hook.
+Direct assignment to `function`, `arguments`, and `dependencies` is rejected with `AttributeError` once a pool binds the node. `override(**named)` is the named-argument operation: it merges named values and recomputes dependencies before bind, and after bind it applies the merge to the target and selectively invalidates its same-pool dependents. `override_arguments` and `reset_arguments` remain the pre-bind wholesale replace and restore operations. `graph` renders the reachable shape; `run` executes the node inline without a pool. `name` is settable through `set_name`; `future` is the underlying settlement handle used by a dispatch hook.
 
 ### Static methods
 
@@ -86,6 +88,17 @@ def run(self)
 - **Returns:** the node's result (or the forwarded result of a chained inner graph).
 - **Raises:** `AlreadyBoundError` (a `ValueError`) when the node is bound to a pool; the node function's exception propagates (`SystemExit`/`KeyboardInterrupt` arrive wrapped in `RuntimeError`); `UnboundNodeError` (a `RuntimeError`) when the node returns a `GraphFuture` and no pool is bound to chain it.
 - **Description:** Execute the node inline and return its result. No pool is involved: the body runs on the calling thread (`process=True` still spawns a child), and the node stays unbound, leaving `pool`-style freeze and ownership semantics alone. A not-yet-done node fires `guard` before blocking, matching `result()`. Except for `run()` itself, a standalone node settled by `run()` behaves like any other node: lifecycle hooks fire, and a node that returns a `GraphFuture` needs a bound pool to bind it.
+
+### `graph`
+
+```python
+def graph(self) -> str
+```
+
+- **Parameters:** none.
+- **Returns:** `str` — deterministic ASCII rendering of the shape reachable from this node, equal to `GraphShape.snapshot(self).render()`.
+- **Raises:** `CycleError("dependency cycle detected")` for a cyclic graph.
+- **Description:** Render the node's reachable graph without executing or binding any node. The text lists nodes in post-order with index, name, function name, and a `[root]` marker, then edges in dataflow direction (dependency `->` dependent) with their `declared`/`returned` kinds; duplicate names get a `#index` suffix, unsafe names are quoted and escaped, and no memory addresses appear.
 
 ### `succeeded`
 
@@ -153,6 +166,17 @@ def cancel(self) -> bool
 - **Raises:** nothing.
 - **Description:** Cancel this node; idempotent. A pending node is cancelled before dispatch and never runs. A running node ends cancelled immediately: in process mode the node's process attempt is cancelled and its child killed; in thread mode a per-node cancel flag is set, no further retries run, a `retry_delay` wait wakes, and a late attempt result is discarded while the worker stays occupied until the body returns. Dependents cancel through the dependency cascade; upstream nodes are untouched. After the node is done it has no effect.
 
+### `override`
+
+```python
+def override(self, **named) -> "GraphFuture"
+```
+
+- **Parameters:** `named` — keyword values merged into the node's arguments by callable parameter name. A positional parameter replaces its existing positional slot; a positional-or-keyword slot is replaced in place or added as a keyword; keyword-only and `**kwargs` names are accepted; a positional-only name uses an existing slot or the next free positional slot; an uninspectable callable receives names as keywords.
+- **Returns:** `GraphFuture` — `self`, for chaining.
+- **Raises:** `TypeError` for a reserved option name (`process`, `policy`, `timeout`, `retries`, `retry_delay`, `on_attempt`, `on_start`, `on_end`, `on_error`, `guard`), an unknown parameter when the callable has no `**kwargs`, or a positional-only parameter with no matching slot; after bind, `RuntimeError` when the target or an invalidated dependent is in-flight (started and not settled) or the bound pool tracking is invalid, before any state changes.
+- **Description:** Merge `named` values into `arguments`. Before a pool binds the node this is a merge only: dependencies are recomputed from the merged arguments. After a pool owns the node, the merge is applied to the target and the target plus every transitive dependent in the same pool — following declared and returned edges — is reset so the next `pool.result(...)` re-runs only that invalidated path; settled upstream nodes are untouched and not re-run. Each reset bumps the node's evaluation epoch so stale callbacks or completions from the previous run are ignored, and clears the returned-future record so a fresh snapshot after the re-run shows the new returned edge instead of the old one. Legacy `override_arguments` (wholesale replace) and `reset_arguments` (restore construction arguments) remain pre-bind-only operations.
+
 ### `override_arguments`
 
 ```python
@@ -162,7 +186,7 @@ def override_arguments(self, *args, **kwargs) -> "GraphFuture"
 - **Parameters:** `*args` / `**kwargs` — the replacement arguments, with the same rules as the constructor.
 - **Returns:** `GraphFuture` — `self`, for chaining.
 - **Raises:** `TypeError` for a reserved argument name (`process`, `policy`, `timeout`, `retries`, `retry_delay`, `on_attempt`, `on_start`, `on_end`, `on_error`, `guard`); `AlreadyBoundError` (a `ValueError`) once a pool claimed the node.
-- **Description:** Replace `arguments` wholesale and recompute `dependencies`, so dependency substitution uses the new values. Wholesale replacement, not a merge: pass the complete argument set. Valid only before a pool binds the node.
+- **Description:** Legacy wholesale replacement: replace `arguments` wholesale and recompute `dependencies`, so dependency substitution uses the new values. Wholesale replacement, not a merge: pass the complete argument set. Valid only before a pool binds the node; use `override` for named merge and post-bind selective rerun.
 
 ### `reset_arguments`
 
@@ -173,7 +197,7 @@ def reset_arguments(self) -> "GraphFuture"
 - **Parameters:** none.
 - **Returns:** `GraphFuture` — `self`, for chaining.
 - **Raises:** `AlreadyBoundError` (a `ValueError`) once a pool claimed the node.
-- **Description:** Restore the construction-time arguments, recomputing `dependencies`. Undoes `override_arguments` wholesale — including dependencies re-derived from the default values. Valid only before a pool binds the node.
+- **Description:** Legacy wholesale restore: restore the construction-time arguments, recomputing `dependencies`. Undoes `override_arguments` wholesale — including dependencies re-derived from the default values. Valid only before a pool binds the node; use `override` for named changes on a bound node.
 
 ### `set_name`
 
@@ -239,24 +263,24 @@ def __init__(self, max_workers: int | None = 16)
 ### `result`
 
 ```python
-def result(self, gf: GraphFuture, wait_timeout=None)
+def result(self, graph_future: GraphFuture, wait_timeout=None)
 ```
 
-- **Parameters:** `gf` (`GraphFuture`) — the graph node to evaluate; `wait_timeout` (optional) — seconds to wait.
-- **Returns:** the result of `gf` (the whole reachable graph is evaluated).
-- **Raises:** `CycleError("dependency cycle detected")` on cyclic graphs; `AlreadyBoundError` if a reachable node is already bound to another pool; `TimeoutError` on wait expiry; `concurrent.futures.CancelledError` when `gf` or a dependency was cancelled; exceptions raised by node functions propagate.
-- **Description:** Evaluate the graph reachable from `gf` and return its result.
+- **Parameters:** `graph_future` (`GraphFuture`) — the graph node to evaluate; `wait_timeout` (optional) — seconds to wait.
+- **Returns:** the result of `graph_future` (the whole reachable graph is evaluated).
+- **Raises:** `CycleError("dependency cycle detected")` on cyclic graphs; `AlreadyBoundError` if a reachable node is already bound to another pool; `TimeoutError` on wait expiry; `concurrent.futures.CancelledError` when `graph_future` or a dependency was cancelled; exceptions raised by node functions propagate.
+- **Description:** Evaluate the graph reachable from `graph_future` and return its result.
 
 ### `bind`
 
 ```python
-def bind(self, gf: GraphFuture, *, dispatch: bool = True) -> None
+def bind(self, graph_future: GraphFuture, *, dispatch: bool = True) -> None
 ```
 
-- **Parameters:** `gf` (`GraphFuture`) — the graph node to bind; `dispatch` (keyword-only `bool`, default `True`) — submit ready nodes for execution.
+- **Parameters:** `graph_future` (`GraphFuture`) — the graph node to bind; `dispatch` (keyword-only `bool`, default `True`) — submit ready nodes for execution.
 - **Returns:** nothing.
 - **Raises:** `CycleError("dependency cycle detected")` on cyclic graphs; `AlreadyBoundError` if a reachable node is already bound to another pool.
-- **Description:** Bind the graph reachable from `gf` without reading any result. With `dispatch=True` (the default) every ready node is also submitted. With `dispatch=False` the bind is claim-only: it claims and wires the reachable nodes and records them on the pool, still raises on a cycle, but creates no executor and schedules nothing; the recorded nodes stay unscheduled and a later dispatch-enabled `bind(gf)` still runs them. Prefer it when only the graph shape and ownership are wanted, as in a construct-only plan pass.
+- **Description:** Bind the graph reachable from `graph_future` without reading any result. With `dispatch=True` (the default) every ready node is also submitted. With `dispatch=False` the bind is claim-only: it claims and wires the reachable nodes and records them on the pool, still raises on a cycle, but creates no executor and schedules nothing; the recorded nodes stay unscheduled and a later dispatch-enabled `bind(graph_future)` still runs them. Prefer it when only the graph shape and ownership are wanted, as in a construct-only plan pass.
 
 ### `__enter__`
 
@@ -368,7 +392,7 @@ def dependency_graph(futures)
 
 ### Private modules
 
-The object modules are the module paths `node` (the `GraphFuture` node), `pool` (scheduling), and `policy` (`AttemptPolicy`, its validators, and `AttemptPolicy.resolve`). The rest of the implementation lives in the private `sequence_extensions.futures._internal` subpackage, in single-purpose modules whose helpers are static methods on one owner class: `attempt` (`Attempt.report_attempt`, `AttemptClaim` — shared exactly-once attempt bookkeeping for both engines), `thread_attempt` (`ThreadAttempt` — the thread-mode attempt engine for timeout, retries, reporting), `process` (`ProcessAttempt` — the child-process attempt engine with `ProcessAttempt.start` and `ProcessAttempt.node_body`, one `spawn` child per attempt, SIGTERM then SIGKILL, EOF/timeout detection), `child` (`ChildProcess` — child-side IPC, spawn entry point, and termination), `binding` (`PoolBinding` — `wire_node`, `on_dep_done`, `submit_node`, `bind_returned`, `bind_graph` claiming reachable nodes and wiring their dependency callbacks), `chaining` (`Chaining` — `complete_result`, `forward_result`, `forward_process` forwarding returned and process outcomes into a node's future), `lifecycle` (`Lifecycle` — `fire`, `start`, `end` for the `on_start`/`on_error`/`on_end` hooks), `arguments` (`Arguments` — `reject_reserved`, `build_arguments`, `dependencies_of` for reserved names, positional layout, dependency discovery), `settlement` (`Settlement` — `finish_cancelled`, `normalise_exception`, `settle_exception`, `settle_result`, `forward_settlement` for exception normalisation, once-only settlement, result/exception forwarding), `timeout` (`TimedRun.run_with_timeout`), `errors_as_values` (`ErrorValue.wrap`), `containers` (`Containers` — `default_resolve`, `resolve_containers`, `collect`), `fanout` (`Fanout` — `cancel_pending`, `wait_all_ignoring_errors`), `traversal` (`Traversal` — `iter_postorder`, `graph_dependencies`, `reachable_nodes`, `dependency_graph` for the deterministic post-order walk), `errors`. Policy resolution lives on `AttemptPolicy.resolve`; there is no separate `policy_resolution` module. None of the `_internal` modules are importable surface; the public surface is the package root, the umbrella, and the module paths `node`, `pool`, `policy`, `mechanics`, and `shape`.
+The object modules are the module paths `node` (the `GraphFuture` node), `pool` (scheduling), and `policy` (`AttemptPolicy`, its validators, and `AttemptPolicy.resolve`). The rest of the implementation lives in the private `sequence_extensions.futures._internal` subpackage, in single-purpose modules whose helpers are static methods on one owner class: `attempt` (`Attempt.report_attempt`, `AttemptClaim` — shared exactly-once attempt bookkeeping for both engines), `thread_attempt` (`ThreadAttempt` — the thread-mode attempt engine for timeout, retries, reporting), `process` (`ProcessAttempt` — the child-process attempt engine with `ProcessAttempt.start` and `ProcessAttempt.node_body`, one `spawn` child per attempt, SIGTERM then SIGKILL, EOF/timeout detection), `child` (`ChildProcess` — child-side IPC, spawn entry point, and termination), `binding` (`PoolBinding` — `wire_node`, `on_dep_done`, `submit_node`, `bind_returned`, `bind_graph`, and `override_node` claiming reachable nodes, wiring callbacks, and applying post-bind override invalidation), `chaining` (`Chaining` — `complete_result`, `forward_result`, `forward_process` forwarding returned and process outcomes into a node's future), `lifecycle` (`Lifecycle` — `fire`, `start`, `end` for the `on_start`/`on_error`/`on_end` hooks), `arguments` (`Arguments` — `reject_reserved`, `build_arguments`, `dependencies_of`, `merge_named` for reserved names, positional layout, dependency discovery, named overrides), `settlement` (`Settlement` — `finish_cancelled`, `normalise_exception`, `settle_exception`, `settle_result`, `forward_settlement` for exception normalisation, once-only settlement, result/exception forwarding), `timeout` (`TimedRun.run_with_timeout`), `errors_as_values` (`ErrorValue.wrap`), `containers` (`Containers` — `default_resolve`, `resolve_containers`, `collect`), `fanout` (`Fanout` — `cancel_pending`, `wait_all_ignoring_errors`), `traversal` (`Traversal` — `iter_postorder`, `graph_dependencies`, `reachable_nodes`, `dependency_graph` for the deterministic post-order walk), `errors`. Policy resolution lives on `AttemptPolicy.resolve`; there is no separate `policy_resolution` module. None of the `_internal` modules are importable surface; the public surface is the package root, the umbrella, and the module paths `node`, `pool`, `policy`, `mechanics`, and `shape`.
 
 ## Module: `mechanics`
 
@@ -379,7 +403,7 @@ importable home. It imports the standard library plus that rule, and nothing
 from `sequence_extensions.flow`. Its eleven names are module-level aliases to
 their owner static methods and are listed in `mechanics.__all__` (no internal
 owner class is exported from this public surface); they are not in the facade
-`__all__` (which stays at six names), the package root, or the umbrella.
+`__all__` (which has nine names), the package root, or the umbrella.
 `normalise_exception` and `settle_exception` are re-exported here, and
 `settle_result` stays here rather than in the facade because its receiver is a
 plain `concurrent.futures.Future`.
@@ -511,10 +535,12 @@ def wait_all_ignoring_errors(futures) -> None
 ## Module: `shape`
 
 `sequence_extensions.futures.shape` is a module path: a read-only snapshot of a
-graph's declared and runtime shape, with no policy, executor, or run log. Its three names
-are module-level and listed in `shape.__all__` (`snapshot` is an alias to
-`GraphShape.snapshot`); they are not in the facade `__all__`
-(which stays at six names), the package root, or the umbrella.
+graph's declared and runtime shape, with no policy, executor, or run log. Its
+three names (`Edge`, `GraphShape`, `snapshot`) are module-level and listed in
+`shape.__all__` (`snapshot` is an alias to `GraphShape.snapshot`); the same
+three names are re-exported from the `sequence_extensions.futures` package root
+(whose facade `__all__` has nine names) and are not re-exported from the
+umbrella.
 
 ### `Edge`
 
@@ -526,7 +552,7 @@ class Edge
 - **Fields:** `source` (`GraphFuture`) — the node with the edge; `target` (`GraphFuture`) — the node it depends on or returns; `kind` (`Literal["declared", "returned"]`) — `declared` for an argument dependency, `returned` for a body-returned `GraphFuture` recorded at run time.
 - **Returns:** nothing (data type).
 - **Raises:** nothing.
-- **Description:** One edge from `source` to `target`.
+- **Description:** One edge from `source` to `target`: `source` depends on (or returns) `target`. `render` and `to_dict` invert the pair to dataflow order, dependency `->` dependent.
 
 ### `GraphShape`
 
@@ -538,7 +564,7 @@ class GraphShape
 - **Fields:** `roots` (`tuple[GraphFuture, ...]`) — the snapshot's roots; `nodes` (`tuple[GraphFuture, ...]`) — every reachable node in post-order; `edges` (`tuple[Edge, ...]`) — declared edges first per node, then the node's `returned` edge.
 - **Returns:** nothing (data type).
 - **Raises:** nothing.
-- **Description:** A deterministic, read-only snapshot of a graph.
+- **Description:** A deterministic, read-only snapshot of a graph, with `dependents`, `to_dict`, and `render` views; none of its views execute or bind a node.
 
 ### `GraphShape.dependents`
 
@@ -548,9 +574,31 @@ def dependents(self) -> dict[GraphFuture, tuple[GraphFuture, ...]]
 ```
 
 - **Parameters:** none.
-- **Returns:** a map from each `target` to its dependents (deduplicated in edge order).
+- **Returns:** a map from each `target` to its dependents, in edge order.
 - **Raises:** nothing.
 - **Description:** The reverse view of `edges`.
+
+### `GraphShape.to_dict`
+
+```python
+def to_dict(self) -> dict
+```
+
+- **Parameters:** none.
+- **Returns:** a deterministic, JSON-friendly dict: `roots` is a list of node indices in root order; `nodes` lists entries with `index`, `name`, and `function`; `edges` lists entries with `source` (dependency index), `target` (dependent index), and `kind` (`"declared"` or `"returned"`), in dataflow order.
+- **Raises:** nothing.
+- **Description:** Serialize the snapshot without executing or binding any node. Edge indices follow dataflow direction: `Edge.target` becomes `source` (the dependency) and `Edge.source` becomes `target` (the dependent).
+
+### `GraphShape.render`
+
+```python
+def render(self) -> str
+```
+
+- **Parameters:** none.
+- **Returns:** deterministic, zero-dependency ASCII text: a `nodes:` block listing `[index] name (function)` with `[root]` where applicable in post-order, then an `edges:` block listing `dependency -> dependent [kind]`; duplicate names carry `#index`, names with whitespace or control characters are quoted and escaped, and no memory addresses appear.
+- **Raises:** nothing.
+- **Description:** Render the snapshot without executing or binding any node. Edges print `Edge.target -> Edge.source`, so the arrow reads dependency `->` dependent; a returned inner node renders as `inner -> outer [returned]`.
 
 ### `snapshot`
 
@@ -561,4 +609,4 @@ def snapshot(roots) -> GraphShape
 - **Parameters:** `roots` — one `GraphFuture` or an iterable of root nodes, walked in order.
 - **Returns:** `GraphShape` — nodes in post-order (leaves first, declared argument order, diamonds once).
 - **Raises:** `CycleError("dependency cycle detected")` for a cyclic graph.
-- **Description:** Snapshot the graph rooted at `roots`. Declared edges are always visible (they freeze at bind). Returned edges are visible only after the returning node's body ran; a snapshot taken before that shows the declared picture only. Plain `concurrent.futures.Future` dependencies and plain returned futures are not graph nodes and never appear.
+- **Description:** Snapshot the graph rooted at `roots`. Declared edges are always visible (they freeze at bind). Returned edges are visible only after the returning node's body ran; a snapshot taken before that shows the declared picture only. After a post-bind override resets a returning node, its next run records the new returned edge and a fresh snapshot omits the old one. Plain `concurrent.futures.Future` dependencies and plain returned futures are not graph nodes and never appear.

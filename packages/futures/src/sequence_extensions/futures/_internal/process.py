@@ -74,11 +74,13 @@ class ProcessAttempt(concurrent.futures.Future):
         return result
 
     @staticmethod
-    def start(node, args, kwargs):
+    def start(node, args, kwargs, *, epoch=None):
         """Start a ``ProcessAttempt`` for ``node`` and wire its outcome back."""
         from .chaining import Chaining
 
         if node._cancel_event.is_set() or node.future.done():
+            return
+        if epoch is not None and epoch != node._epoch:
             return
         process_attempt = ProcessAttempt(
             partial(ProcessAttempt.node_body, node.function, *args, **kwargs),
@@ -88,7 +90,11 @@ class ProcessAttempt(concurrent.futures.Future):
             on_attempt=node._on_attempt,
         )
         with node._lock:
-            if node._cancel_event.is_set() or node.future.done():
+            if (
+                (epoch is not None and epoch != node._epoch)
+                or node._cancel_event.is_set()
+                or node.future.done()
+            ):
                 cancel_early = True
             else:
                 node._active_process = process_attempt
@@ -96,7 +102,9 @@ class ProcessAttempt(concurrent.futures.Future):
         if cancel_early:
             process_attempt.cancel()
             return
-        process_attempt.add_done_callback(partial(Chaining.forward_process, node))
+        process_attempt.add_done_callback(
+            partial(Chaining.forward_process, node, epoch=epoch)
+        )
 
     def __init__(
         self, fn, *args, timeout=None, retries=0, retry_delay=0.0, on_attempt=None, **kwargs

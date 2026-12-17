@@ -1,11 +1,11 @@
 # Use cases — futures capabilities
 
 The capabilities a program calls directly through the futures library:
-dependency-ordered evaluation, chained returned work, bounded inspection,
-isolated acyclic evaluations, one shared dependency evaluated once, failure
-ownership, graph-shape inspection, step lifecycle observation, per-step
-attempt bounds, pre-bind argument adjustment, and seeing into the work a step
-hands back.
+dependency-ordered evaluation `CP-066`, chained returned work `CP-067`, bounded
+result inspection `CP-068`, independent evaluation isolation `CP-069`, failure
+and dependent-cancellation ownership `CP-076`, graph-shape inspection with text
+and plain data `CP-088`, step lifecycle observation `CP-089`, per-step attempt
+bounds `CP-090`, and named override with selective subtree re-run `CP-091`.
 
 ## How to read this folder
 

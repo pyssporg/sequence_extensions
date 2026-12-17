@@ -3,6 +3,7 @@
 from functools import partial
 
 from ..node import GraphFuture
+from .arguments import Arguments
 from .errors import AlreadyBoundError
 from .traversal import Traversal
 
@@ -33,6 +34,7 @@ class PoolBinding:
             node.set_chain_handler(partial(PoolBinding.bind_returned, pool))
             if node._queued:
                 return
+            epoch = node._epoch
             pending = [
                 d for d in node.dependencies if not GraphFuture.dependency_future(d).done()
             ]
@@ -44,25 +46,27 @@ class PoolBinding:
                         continue
                     attached.add(dep_id)
                     GraphFuture.dependency_future(dep).add_done_callback(
-                        lambda _f, p=pool, n=node, d=dispatch: PoolBinding.on_dep_done(
-                            p, n, dispatch=d
+                        lambda _f, p=pool, n=node, d=dispatch, e=epoch: (
+                            PoolBinding.on_dep_done(p, n, dispatch=d, epoch=e)
                         )
                     )
                 return
-        PoolBinding.submit_node(pool, node, dispatch=dispatch)
+        PoolBinding.submit_node(pool, node, dispatch=dispatch, epoch=epoch)
 
     @staticmethod
-    def on_dep_done(pool, node: GraphFuture, *, dispatch=True) -> None:
+    def on_dep_done(pool, node: GraphFuture, *, dispatch=True, epoch=None) -> None:
         """Level-triggered: re-check all dependencies; submit once every one is done."""
         with node._lock:
+            if epoch is not None and epoch != node._epoch:
+                return
             if node._queued:
                 return
             if not all(GraphFuture.dependency_future(d).done() for d in node.dependencies):
                 return
-        PoolBinding.submit_node(pool, node, dispatch=dispatch)
+        PoolBinding.submit_node(pool, node, dispatch=dispatch, epoch=epoch)
 
     @staticmethod
-    def submit_node(pool, node: GraphFuture, *, dispatch=True) -> None:
+    def submit_node(pool, node: GraphFuture, *, dispatch=True, epoch=None) -> None:
         """Submit ``node`` unless a dependency failed or was cancelled.
 
         A node that depends on a failure is not submitted: its own future is
@@ -74,6 +78,8 @@ class PoolBinding:
         if not dispatch:
             return
         with node._lock:
+            if epoch is not None and epoch != node._epoch:
+                return
             if node._queued:
                 return
             node._queued = True
@@ -83,6 +89,80 @@ class PoolBinding:
                 node.future.cancel()
                 return
         pool.schedule_node(node)
+
+    @staticmethod
+    def override_node(pool, node: GraphFuture, named) -> None:
+        """Apply a post-bind named override and invalidate the dependent path.
+
+        Runs under the pool's bind lock so it is serialized with binding and
+        other overrides.  Only pool-owned nodes are traversed, following both
+        declared dependency edges and returned-future edges.  Every invalidated
+        node is checked for in-flight state before any mutation and then reset;
+        the target's merged arguments and recomputed dependencies are installed
+        after the reset so the next bind re-wires and re-runs the path.
+        """
+        if not all(
+            hasattr(pool, attr)
+            for attr in ("_bind_lock", "_nodes", "_node_ids", "_attached_dep_ids")
+        ):
+            raise RuntimeError("GraphFuture is bound to an unknown pool state")
+        with pool._bind_lock:
+            if id(node) not in pool._node_ids:
+                raise RuntimeError("GraphFuture is not tracked by its bound GraphPool")
+            owned = [candidate for candidate in pool._nodes if candidate._bound_pool is pool]
+            owned_by_id = {id(candidate): candidate for candidate in owned}
+            if id(node) not in owned_by_id:
+                raise RuntimeError("GraphFuture is not tracked by its bound GraphPool")
+
+            dependents = {node_id: [] for node_id in owned_by_id}
+            for candidate in owned:
+                with candidate._lock:
+                    dependencies = tuple(candidate.dependencies)
+                    returned = candidate._returned_future
+                for dependency in dependencies:
+                    if isinstance(dependency, GraphFuture) and id(dependency) in owned_by_id:
+                        dependents[id(dependency)].append(candidate)
+                if isinstance(returned, GraphFuture) and id(returned) in owned_by_id:
+                    dependents[id(returned)].append(candidate)
+
+            invalidated = []
+            seen = set()
+            queue = [node]
+            while queue:
+                current = queue.pop(0)
+                current_id = id(current)
+                if current_id in seen:
+                    continue
+                seen.add(current_id)
+                invalidated.append(current)
+                for dependent in dependents.get(current_id, ()):
+                    if id(dependent) not in seen:
+                        queue.append(dependent)
+
+            ordered = sorted(invalidated, key=id)
+            for candidate in ordered:
+                candidate._lock.acquire()
+            try:
+                for candidate in ordered:
+                    if candidate._started and not candidate.future.done():
+                        raise RuntimeError(
+                            f"cannot override {candidate.name!r}: node is in-flight "
+                            "(started and not settled)"
+                        )
+                merged = Arguments.merge_named(node.function, node.arguments, named)
+                dependencies = Arguments.dependencies_of(
+                    merged, GraphFuture.is_dependency
+                )
+                for candidate in ordered:
+                    candidate._reset_evaluation_state()
+                    pool._attached_dep_ids.pop(id(candidate), None)
+                # Bypass the post-bind freeze: this controlled mutation is
+                # paired with the invalidation of every dependent above.
+                object.__setattr__(node, "arguments", merged)
+                object.__setattr__(node, "dependencies", dependencies)
+            finally:
+                for candidate in reversed(ordered):
+                    candidate._lock.release()
 
     @staticmethod
     def bind_returned(pool, source: GraphFuture, returned: GraphFuture) -> None:

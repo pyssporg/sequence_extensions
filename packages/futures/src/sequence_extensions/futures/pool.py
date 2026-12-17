@@ -213,9 +213,10 @@ class GraphPool:
         A subclass overrides this to dispatch work elsewhere (a process, an
         HPC job).  It must settle ``node.future`` exactly once and must not
         raise; an exception it does raise is settled on the node by
-        :meth:`schedule_node`.
+        :meth:`schedule_node`.  The node's current evaluation epoch is passed
+        with the run so a stale queued task cannot execute after invalidation.
         """
-        executor.submit(node._run)
+        executor.submit(node._run, node._epoch)
 
 
 atexit.register(GraphPool.shutdown_live_pools)
