@@ -9,14 +9,14 @@ from datetime import datetime
 
 import pytest
 
-from sequence_extensions.flow._recording.runlog import (
+from sequence_extensions.flow._internal.recording.runlog import (
     FIXED_CLOCK,
     FIXED_WORKER,
     SCHEMA_VERSION,
     RunLog,
     jsonable,
 )
-from sequence_extensions.flow._recording.serialize import _SUMMARY_CONTAINER_LIMIT
+from sequence_extensions.flow._internal.recording.serialize import SUMMARY_CONTAINER_LIMIT
 
 
 # ---------------------------------------------------------------- #
@@ -100,7 +100,7 @@ def test_jsonable_non_string_dict_keys_become_strings():
 # jsonable: summary mode
 # ---------------------------------------------------------------- #
 def test_summary_long_list_becomes_count():
-    items = list(range(_SUMMARY_CONTAINER_LIMIT + 1))
+    items = list(range(SUMMARY_CONTAINER_LIMIT + 1))
     out = jsonable(items, summary=True)
     assert out == {"type": "list", "len": len(items)}
 
@@ -111,7 +111,7 @@ def test_summary_short_list_kept():
 
 
 def test_summary_long_dict_becomes_count():
-    items = {f"k{i}": i for i in range(_SUMMARY_CONTAINER_LIMIT + 1)}
+    items = {f"k{i}": i for i in range(SUMMARY_CONTAINER_LIMIT + 1)}
     assert jsonable(items, summary=True) == {"type": "dict", "len": len(items)}
 
 

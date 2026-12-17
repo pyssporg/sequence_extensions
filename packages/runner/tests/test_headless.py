@@ -410,7 +410,7 @@ def test_root_inputs_document_records_var_keyword_extras(tmp_path):
         "    return plan\n",
     )
     _, fn = select_flow(load_flow_module(module), "flow_root")
-    doc = headless_api._root_inputs_document(fn, {"plan": 1, "tag": "x"})
+    doc = headless_api.root_inputs_document(fn, {"plan": 1, "tag": "x"})
     tag = next(entry for entry in doc["parameters"] if entry["name"] == "tag")
     assert tag == {
         "name": "tag",

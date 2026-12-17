@@ -169,10 +169,10 @@ def set_name(self, name) -> "GraphFuture"
 - **Raises:** nothing.
 - **Description:** Set a human-readable name for this node.
 
-### `_resolve_arguments`
+### `resolve_arguments`
 
 ```python
-def _resolve_arguments(self)
+def resolve_arguments(self)
 ```
 
 - **Parameters:** none.
@@ -276,19 +276,19 @@ def close(self) -> None
 
 ### Subclass dispatch hooks
 
-Supported subclass contract, not public names. These five hooks are stable across minor releases and covered by the contract tests; a subclass may override them. Everything else named with a leading underscore is internal.
+Supported subclass contract, not public names. These five hooks are stable across minor releases and covered by the contract tests; a subclass may override them. Everything under `_internal` is internal.
 
-`_schedule_node` is the base method that locks, handles shutdown, ensures the executor, and calls `_submit_to_executor`; a dispatch failure is settled on the node. `_resolve_arguments` (above) and `_settle_exception` (below) are part of the same contract.
+`schedule_node` is the base method that locks, handles shutdown, ensures the executor, and calls `submit_to_executor`; a dispatch failure is settled on the node. `resolve_arguments` (above) and `settle_exception` (below) are part of the same contract.
 
 ```python
-def _ensure_executor(self) -> None
-def _submit_to_executor(self, node, executor) -> None
-def _settle_exception(self, exc) -> None
+def ensure_executor(self) -> None
+def submit_to_executor(self, node, executor) -> None
+def settle_exception(self, exc) -> None
 ```
 
-- **`_ensure_executor`:** create the executor and store it in `self._executor`. The default creates a bounded `ThreadPoolExecutor`.
-- **`_submit_to_executor`:** hand a ready `node` to `executor`; default `executor.submit(node._run)`. It must settle `node.future` exactly once and must not raise.
-- **`_settle_exception`:** takes `exc`, the exception that failed the node, and settles this node's future with it exactly once; a done or cancelled future is left untouched, and the `concurrent.futures.InvalidStateError` from the cancellation race is swallowed. A `BaseException` (`SystemExit`, `KeyboardInterrupt`) is wrapped as `RuntimeError`. Flow calls it as `node._settle_exception(exc)` for cancellation and bind races. Use it when you hold a `GraphFuture`; when you hold any `concurrent.futures.Future`, call the module-level `settle_exception(future, exc)` instead.
+- **`ensure_executor`:** create the executor and store it in `self._executor`. The default creates a bounded `ThreadPoolExecutor`.
+- **`submit_to_executor`:** hand a ready `node` to `executor`; default `executor.submit(node._run)`. It must settle `node.future` exactly once and must not raise.
+- **`settle_exception`:** takes `exc`, the exception that failed the node, and settles this node's future with it exactly once; a done or cancelled future is left untouched, and the `concurrent.futures.InvalidStateError` from the cancellation race is swallowed. A `BaseException` (`SystemExit`, `KeyboardInterrupt`) is wrapped as `RuntimeError`. Flow calls it as `node.settle_exception(exc)` for cancellation and bind races. Use it when you hold a `GraphFuture`; when you hold any `concurrent.futures.Future`, call the module-level `settle_exception(future, exc)` instead.
 
 ---
 
@@ -361,7 +361,7 @@ def settle_exception(future, exc) -> None
 - **Parameters:** `future` — any `concurrent.futures.Future`; `exc` — the exception to settle it with.
 - **Returns:** `None`.
 - **Raises:** nothing; a done or cancelled future is left untouched, and the `concurrent.futures.InvalidStateError` from the cancellation race is swallowed.
-- **Description:** Settle `future` with `normalise_exception(exc)` at most once. Use it when you hold any `concurrent.futures.Future`; when you hold a `GraphFuture`, call its `_settle_exception(exc)` instead. Public by design; the reason is owned by [Futures public interface](/packages/futures/docs/breakdown/02-architecture/public-interface.md).
+- **Description:** Settle `future` with `normalise_exception(exc)` at most once. Use it when you hold any `concurrent.futures.Future`; when you hold a `GraphFuture`, call its `settle_exception(exc)` instead. Public by design; the reason is owned by [Futures public interface](/packages/futures/docs/breakdown/02-architecture/public-interface.md).
 
 ## `AttemptPolicy`
 
@@ -373,7 +373,7 @@ def settle_exception(future, exc) -> None
 
 ### Private modules
 
-The implementation behind the facade is split into private modules: `_node` (the `GraphFuture` node), `_pool` (scheduling), `_attempt` (shared exactly-once attempt bookkeeping for both engines), `_process` (the child-process attempt engine — one `spawn` child per attempt, SIGTERM then SIGKILL, EOF/timeout detection; private, not a public module path), `_policy` (`AttemptPolicy` and the policy validators), `_settlement` (exception normalisation and once-only settlement), `_traversal` (deterministic post-order walk), `_errors`. None of these are importable surface; only the facade, the package root, the umbrella, and the three off-facade module paths (`mechanics`, `shape`, `graph_future`) are.
+The implementation behind the facade lives in the private `sequence_extensions.futures._internal` subpackage: `node` (the `GraphFuture` node), `pool` (scheduling), `attempt` (shared exactly-once attempt bookkeeping for both engines), `process` (the child-process attempt engine — one `spawn` child per attempt, SIGTERM then SIGKILL, EOF/timeout detection), `policy` (`AttemptPolicy` and the policy validators), `settlement` (exception normalisation and once-only settlement), `traversal` (deterministic post-order walk), `errors`. None of these are importable surface; only the facade, the package root, the umbrella, and the three off-facade module paths (`mechanics`, `shape`, `graph_future`) are.
 
 ## Module: `mechanics`
 

@@ -13,7 +13,7 @@ sibling distribution and declares no runtime dependency.
 
 __version__ = "4.0.0"
 
-from sequence_extensions.futures._policy import AttemptPolicy
+from sequence_extensions.futures._internal.policy import AttemptPolicy
 from sequence_extensions.futures.graph_future import (
     AlreadyBoundError,
     CycleError,

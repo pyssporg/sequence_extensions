@@ -11,19 +11,18 @@ executor is shut down).  A node built with ``process=True`` runs each attempt
 in a child process with a timeout, retries, and cancel/kill.
 
 This module is the public module path: it re-exports all twelve public names.
-The implementation lives in the private sibling modules ``_attempt``,
-``_errors``, ``_policy``, ``_process``, ``_settlement``, ``_node``,
-``_traversal``, and ``_pool``.  ``is_dependency``,
+The implementation lives in the private implementation in
+``sequence_extensions.futures._internal``.  ``is_dependency``,
 ``iter_postorder``, and ``dependency_graph`` are also reachable as
 static-method aliases on :class:`GraphFuture`.
 """
 
-from ._errors import AlreadyBoundError, CycleError, UnboundNodeError
-from ._node import GraphFuture, is_dependency
-from ._policy import AttemptPolicy
-from ._pool import GraphPool
-from ._settlement import normalise_exception, settle_exception
-from ._traversal import dependency_graph, iter_postorder
+from ._internal.errors import AlreadyBoundError, CycleError, UnboundNodeError
+from ._internal.node import GraphFuture, is_dependency
+from ._internal.policy import AttemptPolicy
+from ._internal.pool import GraphPool
+from ._internal.settlement import normalise_exception, settle_exception
+from ._internal.traversal import dependency_graph, iter_postorder
 
 __all__ = [
     "AlreadyBoundError",

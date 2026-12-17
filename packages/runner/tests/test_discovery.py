@@ -8,7 +8,7 @@ import pytest
 
 from sequence_extensions.flow import node
 from sequence_extensions.flow_runner import find_nodes
-from sequence_extensions.flow_runner._discovery import describe_nodes
+from sequence_extensions.flow_runner._internal.discovery import describe_nodes
 
 
 def test_duplicate_node_name_for_different_objects_is_rejected():

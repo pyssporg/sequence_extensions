@@ -16,7 +16,7 @@ from types import MappingProxyType
 import pytest
 
 from sequence_extensions.futures import mechanics
-from sequence_extensions.futures._settlement import settle_exception
+from sequence_extensions.futures._internal.settlement import settle_exception
 
 
 # ---------------------------------------------------------------- #
@@ -454,5 +454,5 @@ def test_errors_as_values_is_exported_only_from_mechanics():
 # settlement rule reuse
 # ---------------------------------------------------------------- #
 def test_mechanics_reuses_the_shared_settlement_rule_without_re_exporting_it():
-    assert mechanics._settlement.settle_exception is settle_exception
+    assert mechanics.settlement.settle_exception is settle_exception
     assert not hasattr(mechanics, "settle_exception")

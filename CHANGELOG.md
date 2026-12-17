@@ -10,18 +10,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **`ProcessFuture` dissolved into `GraphFuture`.** The child-process attempt
-  engine is now private (`sequence_extensions.futures._process`); the one front
+  engine is now private (`sequence_extensions.futures._internal.process`); the one front
   is `GraphFuture`. Nodes built with `process=True` keep the same behaviour —
   one `spawn` child per attempt, per-attempt timeout that kills the child,
   retries with `retry_delay`, `on_attempt` reporting, and cancel/kill. The
   exactly-once attempt report bookkeeping is shared by the thread and process
-  engines in `sequence_extensions.futures._attempt`.
+  engines in `sequence_extensions.futures._internal.attempt`.
 - **`AttemptPolicy` is public.** A frozen value object bundling a node's
   attempt options: `AttemptPolicy(timeout=None, retries=0, retry_delay=0.0,
   on_attempt=None)`, passed as `GraphFuture(fn, ..., policy=AttemptPolicy(...))`.
   The flat attempt keywords are sugar for it. Exported from the
   `sequence_extensions.futures` package root, the `graph_future` facade, and
   the `sequence_extensions` umbrella root; the facade surface is twelve names.
+- **Private tier consolidated into one `_internal` subpackage per engine,
+  plain names inside it.** `sequence_extensions.futures._internal` (node,
+  pool, attempt, process, policy, settlement, traversal, errors),
+  `sequence_extensions.flow._internal` (executor, graph, params, version,
+  config/, execution/, planning/, recording/), and
+  `sequence_extensions.flow_runner._internal` (discovery) hold everything that
+  was a leading-underscore module or subpackage; the underscore stays only on
+  the `_internal` subpackage itself. Function, class, and constant names
+  inside `_internal` lost theirs, including the five subclass hooks
+  (`schedule_node`, `ensure_executor`, `submit_to_executor`,
+  `resolve_arguments`, `settle_exception` on `GraphPool`/`GraphFuture`),
+  `flow`'s `Pass`, `ChildResult`/`ChildFailure`, `ParamSpec`,
+  `build_param_specs`/`build_root_specs`/`param_entry`,
+  `signature_param_specs`/`has_var_keyword`, and the plan-document constants.
+  Instance attributes keep their leading underscore.
 
 ### Removed
 
@@ -150,7 +165,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exports, the `flow-plan/2` schema file, run-level retries/timeouts and node
   defaults, and `RunLog.diff`/plan-run comparison members are removed; plan and
   run comparison are external on plain JSON. Flow-private attempt loops,
-  process pool wrappers, and `_planning/dag.py` are deleted in favor of
+  process pool wrappers, and `_internal/planning/dag.py` are deleted in favor of
   `GraphFuture`/`GraphPool` and flow's graph/executor.
 
 ### Fixed

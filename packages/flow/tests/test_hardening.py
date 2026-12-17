@@ -9,7 +9,7 @@ from types import MappingProxyType
 import pytest
 
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
-from sequence_extensions.flow._recording.serialize import jsonable
+from sequence_extensions.flow._internal.recording.serialize import jsonable
 from sequence_extensions.futures import GraphFuture
 
 

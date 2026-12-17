@@ -29,7 +29,7 @@ from typing import Any
 
 from sequence_extensions.flow import FlowExecutor
 
-from ._discovery import find_nodes
+from ._internal.discovery import find_nodes
 
 __all__ = [
     "HeadlessRun",
@@ -42,8 +42,8 @@ __all__ = [
 #: The document schema marker this runner accepts.
 SCHEMA_MARKER = "flow-plan/3"
 
-_OVERRIDE_KEYS = frozenset({"parameters", "nodes"})
-_NODE_OVERRIDE_KEYS = frozenset({"name", "path", "instance", "params", "policy"})
+OVERRIDE_KEYS = frozenset({"parameters", "nodes"})
+NODE_OVERRIDE_KEYS = frozenset({"name", "path", "instance", "params", "policy"})
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,7 @@ class HeadlessRun:
         return {
             "flow_name": self.flow_name,
             "plan": self.plan,
-            "run": _run_projection(self.run),
+            "run": run_projection(self.run),
         }
 
 
@@ -81,8 +81,8 @@ def load_flow_module(source: str | Path) -> ModuleType:
     Raises ``ValueError`` for a non-``.py`` file, ``FileNotFoundError`` for a
     missing path, and ``ImportError`` when the import itself fails.
     """
-    if isinstance(source, Path) or _looks_like_path(str(source)):
-        return _load_path(source)
+    if isinstance(source, Path) or looks_like_path(str(source)):
+        return load_path(source)
 
     try:
         return importlib.import_module(str(source))
@@ -90,24 +90,24 @@ def load_flow_module(source: str | Path) -> ModuleType:
         raise ImportError(f"cannot import module {str(source)!r}: {exc}") from None
 
 
-def _looks_like_path(text: str) -> bool:
+def looks_like_path(text: str) -> bool:
     """A string is a path when it exists, ends in ``.py``, or has a separator."""
     return text.endswith(".py") or os.sep in text or "/" in text or Path(text).exists()
 
 
-def _load_path(source: str | Path) -> ModuleType:
+def load_path(source: str | Path) -> ModuleType:
     path = Path(source).expanduser().resolve()
     label = str(source)
     if not path.exists():
         raise FileNotFoundError(f"cannot import module {label!r}: flow module not found: {path}")
     if path.is_dir():
-        return _import_directory(path, label)
+        return import_directory(path, label)
     if path.suffix != ".py":
         raise ValueError(f"cannot import module {label!r}: flow file must be a .py file: {path}")
-    return _import_file(path, label)
+    return import_file(path, label)
 
 
-def _import_directory(path: Path, label: str) -> ModuleType:
+def import_directory(path: Path, label: str) -> ModuleType:
     parent = str(path.parent)
     if parent not in sys.path:
         sys.path.insert(0, parent)
@@ -118,7 +118,7 @@ def _import_directory(path: Path, label: str) -> ModuleType:
         raise ImportError(f"cannot import module {label!r}: {exc}") from None
 
 
-def _import_file(path: Path, label: str) -> ModuleType:
+def import_file(path: Path, label: str) -> ModuleType:
     parent = str(path.parent)
     if parent not in sys.path:
         sys.path.insert(0, parent)
@@ -154,8 +154,8 @@ def select_flow(module: ModuleType, flow_name: str | None = None) -> tuple[str, 
 
     if flow_name is None:
         if len(nodes) != 1:
-            raise _selection_error(
-                f"no flow selected; {len(available)} available: {_format_names(available)}",
+            raise selection_error(
+                f"no flow selected; {len(available)} available: {format_names(available)}",
                 available,
             )
         selected_name, fn = next(iter(nodes.items()))
@@ -164,9 +164,9 @@ def select_flow(module: ModuleType, flow_name: str | None = None) -> tuple[str, 
     fn = nodes.get(flow_name)
     if fn is None:
         module_name = getattr(module, "__name__", module)
-        raise _selection_error(
+        raise selection_error(
             f"no flow {flow_name!r} in module {module_name!r}; "
-            f"available: {_format_names(available)}",
+            f"available: {format_names(available)}",
             available,
         )
     return flow_name, fn
@@ -207,7 +207,7 @@ def run_flow(
     ``process_workers``, ``summary``, ``fixed_clock``, ``name``); ``log`` sets
     the run-log directory when given, and a plan document never carries them.
     """
-    with _chdir(cwd):
+    with chdir(cwd):
         module = source if isinstance(source, ModuleType) else load_flow_module(source)
         selected, node = select_flow(module, flow_name)
         try:
@@ -219,8 +219,8 @@ def run_flow(
                     document = require_plan_document(document)
                     graph = flow.construct(node, plan=document)
                 else:
-                    graph = _construct_from_root_inputs(flow, node, dict(root_inputs or {}))
-                graph = _override_graph(flow, graph, node, overrides)
+                    graph = construct_from_root_inputs(flow, node, dict(root_inputs or {}))
+                graph = override_graph(flow, graph, node, overrides)
                 document = flow.export_plan(graph, values=True)
                 if plan_only:
                     return HeadlessRun(flow_name=selected, plan=document, run=None)
@@ -232,14 +232,14 @@ def run_flow(
         return HeadlessRun(flow_name=selected, plan=document, run=run)
 
 
-def _construct_from_root_inputs(flow: FlowExecutor, node, root_inputs: dict):
+def construct_from_root_inputs(flow: FlowExecutor, node, root_inputs: dict):
     """Construct the graph from root inputs, respecting the reserved ``plan`` name."""
     if "plan" not in root_inputs:
         return flow.construct(node, **root_inputs)
-    return flow.construct(node, plan=_root_inputs_document(node, root_inputs))
+    return flow.construct(node, plan=root_inputs_document(node, root_inputs))
 
 
-def _root_inputs_document(node, root_inputs: dict) -> dict:
+def root_inputs_document(node, root_inputs: dict) -> dict:
     import inspect
 
     fn = getattr(node, "fn", node)
@@ -288,13 +288,13 @@ def _root_inputs_document(node, root_inputs: dict) -> dict:
     return {"schema": SCHEMA_MARKER, "parameters": parameters, "nodes": [], "edges": []}
 
 
-def _override_graph(flow: FlowExecutor, graph, node, overrides: Iterable[dict]):
+def override_graph(flow: FlowExecutor, graph, node, overrides: Iterable[dict]):
     root_params: dict[str, Any] = {}
     node_overrides: list[dict] = []
     for override in overrides:
         if not isinstance(override, Mapping):
             raise ValueError(f"override must be a mapping, got {override!r}")
-        unknown = set(override) - _OVERRIDE_KEYS
+        unknown = set(override) - OVERRIDE_KEYS
         if unknown:
             raise ValueError(
                 f"unsupported override key(s) {sorted(unknown)} for {SCHEMA_MARKER}; "
@@ -315,7 +315,7 @@ def _override_graph(flow: FlowExecutor, graph, node, overrides: Iterable[dict]):
     for entry in node_overrides:
         if not isinstance(entry, Mapping):
             raise ValueError(f"node override must be a mapping, got {entry!r}")
-        unknown = set(entry) - _NODE_OVERRIDE_KEYS
+        unknown = set(entry) - NODE_OVERRIDE_KEYS
         if unknown:
             raise ValueError(f"unknown node override key(s) {sorted(unknown)}")
         name = entry.get("name")
@@ -352,7 +352,7 @@ def _override_graph(flow: FlowExecutor, graph, node, overrides: Iterable[dict]):
 # Helpers
 # ---------------------------------------------------------------- #
 @contextlib.contextmanager
-def _chdir(cwd: str | Path | None):
+def chdir(cwd: str | Path | None):
     if cwd is None:
         yield
         return
@@ -364,17 +364,17 @@ def _chdir(cwd: str | Path | None):
         os.chdir(previous)
 
 
-def _format_names(available: list[str]) -> str:
+def format_names(available: list[str]) -> str:
     return ", ".join(available) if available else "none"
 
 
-def _selection_error(message: str, available: list[str]) -> ValueError:
+def selection_error(message: str, available: list[str]) -> ValueError:
     error = ValueError(message)
     error.available_flows = list(available)
     return error
 
 
-def _json_safe(value: Any, _seen=None) -> Any:
+def json_safe(value: Any, seen=None) -> Any:
     """Deterministic JSON-safe projection of a run result."""
     if value is None or isinstance(value, (str, int, bool)):
         return value
@@ -389,31 +389,31 @@ def _json_safe(value: Any, _seen=None) -> Any:
     if isinstance(value, (bytes, bytearray)):
         return bytes(value).decode("utf-8", "replace")
     if isinstance(value, (list, tuple, dict, set, frozenset)):
-        if _seen is None:
-            _seen = set()
+        if seen is None:
+            seen = set()
         marker = id(value)
-        if marker in _seen:
+        if marker in seen:
             return {"type": type(value).__name__, "cycle": True}
-        _seen.add(marker)
+        seen.add(marker)
         try:
             if isinstance(value, (list, tuple)):
-                return [_json_safe(item, _seen) for item in value]
+                return [json_safe(item, seen) for item in value]
             if isinstance(value, (set, frozenset)):
-                items = [_json_safe(item, _seen) for item in value]
+                items = [json_safe(item, seen) for item in value]
                 return sorted(items, key=lambda item: (type(item).__name__, str(item)))
-            return {str(key): _json_safe(item, _seen) for key, item in value.items()}
+            return {str(key): json_safe(item, seen) for key, item in value.items()}
         finally:
-            _seen.discard(marker)
+            seen.discard(marker)
     return str(value)
 
 
-def _run_projection(run) -> dict | None:
+def run_projection(run) -> dict | None:
     if run is None:
         return None
     error = run.error
     return {
         "status": run.status,
-        "result": _json_safe(run.result),
+        "result": json_safe(run.result),
         "run_id": run.run_id,
         "node": run.node,
         "duration_ms": run.duration_ms,

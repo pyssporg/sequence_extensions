@@ -1,0 +1,383 @@
+"""JSON-lines audit log — the executed truth of a flow run.
+
+One file per run, one JSON object per line, written while things happen
+(attempt granularity for nodes).  The log is the product: diffable,
+greppable, and language-neutral.  Large payloads are never inlined; by
+convention a node returns a :class:`~pathlib.Path` for anything bulky, and
+paths are logged as path plus content hash.
+
+Record kinds (all get ``seq`` and ``schema`` added on write):
+
+* ``run_start`` — written by ``FlowExecutor.run`` at entry (identity, args).
+* ``node`` — one record per node attempt: ``status`` is ``ok`` (with
+  ``result``), ``error``, ``timeout``, or ``skipped`` (``attempt`` 0 —
+  the node never executed because a dependency failed or the run failed
+  and cancelled it).  ``path`` is the node-name chain that executed,
+  ``instance`` its occurrence among submissions sharing ``(node, path)``,
+  ``dependencies`` the upstream producer identities it waited on, and
+  ``parent_attempt`` the enclosing node's attempt number.  An executed
+  attempt also carries ``policy`` — the effective retry / backoff /
+  timeout values and the per-field source.
+* ``run_end`` — written at exit (``status`` ok/error/timeout, result or
+  error).
+
+Reading side: :meth:`RunLog.records` reads a log back whole;
+:meth:`RunLog.filter` selects records; :meth:`RunLog.summarize`
+condenses one run to its per-node account and verdict; and
+Reference mode (``RunLog(..., fixed_clock=True)``) serves the other
+kind of determinism: identical runs produce byte-identical files, for
+storing logs as reference artifacts (golden files in git).  Records
+are buffered and written at close, in canonical order, with timing
+pinned (:data:`FIXED_CLOCK`, ``duration_ms`` 0) and workers constant
+(:data:`FIXED_WORKER`).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+
+from .serialize import canon, json_bytes, jsonable, sort_nested
+
+try:  # POSIX advisory locks for fixed-clock reference files
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None
+
+#: Bumped whenever the record format changes in a way readers must know about.
+SCHEMA_VERSION = 3
+
+__all__ = [
+    "FIXED_CLOCK",
+    "FIXED_WORKER",
+    "SCHEMA_VERSION",
+    "RunLog",
+    "jsonable",
+]
+
+#: Fixed-clock runs own one path per node name.  The in-process registry makes
+#: a second concurrent writer fail loudly instead of truncating the first log;
+#: on POSIX an advisory file lock extends the same guarantee across processes.
+FIXED_LOG_LOCKS: dict[str, bool] = {}
+FIXED_LOG_LOCKS_GUARD = threading.Lock()
+
+
+def acquire_fixed_log_lock(path: Path) -> str:
+    key = str(path.resolve())
+    with FIXED_LOG_LOCKS_GUARD:
+        if key in FIXED_LOG_LOCKS:
+            raise RuntimeError(
+                f"fixed_clock log is already open by another run: {path} "
+                "(reference mode pins one file per node name)"
+            )
+        FIXED_LOG_LOCKS[key] = True
+    return key
+
+
+def release_fixed_log_lock(key: str | None) -> None:
+    if key is None:
+        return
+    with FIXED_LOG_LOCKS_GUARD:
+        FIXED_LOG_LOCKS.pop(key, None)
+
+
+#: The instant ``fixed_clock`` mode stamps on every engine-written
+#: timing field (the epoch — obvious, and never a real reading).
+FIXED_CLOCK = "1970-01-01T00:00:00+00:00"
+
+#: What ``fixed_clock`` mode writes instead of the executing worker's
+#: thread name: worker identity is not an execution fact.
+FIXED_WORKER = "fixed"
+
+#: Engine-written timing fields ``fixed_clock`` mode pins.
+FIXED_TIMING_FIELDS = ("start", "end", "started", "ended")
+
+
+def pin_timing(record: dict) -> dict:
+    """Reference-mode copy of a record: timing pinned, worker constant."""
+    out = dict(record)
+    for field in FIXED_TIMING_FIELDS:
+        if field in out:
+            out[field] = FIXED_CLOCK
+    if "duration_ms" in out:
+        out["duration_ms"] = 0
+    if "worker" in out:
+        out["worker"] = FIXED_WORKER
+    return out
+
+
+def stamp_record(seq: int, record: dict) -> dict:
+    """A write line: ``seq``/``schema`` first, then the record fields."""
+    line = {"seq": seq, "schema": SCHEMA_VERSION}
+    line.update(record)
+    # Engine fields win: a record cannot spoof its own sequence.
+    line["seq"] = seq
+    line["schema"] = SCHEMA_VERSION
+    return line
+
+
+def canonical_order(item) -> tuple:
+    """Sort key for a buffered ``(arrival, record)`` pair.
+
+    ``run_start`` first, ``run_end`` last, node records between — by
+    what ran (path, parent attempt, attempt, instance, inputs), never by
+    completion order: on a frozen clock, completion order carries no
+    information.  Arrival index only breaks exact ties.
+    """
+    arrival, rec = item
+    kind = rec.get("record")
+    if kind == "run_start":
+        return (0, "", -1, -1, -1, "", "", arrival)
+    if kind == "run_end":
+        return (2, "", -1, -1, -1, "", "", arrival)
+    parent_attempt = rec.get("parent_attempt")
+    parent_attempt = parent_attempt if isinstance(parent_attempt, int) else -1
+    attempt = rec.get("attempt")
+    attempt = attempt if isinstance(attempt, int) else -1
+    instance = rec.get("instance")
+    instance = instance if isinstance(instance, int) else -1
+    return (
+        1,
+        "\x00".join(str(part) for part in (rec.get("path") or [rec.get("node")])),
+        parent_attempt,
+        attempt,
+        instance,
+        canon(rec.get("args")),
+        canon(rec.get("kwargs")),
+        arrival,
+    )
+
+
+def path_of(rec) -> tuple:
+    """The node-name path of a record, as a hashable tuple."""
+    path = rec.get("path")
+    if isinstance(path, (list, tuple)) and path:
+        return tuple(str(item) for item in path)
+    node = rec.get("node")
+    return (str(node),) if node is not None else ()
+
+
+def as_records(source) -> list:
+    """A log path (``str`` / ``Path``) is read via ``RunLog.records``; a
+    list or tuple of records passes through as a list."""
+    if isinstance(source, (str, Path)):
+        return RunLog.records(source)
+    if isinstance(source, (list, tuple)):
+        return list(source)
+    raise TypeError(f"expected a log path or a record list, got {type(source).__name__}")
+
+
+class RunLog:
+    """Thread-safe JSON-lines writer; one file per run.
+
+    ``write`` is safe from any thread (nodes log their attempts from pool
+    workers).  ``seq`` (per-run monotonic record number) and ``schema`` are
+    added to every record on write.  Writing to a closed (or never opened)
+    log raises — the flow layer closes the log only after every record is
+    in, so a late write is a bug, not a dropped line.
+
+    ``fixed_clock=True`` opts the log into reference mode: records are
+    buffered and written at :meth:`close`, in canonical order (``run_start``,
+    node records by path / parent attempt / attempt / instance / inputs,
+    ``run_end``) with ``seq``
+    assigned in that order; engine-written timing fields are pinned to
+    :data:`FIXED_CLOCK`, ``duration_ms`` to ``0``, and ``worker`` to
+    :data:`FIXED_WORKER`.  The log of an identical run comes out
+    byte-identical — for reference-file storage (golden files in git).
+    The trade: a reference-mode file holds nothing until close.
+    """
+
+    def __init__(self, path, *, summary: bool = False, fixed_clock: bool = False):
+        self.path = Path(path)
+        self.summary = bool(summary)
+        self.fixed_clock = bool(fixed_clock)
+        self._lock = threading.Lock()
+        self._seq = 0
+        self._fh = None
+        self._abandoned = False
+        self._fixed_lock_key = None
+        # Reference mode buffers records; canonical flush happens on close.
+        self._buffer: list[tuple[int, dict]] | None = [] if fixed_clock else None
+
+    # ------------------------------------------------------------ #
+    # Lifecycle
+    # ------------------------------------------------------------ #
+    def open(self) -> None:
+        """Create the parent directory and open the file for writing.
+
+        A fixed-clock path is exclusive: a second concurrent run with the same
+        pinned node name fails instead of truncating the first run's log.  On
+        POSIX the lock also covers separate processes.
+        """
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if not self.fixed_clock:
+            self._fh = self.path.open("wb")
+            return
+        key = acquire_fixed_log_lock(self.path)
+        try:
+            fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o666)
+        except BaseException:
+            release_fixed_log_lock(key)
+            raise
+        if fcntl is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                os.close(fd)
+                release_fixed_log_lock(key)
+                raise RuntimeError(
+                    f"fixed_clock log is already open by another process: {self.path}"
+                ) from exc
+        try:
+            os.ftruncate(fd, 0)
+            self._fh = os.fdopen(fd, "wb")
+        except BaseException:
+            os.close(fd)
+            release_fixed_log_lock(key)
+            raise
+        self._fixed_lock_key = key
+
+    def abandon(self) -> None:
+        """Drop every later record.
+
+        A run-level timeout cannot preempt the abandoned attempt thread;
+        it may keep producing records after ``run_end``.  Those records
+        describe work that is still running and must not corrupt the log,
+        so writes after this call are no-ops.
+        """
+        self._abandoned = True
+
+    def close(self) -> None:
+        """Close the file (idempotent).  Reference mode flushes here."""
+        try:
+            if self._fh is not None:
+                try:
+                    if self._buffer is not None:
+                        self.flush_canonical()
+                finally:
+                    self._fh.close()
+                    self._fh = None
+        finally:
+            release_fixed_log_lock(self._fixed_lock_key)
+            self._fixed_lock_key = None
+
+    # ------------------------------------------------------------ #
+    # Writing / reading
+    # ------------------------------------------------------------ #
+    def write(self, record: dict) -> None:
+        """Append one record as a JSON line (thread-safe, flushed).
+
+        Reference mode (``fixed_clock``) buffers the record instead; the
+        canonical, pinned lines reach the file at :meth:`close`.  Records
+        arriving after :meth:`abandon` are dropped.
+        """
+        if self._abandoned:
+            return
+        if self._fh is None:
+            raise RuntimeError(f"RunLog.write on a closed log: {self.path}")
+        with self._lock:
+            if self._abandoned:
+                return
+            if self._buffer is not None:
+                self._buffer.append((len(self._buffer), dict(record)))
+                return
+            self._seq += 1
+            self._fh.write(json_bytes(stamp_record(self._seq, record)))
+            self._fh.flush()
+
+    def flush_canonical(self) -> None:
+        """Reference-mode flush: pinned records in canonical order, renumbered.
+
+        Nested mapping keys are sorted as well, so a result dict whose
+        insertion order came from a set is byte-identical across processes.
+        """
+        for _arrival, record in sorted(self._buffer, key=canonical_order):
+            self._seq += 1
+            pinned = pin_timing(record)
+            nested = {key: sort_nested(value) for key, value in pinned.items()}
+            self._fh.write(json_bytes(stamp_record(self._seq, nested)))
+        self._fh.flush()
+
+    @staticmethod
+    def records(path) -> list:
+        """Read a run log back as a list of dicts, in file order."""
+        out = []
+        with open(Path(path), encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    out.append(json.loads(line))
+        return out
+
+    # ------------------------------------------------------------ #
+    # Reading: selection, summary, comparison
+    # ------------------------------------------------------------ #
+    @staticmethod
+    def filter(records, *, record=None, node=None, status=None, attempt=None, path=None) -> list:
+        """Records matching every given field; ``None`` means no constraint.
+
+        ``record`` selects the record kind (``"run_start"`` / ``"node"``
+        / ``"run_end"``); ``node``, ``status``, ``attempt`` and ``path``
+        select the same-named fields.  A record without a constrained
+        field never matches.  Input order is preserved.
+
+        Note: ``run_start`` also has a ``node`` field, so ``node=...`` alone
+        selects it too.  Pass ``record="node"`` when only attempts are wanted.
+        """
+        out = []
+        wanted_path = None if path is None else list(path)
+        for rec in as_records(records):
+            if record is not None and rec.get("record") != record:
+                continue
+            if node is not None and rec.get("node") != node:
+                continue
+            if status is not None and rec.get("status") != status:
+                continue
+            if attempt is not None and rec.get("attempt") != attempt:
+                continue
+            if wanted_path is not None and list(rec.get("path") or []) != wanted_path:
+                continue
+            out.append(rec)
+        return out
+
+    @staticmethod
+    def summarize(records) -> dict:
+        """A compact, jsonable account of a run.
+
+        Run level: ``node`` and ``run_id`` (from ``run_start``) and
+        ``status`` — the verdict (from ``run_end``; absent when the log
+        has none — an interrupted run).  Per node path, in first-appearance
+        order: ``attempts`` (executions — a skip is not an attempt),
+        ``statuses`` in record order, the last recorded ``status``, and
+        ``duration_ms`` summed over executions (backoff sleeps excluded).
+        """
+        run = {}
+        nodes = {}
+        for rec in as_records(records):
+            kind = rec.get("record")
+            if kind == "run_start":
+                run["node"] = rec.get("node")
+                run["run_id"] = rec.get("run_id")
+            elif kind == "run_end":
+                run["status"] = rec.get("status")
+            elif kind == "node":
+                path = path_of(rec)
+                detail = nodes.setdefault(
+                    path,
+                    {
+                        "node": path[-1] if path else rec.get("node"),
+                        "path": list(path),
+                        "attempts": 0,
+                        "statuses": [],
+                        "duration_ms": 0,
+                    },
+                )
+                detail["statuses"].append(rec.get("status"))
+                if rec.get("attempt", 0):
+                    detail["attempts"] += 1
+                    detail["duration_ms"] += rec.get("duration_ms") or 0
+        for detail in nodes.values():
+            detail["status"] = detail["statuses"][-1]
+        return {**run, "nodes": list(nodes.values())}

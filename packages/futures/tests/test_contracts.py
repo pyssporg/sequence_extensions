@@ -293,7 +293,7 @@ def test_cross_pool_bind_is_rejected():
 def test_concurrent_cross_pool_bind_has_exactly_one_winner():
     """Two pools racing on one node: one binds, the other raises."""
     node = GraphFuture(lambda: 1)
-    original = GraphPool._wire_node
+    original = GraphPool.wire_node
     barrier = threading.Barrier(2)
 
     def synchronized(self, node, *, dispatch=True):
@@ -310,7 +310,7 @@ def test_concurrent_cross_pool_bind_has_exactly_one_winner():
         except AlreadyBoundError:
             outcomes.append("already-bound")
 
-    GraphPool._wire_node = synchronized
+    GraphPool.wire_node = synchronized
     try:
         threads = [threading.Thread(target=attempt, args=(p,)) for p in pools]
         for thread in threads:
@@ -318,7 +318,7 @@ def test_concurrent_cross_pool_bind_has_exactly_one_winner():
         for thread in threads:
             thread.join(timeout=10)
     finally:
-        GraphPool._wire_node = original
+        GraphPool.wire_node = original
         for pool in pools:
             pool.close()
 
@@ -378,7 +378,7 @@ def test_settle_exception_swallows_a_cancellation_race():
 def test_graph_future_settle_exception_wraps_a_base_exception():
     """A BaseException never escapes as a BaseException; it arrives wrapped."""
     node = GraphFuture(lambda: 1)
-    node._settle_exception(KeyboardInterrupt("stop"))
+    node.settle_exception(KeyboardInterrupt("stop"))
     with pytest.raises(RuntimeError, match="KeyboardInterrupt"):
         node.result()
 
@@ -387,7 +387,7 @@ def test_graph_future_settle_exception_settles_a_pending_future():
     """A pending future is settled with the (normalised) exception."""
     node = GraphFuture(lambda: 1)
     error = Boom("boom")
-    node._settle_exception(error)
+    node.settle_exception(error)
     assert node.done() is True
     assert node.exception() is error
 
@@ -396,7 +396,7 @@ def test_graph_future_settle_exception_is_a_noop_on_a_done_future():
     """A completed future keeps its result; the late exception is dropped."""
     node = GraphFuture(lambda: 1)
     node.future.set_result(1)
-    node._settle_exception(Boom("later"))
+    node.settle_exception(Boom("later"))
     assert node.result() == 1
 
 
@@ -404,7 +404,7 @@ def test_graph_future_settle_exception_swallows_a_cancellation_race():
     """A cancelled future is left cancelled and nothing is raised."""
     node = GraphFuture(lambda: 1)
     node.future.cancel()
-    node._settle_exception(Boom("late"))
+    node.settle_exception(Boom("late"))
     assert node.cancelled() is True
 
 
@@ -422,7 +422,7 @@ def test_graph_future_settle_exception_swallows_a_race_after_the_done_check():
     """The InvalidStateError branch is reached when done() and settle race."""
     node = GraphFuture(lambda: 1)
     node.future = _RacingFuture()
-    node._settle_exception(Boom("late"))
+    node.settle_exception(Boom("late"))
 
 
 def test_settle_exception_swallows_a_race_after_the_done_check():
@@ -457,13 +457,13 @@ class _RecordingDispatchPool(GraphPool):
         super().__init__(max_workers=2)
         self.dispatched = []
 
-    def _submit_to_executor(self, node, executor):
+    def submit_to_executor(self, node, executor):
         self.dispatched.append((node, executor))
         executor.submit(node._run)
 
 
 def test_submit_to_executor_hook_receives_ready_node_and_executor():
-    """A _submit_to_executor-only subclass sees the node and a live executor."""
+    """A submit_to_executor-only subclass sees the node and a live executor."""
     with _RecordingDispatchPool() as pool:
         node = GraphFuture(lambda: 21)
         assert pool.result(node) == 21
@@ -472,12 +472,12 @@ def test_submit_to_executor_hook_receives_ready_node_and_executor():
 
 
 class _RaisingDispatchPool(GraphPool):
-    def _submit_to_executor(self, node, executor):
+    def submit_to_executor(self, node, executor):
         raise Boom("dispatch failed")
 
 
 def test_raising_submit_to_executor_settles_the_node_instead_of_propagating():
-    """The base _schedule_node settles a dispatch failure on the node."""
+    """The base schedule_node settles a dispatch failure on the node."""
     with _RaisingDispatchPool(max_workers=2) as pool:
         node = GraphFuture(lambda: 1)
         pool.bind(node)  # must not raise

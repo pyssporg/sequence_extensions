@@ -1,0 +1,339 @@
+"""Finalize a run: node values/errors, returned futures, records, and failure paths."""
+
+from __future__ import annotations
+
+import concurrent.futures
+import time
+
+from sequence_extensions.futures import GraphFuture, normalise_exception
+
+from ..recording.records import skipped_record, utcnow
+from .attempt import (
+    _unwrap,
+    dependency_identities_for_log,
+    patch_child_record,
+    pending_node_record,
+)
+from .cancellation import failed_dependency_error
+from .process import ChildFailure, ChildResult
+
+
+def dependency_error_for_node(node, pass_):
+    """Nearest failed argument dependency's exception behind ``node``."""
+    pending = list(node.argument_deps())
+    seen = set()
+    while pending:
+        dep = pending.pop(0)
+        if id(dep) in seen:
+            continue
+        seen.add(id(dep))
+        if dep._kind == "gather":
+            pending.extend(dep.argument_deps())
+            continue
+        if dep in pass_.final_errors:
+            return pass_.final_errors[dep]
+        future = pass_.futures.get(dep)
+        if future is not None:
+            inner = future.future
+            if inner.cancelled():
+                pending.extend(dep.argument_deps())
+                continue
+            if not inner.done():
+                continue
+            exc = inner.exception()
+            if exc is not None:
+                if isinstance(exc, ChildFailure):
+                    return exc.error
+                return normalise_exception(exc)
+        else:
+            if dep._error is not None:
+                return dep._error
+            if not dep._has_value:
+                pending.extend(dep.argument_deps())
+    return None
+
+
+def finalize_pending(node, pass_, inner, group):
+    pending = group.pending
+    state = pending.state
+    if state is None:
+        if not (inner.done() and not inner.cancelled() and inner.exception() is None):
+            return
+        try:
+            result = inner.result()
+        except BaseException:
+            return
+        if not isinstance(result, ChildResult):
+            return
+        for rec in (*result.records, result.draft):
+            if rec.get("attempt") == 0:
+                rec = patch_child_record(rec, node, pending.attempt)
+            else:
+                rec = dict(rec)
+            group.entries.append(rec)
+        return
+    attempt = state.attempt
+    if state.timed_out:
+        timeout = state.timeout_value
+        error = TimeoutError(f"attempt {attempt} exceeded {timeout} s")
+        pass_.final_errors[node] = error
+        ended = state.ended or utcnow()
+        clock_end = state.clock_end if state.clock_end is not None else time.perf_counter()
+        group.entries.append(
+            pending_node_record(
+                pass_.ctx,
+                node,
+                state,
+                status="timeout",
+                value=None,
+                error=error,
+                ended=ended,
+                duration_ms=int((clock_end - state.clock) * 1000),
+            )
+        )
+        return
+    if inner.done():
+        value = None
+        exc = None
+        if not inner.cancelled():
+            try:
+                value = _unwrap(inner.result())
+            except BaseException as error:
+                exc = error
+        else:
+            exc = concurrent.futures.CancelledError()
+        if exc is None:
+            group.entries.append(
+                pending_node_record(
+                    pass_.ctx,
+                    node,
+                    state,
+                    status="ok",
+                    value=value,
+                    error=None,
+                    ended=utcnow(),
+                    duration_ms=int((time.perf_counter() - state.clock) * 1000),
+                )
+            )
+            return
+        cause = None
+        returned = state.returned
+        if isinstance(returned, GraphFuture):
+            cause = failed_dependency_error(returned)
+        if cause is None:
+            cause = dependency_error_for_node(node, pass_)
+        if cause is None and isinstance(exc, concurrent.futures.CancelledError):
+            for ref in node._return_refs:
+                if ref in pass_.final_errors:
+                    cause = pass_.final_errors[ref]
+                    break
+                fut = pass_.futures.get(ref)
+                if fut is not None and fut.future.done() and not fut.future.cancelled():
+                    error = fut.future.exception()
+                    if error is not None:
+                        cause = error
+                        break
+        if (
+            cause is None
+            and isinstance(exc, concurrent.futures.CancelledError)
+            and pass_.ctx.cancelled.is_set()
+        ):
+            group.entries.append(
+                pending_node_record(
+                    pass_.ctx,
+                    node,
+                    state,
+                    status="cancelled",
+                    value=None,
+                    error=None,
+                    ended=utcnow(),
+                    duration_ms=int((time.perf_counter() - state.clock) * 1000),
+                )
+            )
+            return
+        error = cause or exc
+        if isinstance(error, ChildFailure):
+            error = error.error
+        error = normalise_exception(error)
+        pass_.final_errors[node] = error
+        group.entries.append(
+            pending_node_record(
+                pass_.ctx,
+                node,
+                state,
+                status="error",
+                value=None,
+                error=error,
+                ended=utcnow(),
+                duration_ms=int((time.perf_counter() - state.clock) * 1000),
+            )
+        )
+
+
+def finalize_run(graph, pass_, *, run_failed=False):
+    for node in sorted(graph.nodes, key=lambda node: -len(node.path)):
+        if node._kind == "gather":
+            future = pass_.futures.get(node)
+            if future is not None:
+                inner = future.future
+                if inner.done() and not inner.cancelled():
+                    try:
+                        value = _unwrap(inner.result())
+                    except BaseException as exc:
+                        node._error = normalise_exception(exc)
+                    else:
+                        node.set_value(value, provisional=False)
+            continue
+        future = pass_.futures.get(node)
+        if future is None:
+            continue
+        inner = future.future
+        group = pass_.groups.get(node)
+        if group is not None and group.pending is not None:
+            finalize_pending(node, pass_, inner, group)
+        if inner.done():
+            if inner.cancelled():
+                pass
+            elif inner.exception() is not None:
+                exc = inner.exception()
+                if isinstance(exc, ChildFailure):
+                    exc = exc.error
+                pass_.final_errors.setdefault(node, normalise_exception(exc))
+            else:
+                try:
+                    value = _unwrap(inner.result())
+                except BaseException:
+                    pass
+                else:
+                    if node not in pass_.final_errors:
+                        node.set_value(value, provisional=False)
+        if node in pass_.final_errors:
+            node._error = pass_.final_errors[node]
+            if node._has_value:
+                node.clear_value()
+
+    root = graph._root
+    root_future = pass_.futures.get(root)
+    result_value = None
+    error = None
+    if root_future is not None:
+        inner = root_future.future
+        if inner.cancelled():
+            if not pass_.ctx.cancelled.is_set():
+                cause = dependency_error_for_node(root, pass_)
+                error = cause or concurrent.futures.CancelledError()
+        elif inner.done():
+            exc = inner.exception()
+            if exc is not None:
+                if isinstance(exc, ChildFailure):
+                    exc = exc.error
+                exc = normalise_exception(exc)
+                if isinstance(exc, concurrent.futures.CancelledError):
+                    cause = dependency_error_for_node(root, pass_)
+                    if cause is None and root in pass_.final_errors:
+                        cause = pass_.final_errors[root]
+                    exc = cause or exc
+                error = exc
+            else:
+                try:
+                    result_value = _unwrap(inner.result())
+                except BaseException as exc:
+                    error = normalise_exception(exc)
+        if root in pass_.final_errors:
+            error = pass_.final_errors[root]
+        if error is not None:
+            root._error = error
+            if root._has_value:
+                root.clear_value()
+        else:
+            root.set_value(result_value, provisional=False)
+    if pass_.ctx.cancelled.is_set():
+        error = None
+    return result_value, error
+
+
+def ordered_node_records(graph, pass_, *, run_failed):
+    lines = []
+    ordered_nodes = [
+        node
+        for _index, node in sorted(
+            enumerate(pass_.groups),
+            key=lambda pair: (-len(pair[1].path), pair[0]),
+        )
+    ]
+    for node in ordered_nodes:
+        group = pass_.groups[node]
+        entries = sorted(group.entries, key=lambda rec: rec.get("attempt", 0))
+        lines.extend(entries)
+    for node in graph.nodes:
+        if node._kind == "gather":
+            continue
+        group = pass_.groups.get(node)
+        if group is not None and group.entries:
+            continue
+        future = pass_.futures.get(node)
+        inner = future.future if future is not None else None
+        if (
+            inner is not None
+            and inner.done()
+            and not inner.cancelled()
+            and inner.exception() is None
+        ):
+            continue
+        if inner is not None and inner.cancelled():
+            cause = dependency_error_for_node(node, pass_)
+            if cause is not None:
+                reason, err = "dependency failed", cause
+            elif pass_.ctx.cancelled.is_set():
+                reason, err = "cancelled", None
+            elif run_failed:
+                reason, err = "cancelled (run failed)", None
+            else:
+                reason, err = "cancelled", None
+        elif inner is not None and inner.done():
+            exc = inner.exception()
+            if isinstance(exc, ChildFailure):
+                exc = exc.error
+            reason, err = "dispatch failed", normalise_exception(exc)
+        else:
+            if pass_.ctx.cancelled.is_set():
+                reason, err = "cancelled", None
+            elif run_failed:
+                reason, err = "cancelled (run failed)", None
+            else:
+                reason, err = "pending at run end", None
+        lines.append(
+            skipped_record(
+                run_id=pass_.ctx.run_id,
+                node=node.name,
+                path=node.path,
+                instance=node.instance,
+                parent_attempt=node._parent_attempt,
+                reason=reason,
+                dependencies=dependency_identities_for_log(node),
+                error=err,
+            )
+        )
+    return lines
+
+
+def failed_node_paths(graph, pass_):
+    out = set()
+    for node in graph.nodes:
+        if node is graph._root or node._kind == "gather":
+            continue
+        future = pass_.futures.get(node)
+        if future is not None:
+            inner = future.future
+            if inner.done():
+                if inner.cancelled():
+                    if not pass_.ctx.cancelled.is_set():
+                        cause = dependency_error_for_node(node, pass_)
+                        if cause is not None:
+                            out.add(tuple(node.path))
+                    continue
+                if inner.exception() is not None:
+                    out.add(tuple(node.path))
+        if node in pass_.final_errors:
+            out.add(tuple(node.path))
+    return tuple(sorted(out))

@@ -9,7 +9,7 @@ import jsonschema
 import pytest
 
 from sequence_extensions.flow import FlowExecutor, gather, node
-from sequence_extensions.flow._planning.schema import plan_schema
+from sequence_extensions.flow._internal.planning.schema import plan_schema
 
 SCHEMA_PATH = (
     Path(__file__).resolve().parents[1] / "src/sequence_extensions/schemas/flow-plan-3.schema.json"

@@ -16,21 +16,21 @@ concern; without it, changes land in the wrong seam and duplicate responsibiliti
 
 ---
 
-- The flow package is one public `__init__` over private modules plus the packaged schema; `packages/flow/src/sequence_extensions/flow/_graph.py:124` owns `FlowGraph`, `FlowNode`, graph value, identity lookup, policy resolution, invalidation, blocked_frontier/dependents, and pruning.
-- `packages/flow/src/sequence_extensions/flow/_params.py:11` owns parameter specs, root specs, call layout, and declared `@node` policy extraction.
-- `packages/flow/src/sequence_extensions/flow/_executor.py:94` owns `FlowExecutor` operations, `Run`, run lifecycle, cancellation watcher, run-log lifecycle, and the plan load/export bridge.
-- `packages/flow/src/sequence_extensions/flow/_config` owns internal `UNSET`, defaults and validation/signature helpers, `FlowContext`, execution `ContextVar`, frame and execution scopes.
-- `packages/flow/src/sequence_extensions/flow/_planning` owns `flow-plan/3` document build/validate/load/decode/write (`document.py`), strict plan binding and validation (`binding.py`), and the schema builder (`schema.py`).
-- `packages/flow/src/sequence_extensions/flow/_execution/node.py:12` owns `@node`, `NodeFunction`, and `.submit()`.
-- `packages/flow/src/sequence_extensions/flow/_execution/gather.py:122` owns gather container planning/fill and shape preservation.
-- `packages/flow/src/sequence_extensions/flow/_execution/pass_engine.py:43` owns `_Pass`: one resolve/run pass's `GraphFuture` per node, policy resolution, process header, attempt callbacks, returned-future settlement, and cancellation.
-- `packages/flow/src/sequence_extensions/flow/_execution/attempt.py:18` owns attempt state, body execution, deadlock guard, and shared attempt-record assembly.
-- `packages/flow/src/sequence_extensions/flow/_execution/direct.py:19` owns direct plain-call node execution in the caller thread with attempt logging.
-- `packages/flow/src/sequence_extensions/flow/_execution/finalize.py:173` owns run finalization, pending-attempt finalization, ordered records, and failed-node paths.
-- `packages/flow/src/sequence_extensions/flow/_execution/process.py:62` owns process child entry, record buffer, `_ChildResult`/`_ChildFailure` transport, and child-side record draft.
-- `packages/flow/src/sequence_extensions/flow/_execution/pickle.py:16` owns node-function pickle transport and per-module alias.
-- `packages/flow/src/sequence_extensions/flow/_execution/cancellation.py:18` owns dependency-cause derivation on future chains.
-- `packages/flow/src/sequence_extensions/flow/_recording` owns `RunLog` writer/reader (`runlog.py`), record constructors (`records.py`), attempt-record assembly (`attempts.py`), serialization (`serialize.py`) with strict JSON and fixed-clock reference mode.
+- The flow package is one public `__init__` over the private `_internal` subpackage plus the packaged schema; `packages/flow/src/sequence_extensions/flow/_internal/graph.py:124` owns `FlowGraph`, `FlowNode`, graph value, identity lookup, policy resolution, invalidation, blocked_frontier/dependents, and pruning.
+- `packages/flow/src/sequence_extensions/flow/_internal/params.py:11` owns parameter specs, root specs, call layout, and declared `@node` policy extraction.
+- `packages/flow/src/sequence_extensions/flow/_internal/executor.py:94` owns `FlowExecutor` operations, `Run`, run lifecycle, cancellation watcher, run-log lifecycle, and the plan load/export bridge.
+- `packages/flow/src/sequence_extensions/flow/_internal/config` owns internal `UNSET`, defaults and validation/signature helpers, `FlowContext`, execution `ContextVar`, frame and execution scopes.
+- `packages/flow/src/sequence_extensions/flow/_internal/planning` owns `flow-plan/3` document build/validate/load/decode/write (`document.py`), strict plan binding and validation (`binding.py`), and the schema builder (`schema.py`).
+- `packages/flow/src/sequence_extensions/flow/_internal/execution/node.py:12` owns `@node`, `NodeFunction`, and `.submit()`.
+- `packages/flow/src/sequence_extensions/flow/_internal/execution/gather.py:122` owns gather container planning/fill and shape preservation.
+- `packages/flow/src/sequence_extensions/flow/_internal/execution/pass_engine.py:43` owns `Pass`: one resolve/run pass's `GraphFuture` per node, policy resolution, process header, attempt callbacks, returned-future settlement, and cancellation.
+- `packages/flow/src/sequence_extensions/flow/_internal/execution/attempt.py:18` owns attempt state, body execution, deadlock guard, and shared attempt-record assembly.
+- `packages/flow/src/sequence_extensions/flow/_internal/execution/direct.py:19` owns direct plain-call node execution in the caller thread with attempt logging.
+- `packages/flow/src/sequence_extensions/flow/_internal/execution/finalize.py:173` owns run finalization, pending-attempt finalization, ordered records, and failed-node paths.
+- `packages/flow/src/sequence_extensions/flow/_internal/execution/process.py:62` owns process child entry, record buffer, `ChildResult`/`ChildFailure` transport, and child-side record draft.
+- `packages/flow/src/sequence_extensions/flow/_internal/execution/pickle.py:16` owns node-function pickle transport and per-module alias.
+- `packages/flow/src/sequence_extensions/flow/_internal/execution/cancellation.py:18` owns dependency-cause derivation on future chains.
+- `packages/flow/src/sequence_extensions/flow/_internal/recording` owns `RunLog` writer/reader (`runlog.py`), record constructors (`records.py`), attempt-record assembly (`attempts.py`), serialization (`serialize.py`) with strict JSON and fixed-clock reference mode.
 - `packages/flow/src/sequence_extensions/schemas` owns the checked-in normative `flow-plan/3` JSON Schema.
 
 The node and graph modules share submission through `FlowContext`; the pass engine builds a `GraphFuture`

@@ -21,7 +21,7 @@ import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from . import _settlement
+from ._internal import settlement
 
 __all__ = [
     "ErrorValue",
@@ -169,7 +169,7 @@ def forward_settlement(source, target):
             target.cancel()
             return
         except BaseException as exc:
-            _settlement.settle_exception(target, exc)
+            settlement.settle_exception(target, exc)
             return
         settle_result(target, value)
 

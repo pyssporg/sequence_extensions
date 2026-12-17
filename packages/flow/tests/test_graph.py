@@ -7,7 +7,7 @@ from collections import namedtuple
 import pytest
 
 from sequence_extensions.flow import FlowExecutor, FlowNode, gather, node
-from sequence_extensions.flow._graph import _substitute_refs
+from sequence_extensions.flow._internal.graph import substitute_refs
 
 
 def test_cyclic_list_result_does_not_hang_graph_construction():
@@ -49,48 +49,48 @@ def test_substitute_refs_handles_all_containers_and_fallbacks():
         flow.resolve(graph, two)
         flow.resolve(graph, one)  # value already present
 
-        resolved, complete, refs = _substitute_refs(one)
+        resolved, complete, refs = substitute_refs(one)
         assert (resolved, complete, refs) == (1, True, [one])
 
-        resolved, complete, refs = _substitute_refs([one, one, two])
+        resolved, complete, refs = substitute_refs([one, one, two])
         assert resolved == [1, 1, 2] and complete is True and refs == [one, two]
 
-        resolved, complete, refs = _substitute_refs((one, two))
+        resolved, complete, refs = substitute_refs((one, two))
         assert resolved == (1, 2) and complete is True and refs == [one, two]
 
         pair = Pair(one, two)
-        resolved, complete, refs = _substitute_refs(pair)
+        resolved, complete, refs = substitute_refs(pair)
         assert type(resolved) is Pair and resolved == Pair(1, 2)
         assert complete is True and refs == [one, two]
 
         bad_tuple = tuple.__new__(BadTuple, (one, two))
-        resolved, complete, refs = _substitute_refs(bad_tuple)
+        resolved, complete, refs = substitute_refs(bad_tuple)
         assert type(resolved) is tuple and resolved == (1, 2)
         assert complete is True and refs == [one, two]
 
-        resolved, complete, refs = _substitute_refs({"a": one, "b": [two]})
+        resolved, complete, refs = substitute_refs({"a": one, "b": [two]})
         assert resolved == {"a": 1, "b": [2]} and complete is True
         assert refs == [one, two]
 
-        resolved, complete, refs = _substitute_refs({one, two})
+        resolved, complete, refs = substitute_refs({one, two})
         assert resolved == {1, 2} and complete is True and set(refs) == {one, two}
 
         bad_set = set.__new__(BadSet)
         set.add(bad_set, one)
-        resolved, complete, refs = _substitute_refs(bad_set)
+        resolved, complete, refs = substitute_refs(bad_set)
         assert type(resolved) is set and resolved == {1}
         assert complete is True and refs == [one]
 
-        graph._prune_descendants(graph._root)
+        graph.prune_descendants(graph._root)
         unresolved = FlowNode(graph, name="unresolved", path=("root", "unresolved"), instance=9)
-        resolved, complete, refs = _substitute_refs([one, unresolved])
+        resolved, complete, refs = substitute_refs([one, unresolved])
         assert resolved == [1, None] and complete is False
         assert refs == [one, unresolved]
-        resolved, complete, _ = _substitute_refs({"k": unresolved})
+        resolved, complete, _ = substitute_refs({"k": unresolved})
         assert resolved == {"k": None} and complete is False
-        resolved, complete, _ = _substitute_refs((unresolved,))
+        resolved, complete, _ = substitute_refs((unresolved,))
         assert resolved == (None,) and complete is False
-        resolved, complete, _ = _substitute_refs({unresolved})
+        resolved, complete, _ = substitute_refs({unresolved})
         assert resolved == {None} and complete is False
 
 
@@ -227,7 +227,7 @@ def test_plan_missing_node_param_and_read_only_value_refusal():
         assert x_param["read_only"] is True
         x_param["value"] = 9
         with pytest.raises(ValueError, match="read-only"):
-            graph.find("leaf")._apply_plan_entry(entry)
+            graph.find("leaf").apply_plan_entry(entry)
 
 
 def test_construct_plan_read_only_override_refused_before_run():

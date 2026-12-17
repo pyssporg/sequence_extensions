@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from sequence_extensions.flow._planning.document import (
+from sequence_extensions.flow._internal.planning.document import (
     decode_plan,
     decode_value,
     load_plan_document,

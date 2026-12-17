@@ -31,7 +31,7 @@ A host or pipeline needs to see what a module exposes before it selects a root o
 4. `flow-runner --module MODULE --list` prints each node name and its first docstring line, prints `(none found)` for a module with no nodes, and exits `0` without a plan.
 5. Discovery executes no node and writes no run record.
 
-**The evidence** is `packages/runner/tests/test_runner.py:111` (`test_find_nodes_scans_the_module`) and `packages/runner/tests/test_runner.py:177` (`test_list_flag_prints_flows`). Those tests prove the node scan and the listing; no test reads a signature from a discovered node, and the listing does not print parameter values, so the parameter surface is the API's shape (`_discovery.py:15`, `headless.py:200`) rather than a tested outcome. The duplicate-name refusal is `_discovery.py:28`, also untested.
+**The evidence** is `packages/runner/tests/test_runner.py:111` (`test_find_nodes_scans_the_module`) and `packages/runner/tests/test_runner.py:177` (`test_list_flag_prints_flows`). Those tests prove the node scan and the listing; no test reads a signature from a discovered node, and the listing does not print parameter values, so the parameter surface is the API's shape (`_internal/discovery.py:15`, `headless.py:200`) rather than a tested outcome. The duplicate-name refusal is `_internal/discovery.py:28`, also untested.
 
 **Where it fits.** It precedes (Run a flow from a host program) `CP-057`: a host that discovers first can then make the one run call. It also feeds (Produce a plan without running) `CP-081`, which turns a discovered flow into a plan with no run, and the run that plan later starts is read as (Read the verdict of a headless run) `CP-082`.
 

@@ -404,7 +404,7 @@ def test_chained_inner_cycle_outer_settles():
 
 def test_pool_cycle_detection_whitebox():
     # White-box test: fabricate a cycle by mutating private state (a now
-    # depends on b, which depends on a). This exercises _bind_graph's DFS
+    # depends on b, which depends on a). This exercises bind_graph's DFS
     # back-edge detection; the public constructor cannot build a cycle.
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda x: x, a)
@@ -432,7 +432,7 @@ def test_pool_cycle_detection_public_path():
 
 def test_bind_graph_dedup():
     """White-box: calling pool.result twice keeps _nodes length stable
-    (_bind_graph dedups nodes)."""
+    (bind_graph dedups nodes)."""
     with GraphPool(max_workers=2) as p:
         a = GraphFuture(lambda: 1)
         b = GraphFuture(lambda x: x + 1, a)
@@ -690,10 +690,10 @@ class _ConstructOnlyPool(GraphPool):
         super().__init__(max_workers=None)
         self.dispatched = []
 
-    def _ensure_executor(self):
+    def ensure_executor(self):
         return
 
-    def _submit_to_executor(self, node, executor):
+    def submit_to_executor(self, node, executor):
         self.dispatched.append(node)
 
 

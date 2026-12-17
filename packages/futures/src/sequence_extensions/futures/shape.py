@@ -22,8 +22,8 @@ before the returned edge of the same node.  A cyclic graph raises
 from dataclasses import dataclass
 from typing import Literal
 
-from ._node import GraphFuture
-from ._traversal import _graph_dependencies, iter_postorder
+from ._internal.node import GraphFuture
+from ._internal.traversal import graph_dependencies, iter_postorder
 
 __all__ = [
     "Edge",
@@ -66,8 +66,8 @@ class GraphShape:
 def _successors(node: GraphFuture):
     returned = node._returned_future
     if returned is None:
-        return _graph_dependencies(node)
-    return _graph_dependencies(node) + (returned,)
+        return graph_dependencies(node)
+    return graph_dependencies(node) + (returned,)
 
 
 def snapshot(roots) -> GraphShape:
@@ -81,7 +81,7 @@ def snapshot(roots) -> GraphShape:
     nodes = tuple(iter_postorder(root_nodes, _successors))
     edges = []
     for node in nodes:
-        for dep in _graph_dependencies(node):
+        for dep in graph_dependencies(node):
             edges.append(Edge(node, dep, "declared"))
         returned = node._returned_future
         if returned is not None:

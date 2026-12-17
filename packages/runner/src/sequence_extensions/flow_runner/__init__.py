@@ -26,7 +26,7 @@ drives thread-mode runs.
 
 This module is the command-line adapter over :mod:`.headless`: it owns only
 argument parsing, plan-file reading, output wording, and exit-code mapping.
-:mod:`._discovery` holds the node scan.
+:mod:`._internal.discovery` holds the node scan.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from ._discovery import find_nodes
+from ._internal.discovery import find_nodes
 from .headless import (
     HeadlessRun,
     load_flow_module,
@@ -66,12 +66,12 @@ EXIT_USAGE = 2
 # ---------------------------------------------------------------- #
 # Entry point
 # ---------------------------------------------------------------- #
-def _usage_error(message: str) -> int:
+def usage_error(message: str) -> int:
     print(f"flow-runner: {message}", file=sys.stderr)
     return EXIT_USAGE
 
 
-def _read_plan(source: Path) -> dict:
+def read_plan(source: Path) -> dict:
     """Load and shape-check a plan JSON document (``-`` reads stdin)."""
     if str(source) == "-":
         text = sys.stdin.read()
@@ -135,9 +135,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.list:
         try:
             module = load_flow_module(args.module)
-            entries = [(name, _first_doc_line(fn)) for name, fn in find_nodes(module).items()]
+            entries = [(name, first_doc_line(fn)) for name, fn in find_nodes(module).items()]
         except (ImportError, OSError, ValueError) as e:
-            return _usage_error(str(e))
+            return usage_error(str(e))
         print(f"flows in {args.module}:")
         for node_name, summary in entries:
             print(f"  {node_name}" + (f"  — {summary}" if summary else ""))
@@ -146,12 +146,12 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
 
     if args.plan is None:
-        return _usage_error("no plan given — pass PLAN.json (or - for stdin)")
+        return usage_error("no plan given — pass PLAN.json (or - for stdin)")
 
     try:
-        document = _read_plan(args.plan)
+        document = read_plan(args.plan)
     except ValueError as e:
-        return _usage_error(str(e))
+        return usage_error(str(e))
 
     try:
         headless = run_flow(args.module, flow_name=args.flow, document=document, log=args.log)
@@ -159,18 +159,18 @@ def main(argv: list[str] | None = None) -> int:
         # A document/config violation raises before anything runs; an
         # executed failure carries the run account (``.run``).
         if getattr(exc, "run", None) is None:
-            return _usage_error(str(exc))
+            return usage_error(str(exc))
         traceback.print_exc()
-        _report_run(exc.run, getattr(exc, "flow_name", args.flow or "?"))
+        report_run(exc.run, getattr(exc, "flow_name", args.flow or "?"))
         return EXIT_RUN_ERROR
     except (ImportError, OSError) as exc:
-        return _usage_error(str(exc))
+        return usage_error(str(exc))
     except Exception as exc:
         traceback.print_exc()
-        _report_run(getattr(exc, "run", None), getattr(exc, "flow_name", args.flow or "?"))
+        report_run(getattr(exc, "run", None), getattr(exc, "flow_name", args.flow or "?"))
         return EXIT_RUN_ERROR
 
-    _report_run(headless.run, headless.flow_name)
+    report_run(headless.run, headless.flow_name)
     try:
         shown = json.dumps(headless.to_dict()["run"]["result"], default=str)
     except Exception:  # pragma: no cover - the projection already normalises results
@@ -179,12 +179,12 @@ def main(argv: list[str] | None = None) -> int:
     return EXIT_OK
 
 
-def _first_doc_line(fn) -> str:
+def first_doc_line(fn) -> str:
     doc = (inspect.getdoc(fn) or "").strip()
     return doc.splitlines()[0] if doc else ""
 
 
-def _report_run(run, flow_name: str) -> None:
+def report_run(run, flow_name: str) -> None:
     """Print the run's account line: status, duration, log path."""
     if run is None:
         print(f"flow {flow_name}: error")
