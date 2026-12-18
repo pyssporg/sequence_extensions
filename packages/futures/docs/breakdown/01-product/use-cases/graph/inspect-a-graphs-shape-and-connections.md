@@ -2,7 +2,7 @@
 id: CP-088
 type: capability
 title: Inspect a graph's shape and connections
-summary: Inspect a graph's reachable steps, order, roots, connections, and dependents without running it.
+summary: Inspect a graph's reachable steps, order, roots, connections, and dependents without running it, deterministically and failing visibly on a cycle.
 date: 2026-12-18
 status: current
 ---
@@ -15,19 +15,19 @@ The engineer building tooling around a graph uses this capability to see its ste
 
 ---
 
-A caller holding a built graph may need its shape — steps, evaluation order, roots, connections, and dependents — for a preview, pre-flight check, or layout. The view is read-only and starts no work; it reports declared connections plus a returned connection recorded when a step returns another step, even while that work is pending. Outside pending results stay hidden, duplicate names stay distinguishable, and a cycle fails visibly instead of hanging.
+A caller holding a built graph may need its shape for a preview, pre-flight check, or layout. The view is read-only, deterministic, and starts no work; it includes connections recorded when a step returned another step, keeps duplicate names distinguishable, and fails visibly on a cycle.
 
 **The request** is "show me this graph's steps, order, roots, connections, and dependents without running it."
 
-**The goal** is a read-only view of every reachable step, its evaluation order, roots, connections by kind, and dependents, starting no work.
+**The goal** is a deterministic, read-only view of every reachable step, its order, roots, connections, and dependents, starting no work.
 
-**The observable outcome** is that a caller can read the graph's steps, order, roots, connections, and dependents as readable text or structured data, including recorded returned connections, with nothing executed.
+**The observable outcome** is that a caller can read the graph's steps, order, roots, connections, and dependents, including recorded returned connections, with nothing executed and a cycle failing visibly.
 
-1. The view reports every reachable step in evaluation order, roots, every connection with its kind, and each step's dependents, as readable text and structured data.
+1. The view reports every reachable step in dependency order, roots, connections, and each step's dependents.
 2. Viewing runs no step, resolves no returned work, and starts no evaluation.
-3. A returned connection appears once the step returns it, even while pending; a fresh view after re-evaluation shows the latest.
-4. Outside pending results never appear, duplicate names stay distinguishable, and a cycle fails visibly instead of hanging.
+3. Recorded returned connections appear once a step has returned them; an external pending result stays outside the view.
+4. The same graph gives the same view, duplicate names remain distinguishable, and a cycle fails visibly instead of hanging.
 
-**Where it fits.** Building the graph is (Compose steps whose inputs are other steps' results) `CP-094`; validating it is (Validate a graph and reject cycles) `CP-098`; running it is (Evaluate a dependency graph) `CP-066`; changing an input is (Change or reset one input of a step) `CP-091`; re-running affected steps is (Re-evaluate only changed steps and dependents) `CP-092`.
+**Where it fits.** Building the graph is (Compose steps whose inputs are other steps' results) `CP-094`; validating it is (Validate a graph and reject cycles) `CP-098`; running it is (Evaluate a dependency graph) `CP-066`; overwriting an input is (Overwrite one input of a step) `CP-091`; re-running affected steps is (Re-evaluate only changed steps and dependents) `CP-092`.
 
 **Where it strains.** The view shows only what the graph has declared or already recorded: it never resolves returned work, and a change needs a fresh view. It is not a live watch.

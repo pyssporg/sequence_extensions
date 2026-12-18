@@ -8,7 +8,7 @@ import pytest
 from sequence_extensions.futures import CycleError, GraphFuture, GraphPool
 
 
-def test_standalone_run_and_result_return_exact_returned_graph_future():  # CP-093, CP-095
+def test_standalone_run_and_result_return_exact_returned_graph_future():  # CP-093
     calls = []
     inner = GraphFuture(lambda: calls.append("inner") or 1)
     node = GraphFuture(lambda: inner)
@@ -20,7 +20,7 @@ def test_standalone_run_and_result_return_exact_returned_graph_future():  # CP-0
     assert inner.done() is False
 
 
-def test_standalone_run_and_execute_return_exact_plain_future():  # CP-093, CP-095
+def test_standalone_run_and_execute_return_exact_plain_future():  # CP-093
     pending = concurrent.futures.Future()
     node = GraphFuture(lambda: pending)
     assert node.run() is pending
@@ -34,7 +34,7 @@ def test_standalone_run_and_execute_return_exact_plain_future():  # CP-093, CP-0
     assert second.future.result() is other
 
 
-def test_pool_resolves_returned_graph_future_chain_recursively():  # CP-067
+def test_pool_resolves_returned_graph_future_chain_recursively():  # CP-066
     leaf = GraphFuture(lambda: 9)
     middle = GraphFuture(lambda: leaf)
     outer = GraphFuture(lambda: middle)
@@ -45,7 +45,7 @@ def test_pool_resolves_returned_graph_future_chain_recursively():  # CP-067
         assert leaf.future.result() == 9
 
 
-def test_pool_resolves_returned_plain_future_chain_recursively():  # CP-067
+def test_pool_resolves_returned_plain_future_chain_recursively():  # CP-066
     first = concurrent.futures.Future()
     second = concurrent.futures.Future()
     started = threading.Event()
@@ -64,7 +64,7 @@ def test_pool_resolves_returned_plain_future_chain_recursively():  # CP-067
         assert future.result(timeout=5) == 13
 
 
-def test_pool_resolves_plain_dependency_chain_to_final_value():  # CP-067
+def test_pool_resolves_plain_dependency_chain_to_final_value():  # CP-066
     outer = concurrent.futures.Future()
     inner = concurrent.futures.Future()
     node = GraphFuture(lambda value: value * 2, outer)
@@ -75,7 +75,7 @@ def test_pool_resolves_plain_dependency_chain_to_final_value():  # CP-067
         assert future.result(timeout=5) == 42
 
 
-def test_pool_resolves_plain_dependency_that_yields_graph_future():  # CP-067
+def test_pool_resolves_plain_dependency_that_yields_graph_future():  # CP-066
     leaf = GraphFuture(lambda: 6)
     plain = concurrent.futures.Future()
     node = GraphFuture(lambda value: value + 1, plain)
@@ -85,7 +85,7 @@ def test_pool_resolves_plain_dependency_that_yields_graph_future():  # CP-067
         assert future.result(timeout=5) == 7
 
 
-def test_pool_substitutes_resolved_returned_values_into_dependents():  # CP-067
+def test_pool_substitutes_resolved_returned_values_into_dependents():  # CP-066
     leaf = GraphFuture(lambda: 9)
     middle = GraphFuture(lambda: leaf)
     dep = GraphFuture(lambda: middle)
@@ -96,7 +96,7 @@ def test_pool_substitutes_resolved_returned_values_into_dependents():  # CP-067
         assert middle.future.result() is leaf
 
 
-def test_pool_substitutes_resolved_plain_returned_value_into_dependent():  # CP-067
+def test_pool_substitutes_resolved_plain_returned_value_into_dependent():  # CP-066
     pending = concurrent.futures.Future()
     started = threading.Event()
 
@@ -113,7 +113,7 @@ def test_pool_substitutes_resolved_plain_returned_value_into_dependent():  # CP-
         assert future.result(timeout=5) == 42
 
 
-def test_pending_returned_plain_future_does_not_occupy_worker():  # CP-067
+def test_pending_returned_plain_future_does_not_occupy_worker():  # CP-066
     pending = concurrent.futures.Future()
     started = threading.Event()
 
@@ -131,7 +131,7 @@ def test_pending_returned_plain_future_does_not_occupy_worker():  # CP-067
         assert future.result(timeout=2) == 7
 
 
-def test_returned_future_failure_surfaces_with_identity_and_cancels_dependent():  # CP-067, CP-076
+def test_returned_future_failure_surfaces_with_identity_and_cancels_dependent():  # CP-066, CP-076
     error = ValueError("inner failure")
     returned = []
 
@@ -158,7 +158,7 @@ def test_returned_future_failure_surfaces_with_identity_and_cancels_dependent():
         assert consumer.cancellation_cause() is error
 
 
-def test_returned_plain_future_cancellation_reaches_pool_result():  # CP-067
+def test_returned_plain_future_cancellation_reaches_pool_result():  # CP-066
     pending = concurrent.futures.Future()
     started = threading.Event()
 
@@ -176,7 +176,7 @@ def test_returned_plain_future_cancellation_reaches_pool_result():  # CP-067
             future.result(timeout=5)
 
 
-def test_returned_self_cycle_fails_visibly_without_losing_raw_result():  # CP-067, CP-095
+def test_returned_self_cycle_fails_visibly_without_losing_raw_result():  # CP-066, CP-093
     outer = None
 
     def returns_outer():
@@ -189,7 +189,7 @@ def test_returned_self_cycle_fails_visibly_without_losing_raw_result():  # CP-06
         assert outer.future.result() is outer
 
 
-def test_mutual_returned_cycle_fails_visibly():  # CP-067, CP-095
+def test_mutual_returned_cycle_fails_visibly():  # CP-066, CP-093
     holder = {}
 
     def returns_b():
@@ -210,7 +210,7 @@ def test_mutual_returned_cycle_fails_visibly():  # CP-067, CP-095
         assert b.future.result() is a
 
 
-def test_submit_returns_resolved_future_distinct_from_raw_when_chaining():  # CP-067, CP-095
+def test_submit_returns_resolved_future_distinct_from_raw_when_chaining():  # CP-066, CP-093
     inner = GraphFuture(lambda: 11)
     outer = GraphFuture(lambda: inner)
     with GraphPool(max_workers=1) as pool:
@@ -222,7 +222,7 @@ def test_submit_returns_resolved_future_distinct_from_raw_when_chaining():  # CP
         assert outer.result() is inner
 
 
-def test_pool_exit_cancels_pending_resolved_returned_future():  # CP-067, CP-097
+def test_pool_exit_cancels_pending_resolved_returned_future():  # CP-066, CP-097
     pending = concurrent.futures.Future()
     started = threading.Event()
 

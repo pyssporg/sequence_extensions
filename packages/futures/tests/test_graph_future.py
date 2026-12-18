@@ -77,7 +77,7 @@ def test_nested_future_one_nest_3():
         assert nested_future_1_result == 5
 
 
-def test_nested_future_multinested():  # CP-067
+def test_nested_future_multinested():  # CP-066
     """Run with multinested, GraphFuture returned from first node"""
     with GraphPool(max_workers=6) as executor:
         future_1 = GraphFuture(fn_3, 5, 5)
@@ -86,7 +86,7 @@ def test_nested_future_multinested():  # CP-067
         assert res == 10
 
 
-def test_nested_future_multinested_2():  # CP-067
+def test_nested_future_multinested_2():  # CP-066
     """Run with multinested, GraphFuture returned from second node"""
     with GraphPool(max_workers=6) as executor:
         future_1 = GraphFuture(fn_2, 5, 5)
@@ -360,7 +360,7 @@ def test_pool_shutdown_with_pending_nodes():  # CP-097
         pending.result()
 
 
-def test_chained_inner_future_raising():  # CP-067, CP-095
+def test_chained_inner_future_raising():  # CP-066, CP-093
     """A returned inner future that raises fails the pool resolution; the outer
     node's own result stays the returned object."""
     returned = []
@@ -383,7 +383,7 @@ def test_chained_inner_future_raising():  # CP-067, CP-095
         assert outer.succeeded() is True
 
 
-def test_body_may_return_a_plain_future():  # CP-067
+def test_body_may_return_a_plain_future():  # CP-066
     """A returned plain future is joined without a worker waiting on it."""
     inner = Future()
     inner.set_result(7)
@@ -392,7 +392,7 @@ def test_body_may_return_a_plain_future():  # CP-067
         assert p.result(node, wait_timeout=5) == 7
 
 
-def test_chained_inner_cycle_outer_settles():  # CP-067
+def test_chained_inner_cycle_outer_settles():  # CP-066
     """A chained inner future that is cyclic (the fn returns the outer node
     itself): the outer settles with ValueError, no hang."""
     outer = None
@@ -657,7 +657,7 @@ def test_cancellation_is_transitive_across_a_chain():  # CP-076
     assert ran == []
 
 
-def test_cancellation_cause_returns_direct_failed_dependency_exception():  # CP-100
+def test_cancellation_cause_returns_direct_failed_dependency_exception():  # CP-076
     """The nearest failed dependency's exception object is the cause."""
     error = RuntimeError("boom")
     failed = GraphFuture(lambda: 1)
@@ -667,7 +667,7 @@ def test_cancellation_cause_returns_direct_failed_dependency_exception():  # CP-
     assert dependent.dependencies == [failed]
 
 
-def test_cancellation_cause_reads_plain_future_dependencies():  # CP-100
+def test_cancellation_cause_reads_plain_future_dependencies():  # CP-076
     """Plain futures are leaves: a failed one is a cause, a cancelled one is not."""
     error = RuntimeError("plain boom")
     failed = Future()
@@ -685,7 +685,7 @@ def test_cancellation_cause_reads_plain_future_dependencies():  # CP-100
     assert mixed.cancellation_cause() is error
 
 
-def test_cancellation_cause_descends_through_cancelled_graph_chain():  # CP-100
+def test_cancellation_cause_descends_through_cancelled_graph_chain():  # CP-076
     """A cancelled dependency is descended through and duplicates are visited once."""
     error = RuntimeError("root boom")
     leaf = GraphFuture(lambda: 1)
@@ -699,7 +699,7 @@ def test_cancellation_cause_descends_through_cancelled_graph_chain():  # CP-100
     assert top.cancellation_cause() is error
 
 
-def test_cancellation_cause_skips_pending_and_successful_dependencies():  # CP-100
+def test_cancellation_cause_skips_pending_and_successful_dependencies():  # CP-076
     """Pending and successful dependencies are skipped without mutation."""
     pending_graph = GraphFuture(lambda: 1)
     success_graph = GraphFuture(lambda: 1)
@@ -720,7 +720,7 @@ def test_cancellation_cause_skips_pending_and_successful_dependencies():  # CP-1
     assert node.cancellation_cause() is error
 
 
-def test_cancellation_cause_is_none_without_a_failed_dependency():  # CP-100
+def test_cancellation_cause_is_none_without_a_failed_dependency():  # CP-076
     """No failed dependency behind the node means no cause."""
     node = GraphFuture(lambda: 1)
     assert node.cancellation_cause() is None
@@ -813,7 +813,7 @@ def test_declared_state_is_not_frozen_after_submit():
         assert node.arguments == {0: 2}
 
 
-def test_submit_runs_returned_inner_graph_in_same_pool():  # CP-067
+def test_submit_runs_returned_inner_graph_in_same_pool():  # CP-066
     """submit() starts a body-returned inner graph through the transient handler."""
     calls = []
 

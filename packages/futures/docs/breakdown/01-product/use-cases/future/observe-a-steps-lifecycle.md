@@ -2,7 +2,7 @@
 id: CP-089
 type: capability
 title: Observe a step's lifecycle
-summary: Observe each step execution's start, settlement, and failure without editing bodies, and keep observer failure harmless.
+summary: Observe each executed step's start, settlement, and failure without changing its body, and keep observer failure harmless.
 date: 2026-12-18
 status: current
 ---
@@ -11,24 +11,24 @@ status: current
 
 ## Purpose
 
-The engineer embedding a graph uses this capability to observe each step's start, settlement, and failure out of band; without it, progress and failure visibility requires editing every step body.
+The engineer embedding a graph uses this capability to see each step's start, settlement, and failure out of band; without it, progress and failure visibility requires editing every step body.
 
 ---
 
-Embedding tools want per-step signals such as a heartbeat, a metric, or a failure marker without editing caller-owned step bodies. An observation reports one execution's start and settlement, carrying any failure; a step cancelled after start reports start and settlement with no failure, while one cancelled before start or due to a dependency failure reports nothing. Every fresh execution reports again; per-attempt outcomes and durations belong to (Set retry and time limits on a step) `CP-090`.
+An observer can report one step execution's start and settlement, with a failure report on failure, without editing the step body. Work that never runs reports nothing, and every fresh execution reports again; per-attempt outcomes and durations belong to (Set retry and time limits on a step) `CP-090`.
 
 **The request** is "tell me when each step starts, settles, and fails, without changing the steps."
 
-**The goal** is a start and settlement observation per step execution, and a failure observation before settlement on failure, delivered without touching the step body.
+**The goal** is start, failure, and settlement observations per executed step, delivered without touching the step body.
 
-**The observable outcome** is that an observer sees each executed step start, settle, and fail without touching the step body, hears nothing for work that never ran, hears again on re-execution, and cannot change the run if it fails.
+**The observable outcome** is that an observer sees each executed step start, settle, and fail without touching its body, hears nothing for work that never ran, and cannot change the run if it fails.
 
-1. A step that runs reports start before its body and settlement after it settles, once in that order.
-2. On failure, the failure observation carries the failure before settlement.
-3. A step cancelled before it starts, or because a dependency failed, reports nothing.
-4. A step cancelled after it starts reports start then settlement, with no failure.
-5. Every fresh execution, including another standalone run or re-execution after a change, reports again; observations need no body wrapping, and an observer that raises does not break the run or change the step's outcome.
+1. A step that runs reports start before its body and settlement after it settles.
+2. On failure, a failure observation precedes settlement.
+3. A step that never runs — cancelled before start or because a dependency failed — reports nothing; a step cancelled after start reports start then settlement with no failure.
+4. Every fresh execution reports again.
+5. An observer that fails does not break the run or change the step's outcome.
 
-**Where it fits.** What a failure observation means is (Cancel only work that depends on a failure) `CP-076`; per-attempt reports are (Set retry and time limits on a step) `CP-090`; running one step alone is (Run one step on its own) `CP-093`; re-execution after a change is (Re-evaluate only changed steps and dependents) `CP-092`.
+**Where it fits.** What a failure means is (Cancel only work that depends on a failure) `CP-076`; per-attempt reports are (Set retry and time limits on a step) `CP-090`; running one step alone is (Run one step on its own) `CP-093`; re-execution after a change is (Re-evaluate only changed steps and dependents) `CP-092`.
 
-**Where it strains.** Observations are notifications, not controls: they cannot cancel, retry, or rewrite a step. A slow observer delays the remaining observations for that step. An observer's failure does not affect the run.
+**Where it strains.** Observations are notifications, not controls: they cannot cancel, retry, or rewrite a step, and an observer's failure never affects the run.

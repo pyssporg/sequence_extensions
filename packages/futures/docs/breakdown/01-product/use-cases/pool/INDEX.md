@@ -9,9 +9,9 @@ summary: The capabilities a program calls to evaluate a graph, resolve returned 
 
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with `bdf registers`. -->
-- **CP-066** [Evaluate a dependency graph](evaluate-a-dependency-graph.md) — Evaluate a dependency graph in order within a concurrency bound, resolving returned work, running shared steps once, reusing unchanged evaluations, and failing cycles visibly.
-- **CP-067** [Resolve returned work to its final value](resolve-returned-work-to-its-final-value.md) — Evaluation resolves returned work recursively at the root and in inputs, runs same-graph work once, joins outside work value-only, and surfaces failures and cycles.
-- **CP-076** [Cancel only work that depends on a failure](cancel-only-work-that-depends-on-a-failure.md) — A failing step's error reaches the caller unchanged, only its dependents are cancelled, independent work continues, and failure is never a value.
-- **CP-092** [Re-evaluate only changed steps and dependents](re-evaluate-only-changed-steps-and-dependents.md) — After an input change or reset, the next evaluation reruns only that step and its dependents, keeping other work and blocking stale results.
-- **CP-097** [Cancel an evaluation and its pending work](cancel-an-evaluation-and-its-pending-work.md) — Cancel an evaluation's pending work without disturbing other evaluations or scopes, leaving running work and a terminally closed scope.
+- **CP-066** [Evaluate a dependency graph](evaluate-a-dependency-graph.md) — Evaluate a dependency graph in dependency order within a concurrency bound, running shared steps once, reusing unchanged work, and resolving returned work to its final value.
+- **CP-067** [Resolve returned work to its final value](resolve-returned-work-to-its-final-value.md) — Superseded by CP-066, which owns resolving returned work to its final value during graph evaluation.
+- **CP-076** [Cancel only work that depends on a failure](cancel-only-work-that-depends-on-a-failure.md) — A failure reaches the caller unchanged, only its dependents are cancelled and never run, independent work continues, and a caller can identify the upstream failure behind a cancellation.
+- **CP-092** [Re-evaluate only changed steps and dependents](re-evaluate-only-changed-steps-and-dependents.md) — After an input change or reset, the next evaluation reruns only the changed step and its dependents, keeping other work and preventing stale results from overwriting.
+- **CP-097** [Cancel an evaluation and its pending work](cancel-an-evaluation-and-its-pending-work.md) — Cancel an evaluation's pending work while running work finishes and other evaluations continue, with no preemption and pending work never running.
 <!-- pb:index:end -->

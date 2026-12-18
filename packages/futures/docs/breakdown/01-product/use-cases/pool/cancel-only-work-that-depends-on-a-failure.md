@@ -2,7 +2,7 @@
 id: CP-076
 type: capability
 title: Cancel only work that depends on a failure
-summary: A failing step's error reaches the caller unchanged, only its dependents are cancelled, independent work continues, and failure is never a value.
+summary: A failure reaches the caller unchanged, only its dependents are cancelled and never run, independent work continues, and a caller can identify the upstream failure behind a cancellation.
 date: 2026-12-18
 status: current
 ---
@@ -15,18 +15,20 @@ The caller whose graph contains a step that may fail uses this capability to rec
 
 ---
 
-A step can fail, and the graph must not hide that: the caller needs the error itself, not a stand-in value, and independent work must not be discarded. A step depending on a failed or cancelled step is cancelled transitively and never runs; a caller can ask why through (Find the failed dependency behind a cancellation) `CP-100`. The library does not turn failure into a value, retry it, or decide a verdict; the caller decides what the failure means.
+A step can fail, and the graph must not hide that: the caller needs the error itself, and independent work must not be discarded. A step depending on a failed or cancelled step is cancelled transitively and never runs; the caller can identify the nearest upstream failure behind a cancellation.
 
-**The request** is "show me which step failed and give me its error unchanged, cancel only work that depends on it, and let unrelated work finish."
+**The request** is "give me the failing step's error unchanged, cancel only work that depends on it, let unrelated work finish, and tell me which dependency failed behind a cancellation."
 
-**The goal** is a failure settling one step, reaching the caller as its raised error, cancelling only downstream dependents, and never converted to a value.
+**The goal** is a failure settling one step and reaching the caller as its raised error, only downstream dependents cancelled, independent work continuing, and the upstream failure identifiable from a cancellation.
 
-**The observable outcome** is that a caller receives the failing step's error unchanged, dependents report cancellation without running, independent steps complete, and the failure settles instead of hanging.
+**The observable outcome** is that a caller receives the failing step's error unchanged, sees dependents report cancellation without running, sees independent work complete, and can identify the upstream failure behind a cancellation.
 
-1. A failing step settles instead of hanging, reports its error on read, exposes no successful value, and reaches the caller as the same error it raised.
+1. A failing step settles instead of hanging, reaches the caller as the same error it raised, and exposes no successful value.
 2. Dependents of a failed or cancelled step are cancelled transitively, never run, and report cancellation rather than the upstream error.
-3. A failure does not cancel or disturb independent steps; a cancelled step's cause is found through (Find the failed dependency behind a cancellation) `CP-100`.
+3. A failure does not cancel or disturb independent work, which continues to completion.
+4. From a cancelled step, the caller can identify the nearest failed dependency behind it, or learn that no dependency failed.
+5. The library turns no failure into a value, decides no verdict, and keeps no run record.
 
-**Where it fits.** Producing the failing step is (Evaluate a dependency graph) `CP-066`; failure from returned work is (Resolve returned work to its final value) `CP-067`; reading the failure with a time bound is (Wait for and inspect a step's own result) `CP-068`; asking a cancelled step which dependency failed is (Find the failed dependency behind a cancellation) `CP-100`; cancelling an evaluation directly is (Cancel an evaluation and its pending work) `CP-097`.
+**Where it fits.** Producing the failing step is (Evaluate a dependency graph) `CP-066`; reading a failure with a time bound is (Wait for and inspect a step's own result) `CP-068`; cancelling an evaluation directly is (Cancel an evaluation and its pending work) `CP-097`; seeing the relationships walked is (Inspect a graph's shape and connections) `CP-088`.
 
-**Where it strains.** The library interprets nothing: a step returning an error as its value succeeds, because payload and failure are told apart by how they arrive, not by type. A failure does not wait for independent work; the caller must still read it, and a dependent reports cancellation, not the upstream failure. A failure inside returned pending work belongs to evaluation resolution through (Resolve returned work to its final value) `CP-067`, not the returning step. The library records no verdict.
+**Where it strains.** The library interprets nothing: a step returning an error as its value succeeds, because payload and failure are told apart by how they arrive, not by type. A failure does not wait for independent work, and the caller must still read it. A failure inside returned pending work surfaces through evaluation (Evaluate a dependency graph) `CP-066`, not the returning step.

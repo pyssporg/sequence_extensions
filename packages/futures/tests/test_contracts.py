@@ -134,7 +134,7 @@ def test_concurrency_never_exceeds_max_workers():  # CP-066
     assert state["peak"] == 2
 
 
-def test_iter_postorder_is_deterministic_and_emits_a_diamond_join_once():  # CP-099
+def test_iter_postorder_is_deterministic_and_emits_a_diamond_join_once():  # CP-088
     """A diamond walks leaves first and emits the shared join exactly once."""
 
     def a():
@@ -164,7 +164,7 @@ def test_iter_postorder_is_deterministic_and_emits_a_diamond_join_once():  # CP-
     assert len(first) == len(set(first)) == 4
 
 
-def test_iter_postorder_rejects_a_cycle():  # CP-099
+def test_iter_postorder_rejects_a_cycle():  # CP-088
     """A DFS back-edge raises ValueError instead of looping forever."""
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda x: x, a)
@@ -174,14 +174,14 @@ def test_iter_postorder_rejects_a_cycle():  # CP-099
         list(iter_postorder([a], lambda n: n.dependencies))
 
 
-def test_iter_postorder_honours_a_shared_visiting_set():  # CP-099
+def test_iter_postorder_honours_a_shared_visiting_set():  # CP-088
     """A node already in progress in the caller's set is a back-edge."""
     node = GraphFuture(lambda: 1)
     with pytest.raises(CycleError, match="dependency cycle detected"):
         list(iter_postorder([node], lambda n: n.dependencies, visiting={id(node)}))
 
 
-def test_dependency_graph_maps_declared_edges_leaves_first():  # CP-099
+def test_dependency_graph_maps_declared_edges_leaves_first():  # CP-088
     """A diamond extracts into deterministic adjacency, the join emitted once."""
 
     def a():
@@ -211,7 +211,7 @@ def test_dependency_graph_maps_declared_edges_leaves_first():  # CP-099
     assert dependency_graph([b_node, d_node]) == graph
 
 
-def test_dependency_graph_omits_plain_futures():  # CP-099
+def test_dependency_graph_omits_plain_futures():  # CP-088
     """A plain Future is awaited but is not a node in the extracted graph."""
     external = Future()
     node = GraphFuture(lambda x: x, external)
@@ -222,7 +222,7 @@ def test_dependency_graph_omits_plain_futures():  # CP-099
     assert graph[node] == ()
 
 
-def test_dependency_graph_rejects_a_cycle():  # CP-099
+def test_dependency_graph_rejects_a_cycle():  # CP-088
     """A cyclic declared graph raises instead of looping forever."""
     first = GraphFuture(lambda: 1)
     second = GraphFuture(lambda x: x, first)
@@ -577,7 +577,7 @@ def test_graph_future_execute_leaves_fresh_reset_to_run():  # CP-093
     assert calls == [1, 2]
 
 
-def test_graph_future_carries_the_staticmethod_aliases():  # CP-094, CP-098, CP-099
+def test_graph_future_carries_the_staticmethod_aliases():  # CP-094, CP-098, CP-088
     """The four graph helpers are also static-method aliases on GraphFuture."""
     assert isinstance(GraphFuture.__dict__["is_dependency"], staticmethod)
     assert isinstance(GraphFuture.__dict__["iter_postorder"], staticmethod)
@@ -650,7 +650,7 @@ def test_raising_submit_to_executor_settles_the_node_instead_of_propagating():
 # ---------------------------------------------------------------- #
 # Named error types: each subclasses the builtin it replaced
 # ---------------------------------------------------------------- #
-def test_cycle_error_is_a_value_error():  # CP-099
+def test_cycle_error_is_a_value_error():  # CP-088
     """A cycle raises CycleError, still catchable as ValueError."""
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda x: x, a)

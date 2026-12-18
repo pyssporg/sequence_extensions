@@ -214,7 +214,7 @@ def test_process_on_attempt_callback_exception_is_swallowed(tmp_path):  # CP-090
         assert pool.result(node, wait_timeout=30) == 2
 
 
-def test_process_returned_future_is_a_clear_type_error():  # CP-095
+def test_process_returned_future_is_a_clear_type_error():  # CP-093
     with GraphPool(max_workers=1) as pool:
         node = GraphFuture(_returns_future, process=True)
         with pytest.raises(TypeError, match="not a future"):

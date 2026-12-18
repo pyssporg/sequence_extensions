@@ -17,11 +17,11 @@ def test_graph_futures_diamond():  # CP-066
     assert graph_futures.diamond_graph() == 50
 
 
-def test_graph_futures_chained_future():  # CP-067
+def test_graph_futures_chained_future():  # CP-066
     assert graph_futures.chained_future() == 20
 
 
-def test_graph_futures_plain_future_dependency():  # CP-067
+def test_graph_futures_plain_future_dependency():  # CP-066
     assert graph_futures.plain_future_dependency() == 20
 
 

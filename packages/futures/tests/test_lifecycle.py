@@ -338,7 +338,7 @@ def test_run_supports_process_mode():  # CP-093
     assert node.run() == 42
 
 
-def test_run_returns_returned_graph_future_exactly_without_scheduling():  # CP-093, CP-095
+def test_run_returns_returned_graph_future_exactly_without_scheduling():  # CP-093
     calls = []
 
     def inner_body():
