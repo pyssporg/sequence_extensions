@@ -416,6 +416,61 @@ def test_node_edits_target_one_occurrence() -> None:
     assert "setPolicyValue(node, key, parsed.value)" in source
 
 
+def test_policy_editor_handles_boolean_and_numeric_fields(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    source = read("app.js")
+    builder = function_body(source, "buildPolicyEditor")
+    assert 'field.type === "boolean"' in builder
+    assert 'input.type = "checkbox"' in builder
+    assert 'input.checked = policy[key] === true' in builder
+
+    script = tmp_path / "policy_fields.mjs"
+    script.write_text(
+        "function toNumber(text, integer) {\n"
+        + function_body(source, "toNumber")
+        + "\n}\nfunction parsePolicyField(value, field) {\n"
+        + function_body(source, "parsePolicyField")
+        + "\n}\nfunction setPolicyValue(node, key, value) {\n"
+        + function_body(source, "setPolicyValue")
+        + "\n}\n"
+        + """
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+}
+const boolField = { type: "boolean" };
+const enabled = parsePolicyField(true, boolField);
+const disabled = parsePolicyField(false, boolField);
+check(
+  enabled.value === true && typeof enabled.value === "boolean",
+  "boolean true lost its type",
+);
+check(
+  disabled.value === false && typeof disabled.value === "boolean",
+  "boolean false lost its type",
+);
+const node = { policy: { retries: 0, retry_delay_seconds: 0.0, timeout: null } };
+setPolicyValue(node, "save_payloads", enabled.value);
+const wire = JSON.parse(JSON.stringify(node));
+check(wire.policy.save_payloads === true, "policy did not serialize as a JSON boolean");
+
+const intField = { type: "integer", minimum: 0, nullable: false };
+const retries = parsePolicyField("2", intField);
+check(retries.value === 2 && typeof retries.value === "number", "integer is not numeric");
+check(parsePolicyField("2.5", intField).error === "not an integer", "fraction accepted as integer");
+check(parsePolicyField("-1", intField).error, "negative integer accepted");
+const numberField = { type: "number", minimum: 0, nullable: true };
+const delay = parsePolicyField("0.5", numberField);
+check(delay.value === 0.5 && typeof delay.value === "number", "number is not numeric");
+check(parsePolicyField("", numberField).value === null, "nullable number did not clear to null");
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, f"policy field coercion test failed:\n{proc.stderr}"
+
+
 def test_edit_one_instance_leaves_sibling_unchanged(tmp_path: Path) -> None:
     node = shutil.which("node")
     if node is None:

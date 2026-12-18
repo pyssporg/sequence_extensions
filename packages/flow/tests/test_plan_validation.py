@@ -150,6 +150,22 @@ def test_valid_document_with_node_and_edge_is_returned():
             ),
             "timeout must be a number",
         ),
+        (
+            lambda d: d.update(
+                nodes=[
+                    {
+                        **_node(),
+                        "policy": {
+                            "retries": 0,
+                            "retry_delay_seconds": 0.0,
+                            "timeout": None,
+                            "save_payloads": "yes",
+                        },
+                    }
+                ]
+            ),
+            "save_payloads must be a boolean",
+        ),
         (lambda d: d.update(nodes=[{**_node(), "params": {}}]), "params must be a list"),
         (lambda d: d.update(nodes=[{**_node(), "params": [{"name": "x"}]}]), "missing"),
         (lambda d: d.update(edges=[123]), "edges\\[0\\] must be an object"),

@@ -20,8 +20,10 @@ graph artifact crossing the engine's library border.
 
 The document carries `schema: "flow-plan/3"`, root input values in `parameters`,
 per-node entries (`id`, `name`, `kind`, `path`, `instance`, `auto_resolve`,
-`policy`, `params`), and `edges`. No executor setting is carried; plan
-comparison is external. Per-node `value` fields are optional: the inspection
+`policy`, `params`), and `edges`. The per-node `policy` object carries the retry,
+pause, and time-limit settings and the optional boolean `save_payloads` (default
+`false`), which export includes; existing required policy fields are unchanged.
+No executor setting is carried; plan comparison is external. Per-node `value` fields are optional: the inspection
 export omits them, while `values=True` keeps them. Root input values remain in
 the document so a saved inspection plan can be loaded. Parameter entries carry
 type, required flag, default, optional read-only flag/reason, and optional

@@ -23,7 +23,7 @@ adds the run around it and keeps each step an ordinary function, so no second ex
 
 A flow graph is constructed by a `FlowExecutor`, a run returns a `Run`, and the log writes `run_start`,
 one `node` record per attempt, then `run_end`. `@node` policy — `retries`, `retry_delay_seconds`,
-`timeout` — resolves through explicit code overrides, plan policy, `@node` keywords, and the built-in
+`timeout`, `save_payloads` — resolves through explicit code overrides, plan policy, `@node` keywords, and the built-in
 default; each `node` record carries that effective policy beside the attempt's `path`, `instance`, and
 `attempt`, so the log alone shows which occurrence ran, under what policy, and how many attempts it took.
 

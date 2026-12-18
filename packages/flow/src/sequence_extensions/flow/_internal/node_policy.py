@@ -18,8 +18,8 @@ class NodePolicy:
             if field in node._override_policy:
                 values[field] = node._override_policy[field]
                 sources[field] = "code"
-            elif node._plan_policy is not None:
-                values[field] = node._plan_policy.get(field, defaults[field])
+            elif node._plan_policy is not None and field in node._plan_policy:
+                values[field] = node._plan_policy[field]
                 sources[field] = "plan"
             else:
                 raw = node._declared_policy.get(field, UNSET)
@@ -38,4 +38,5 @@ class NodePolicy:
             "retries": int(values["retries"]),
             "retry_delay_seconds": float(values["retry_delay_seconds"]),
             "timeout": None if values["timeout"] is None else float(values["timeout"]),
+            "save_payloads": bool(values["save_payloads"]),
         }

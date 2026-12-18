@@ -69,6 +69,7 @@ def test_construct_rejects_unknown_edge_target(tmp_path):
         lambda d: d.update(options={}),
         lambda d: d["nodes"][0].pop("auto_resolve"),
         lambda d: d["nodes"][0]["policy"].update(retries=-1),
+        lambda d: d["nodes"][0]["policy"].update(save_payloads="yes"),
         lambda d: d["nodes"][0]["params"].append({"name": "x"}),
         lambda d: d["parameters"][0].pop("required"),
     ],

@@ -85,7 +85,9 @@ def test_schema_form_comes_from_the_engine_artifact(client: TestClient) -> None:
         "retries",
         "retry_delay_seconds",
         "timeout",
+        "save_payloads",
     ]
+    assert {field["name"]: field["type"] for field in body["policy"]}["save_payloads"] == "boolean"
     assert "read_only" in {field["name"] for field in body["param"]}
 
 

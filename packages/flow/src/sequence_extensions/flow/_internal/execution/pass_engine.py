@@ -202,6 +202,7 @@ class Pass:
                     "retries": retries,
                     "retry_delay_seconds": delay,
                     "timeout": None if timeout is None else float(timeout),
+                    "save_payloads": bool(policy["save_payloads"]),
                 },
                 "policy_sources": dict(sources),
                 "dependencies": [

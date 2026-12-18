@@ -29,7 +29,7 @@ artifact.
   `read_only`, and `reason`, plus the GUI-only annotations `editable` and
   `note`. Node — `id`, `name`, `kind`, `path`, `instance`, `auto_resolve`,
   `policy`, `params`; edge — `from`/`to` and optional `param`; policy —
-  `retries`, `retry_delay_seconds`, `timeout`.
+  `retries`, `retry_delay_seconds`, `timeout`, and optional `save_payloads`.
 - `to_engine_plan()` strips `editable`/`note` and returns the pure engine document
   for export/execute. Annotations are never schema-validated.
 - `JobRequest` — `flow_file`, optional `flow_name`, optional `plan` (a raw

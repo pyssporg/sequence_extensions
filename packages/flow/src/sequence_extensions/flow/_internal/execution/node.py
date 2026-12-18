@@ -54,12 +54,19 @@ class NodePickling:
                 self.timeout,
                 self.auto_resolve,
                 self.name,
+                self.save_payloads,
             ),
         )
 
     @staticmethod
     def rebuild_node_function(
-        alias, retries, retry_delay_seconds, timeout, auto_resolve, name
+        alias,
+        retries,
+        retry_delay_seconds,
+        timeout,
+        auto_resolve,
+        name,
+        save_payloads=UNSET,
     ):
         module = sys.modules.get(alias[0])
         if module is None:
@@ -77,6 +84,7 @@ class NodePickling:
             retries=retries,
             retry_delay_seconds=retry_delay_seconds,
             timeout=timeout,
+            save_payloads=save_payloads,
             auto_resolve=auto_resolve,
             name=name,
             _alias=alias,
@@ -100,6 +108,7 @@ class NodeFunction:
         retries=UNSET,
         retry_delay_seconds=UNSET,
         timeout=UNSET,
+        save_payloads=UNSET,
         auto_resolve=False,
         name=None,
         _alias=None,
@@ -110,11 +119,14 @@ class NodeFunction:
             raise ValueError(f"name must be a non-empty string, got {name!r}")
         if not isinstance(auto_resolve, bool):
             raise ValueError(f"auto_resolve must be true or false, got {auto_resolve!r}")
-        OptionChecks.validate_node_policy(retries, retry_delay_seconds, timeout)
+        OptionChecks.validate_node_policy(
+            retries, retry_delay_seconds, timeout, save_payloads
+        )
         self.fn = fn
         self.retries = retries
         self.retry_delay_seconds = retry_delay_seconds
         self.timeout = timeout
+        self.save_payloads = save_payloads
         self.auto_resolve = auto_resolve
         self.name = name or getattr(fn, "__name__", "node")
         functools.update_wrapper(self, fn, updated=())
@@ -158,6 +170,7 @@ class NodeFunction:
         retries=UNSET,
         retry_delay_seconds=UNSET,
         timeout=UNSET,
+        save_payloads=UNSET,
         auto_resolve=False,
         name=None,
     ):
@@ -168,6 +181,7 @@ class NodeFunction:
                 retries=retries,
                 retry_delay_seconds=retry_delay_seconds,
                 timeout=timeout,
+                save_payloads=save_payloads,
                 auto_resolve=auto_resolve,
                 name=name,
             )
@@ -176,6 +190,7 @@ class NodeFunction:
             retries=retries,
             retry_delay_seconds=retry_delay_seconds,
             timeout=timeout,
+            save_payloads=save_payloads,
             auto_resolve=auto_resolve,
             name=name,
         )

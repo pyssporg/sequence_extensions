@@ -137,7 +137,12 @@ def test_graph_members_example(tmp_path):
     assert node["path"] == ["campaign", "expand", "prepare"]
     assert node["instance"] == 1
     assert node["params"] == {"case": "c0"}
-    assert node["policy"] == {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None}
+    assert node["policy"] == {
+        "retries": 0,
+        "retry_delay_seconds": 0.0,
+        "timeout": None,
+        "save_payloads": False,
+    }
     assert node["auto_resolve"] is True
     assert node["value"] == {"case": "c0"}
     assert node["provisional"] is True

@@ -26,7 +26,7 @@ fixture guard is active.
 - `test_run.py` proves run identity, log records, drain, failures and skipped records, policy values/sources, owned/caller pools, concurrency bounds, fixed-clock reference mode, provisional clearing, and fixed-path exclusivity.
 - `test_nested.py` proves nesting, gather shapes, returned containers of nodes, composite failure/timeout, pending-subtree drain, and fixed-clock determinism.
 - `test_options.py` proves `FlowExecutor` keywords, defaults, validation, and disabled logging.
-- `test_runlog.py` proves serialization policy, writer thread safety, schema 3, abandon, and reference mode.
+- `test_runlog.py` proves serialization policy, writer thread safety, schema 4, abandon, and reference mode.
 - `test_runlog_tools.py` proves reading-toolkit selection, summarize, and real-run logs.
 - `test_process_pool.py` proves process-backed attempts, one child per attempt, retry records, dependency skips, direct call in child, timeout child kill, crash handling, and process-worker submit rejection.
 - `test_process_failure.py` proves worker death, unpicklable exception transport, child kill, parent-written timeout record, and complete `run_end`.

@@ -70,7 +70,13 @@ def test_export_plan_is_flow_plan_3_without_executor_settings(tmp_path):
     assert all("value" not in p for n in doc["nodes"] for p in n["params"])
     assert all("auto_resolve" in n for n in doc["nodes"])
     assert all(
-        n["policy"] == {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None}
+        n["policy"]
+        == {
+            "retries": 0,
+            "retry_delay_seconds": 0.0,
+            "timeout": None,
+            "save_payloads": False,
+        }
         for n in doc["nodes"]
     )
 

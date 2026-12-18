@@ -31,4 +31,4 @@ A finished or failed run is read back at a glance — per step the tries, outcom
 
 **Where it fits.** The record itself and its completeness are (Audit a run) `CP-020`; comparing two runs is (Verify two runs executed identically) `CP-025`.
 
-**Where it strains.** The account reports what the record holds; it does not re-execute a step, repair a missing record, or judge whether an outcome was correct. Selection covers recorded facts only; more specialized analysis is external tooling.
+**Where it strains.** The account reports what the record holds; it does not re-execute a step, repair a missing record, or judge whether an outcome was correct. Selection covers recorded facts only; more specialized analysis is external tooling. Optional payload sidecars stay beside the log and are referenced from the records rather than included in the compact account.

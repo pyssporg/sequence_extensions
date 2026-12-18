@@ -58,7 +58,11 @@ class NodeResolver:
     @staticmethod
     def apply_plan_entry(node, entry):
         node._auto_resolve = bool(entry["auto_resolve"])
-        node._plan_policy = {field: entry["policy"][field] for field in POLICY_KEYS}
+        node._plan_policy = {
+            field: entry["policy"][field]
+            for field in POLICY_KEYS
+            if field in entry["policy"]
+        }
         params = {p["name"]: p for p in entry.get("params", ())}
         if node._kind == "gather":
             return

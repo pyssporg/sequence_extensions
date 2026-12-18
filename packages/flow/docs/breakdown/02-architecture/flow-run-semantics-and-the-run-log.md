@@ -41,8 +41,9 @@ in (Flow engine — graph value, executor service, and the run log) `INFO-011`.
   `RecursiveFuture`, its returned futures, and its bridge completion, notifies the completion condition, late results stay
   out of the log, and the run record ends `cancelled` without raising.
 - `blocked_frontier` pairs stopped nodes with unresolved dependencies; `dependents` is the forward complement over argument edges.
-- Run-log records are `run_start`, one `node` record per attempt (`ok`, `error`, `timeout`, `cancelled`, or
-  `skipped` at attempt 0), and `run_end`; a node record carries path, instance, attempt, parent attempt, dependencies, effective policy with sources, inputs, timing, worker, and result/error.
+- Run-log records (schema 4) are `run_start`, one `node` record per attempt (`ok`, `error`, `timeout`, `cancelled`, or
+  `skipped` at attempt 0), and `run_end`; a node record carries path, instance, attempt, parent attempt, dependencies, effective policy with sources (including `save_payloads`), inputs, timing, worker, and result/error.
+- When a node policy sets `save_payloads`, each executed attempt writes its JSON-projected args/kwargs and result or error to a JSON sidecar under `<run_id>.payloads/` beside the log, and its node record carries `payload: {"path": "<relative sidecar path>", "sha256": "<hex>"}`; skipped records carry no payload, and the sidecar uses the log's JSON projection rather than exact Python objects.
 - Serialization: paths log path plus sha256; `summary=True` logs counts; cyclic/over-deep containers become markers; non-finite floats become typed markers; strict JSON (`allow_nan=False`) survives lone surrogates.
 - Process mode runs each submitted attempt in a fresh `spawn` child; the child buffers its record and the run
   replays it before `run_end`; a timed-out child is killed and the parent writes its timeout record. The root body runs on the driver; process-mode fan-out is built in the parent.

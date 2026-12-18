@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ..policy import POLICY_KEYS, POLICY_RULES, policy_violation
+from ..policy import POLICY_KEYS, POLICY_REQUIRED, POLICY_RULES, policy_violation
 from ..recording.serialize import Serialize
 from .schema import (
     EDGE_KEYS,
@@ -21,6 +21,7 @@ _PLAN_KEYS = set(PLAN_KEYS)
 _PARAM_KEYS = set(PARAM_KEYS)
 _NODE_KEYS = set(NODE_KEYS)
 _POLICY_KEYS = set(POLICY_KEYS)
+_POLICY_REQUIRED = set(POLICY_REQUIRED)
 _EDGE_KEYS = set(EDGE_KEYS)
 _PARAM_REQUIRED = set(PARAM_REQUIRED)
 _EDGE_REQUIRED = set(EDGE_REQUIRED)
@@ -79,6 +80,7 @@ class PlanDocument:
                     "retries": policy["retries"],
                     "retry_delay_seconds": policy["retry_delay_seconds"],
                     "timeout": policy["timeout"],
+                    "save_payloads": bool(policy["save_payloads"]),
                 },
                 "params": [
                     PlanDocument.param_entry(spec, values=values, node=True)
@@ -202,9 +204,13 @@ class PlanDocument:
                 PlanDocument.fail(f"{where}.auto_resolve must be a boolean")
             policy = entry["policy"]
             PlanDocument.check_keys(policy, _POLICY_KEYS, f"{where}.policy")
-            if _POLICY_KEYS - set(policy):
-                PlanDocument.fail(f"missing {sorted(_POLICY_KEYS - set(policy))} in {where}.policy")
+            if _POLICY_REQUIRED - set(policy):
+                PlanDocument.fail(
+                    f"missing {sorted(_POLICY_REQUIRED - set(policy))} in {where}.policy"
+                )
             for field in POLICY_KEYS:
+                if field not in policy:
+                    continue
                 violation = policy_violation(field, policy[field])
                 if violation is None:
                     continue
@@ -212,6 +218,8 @@ class PlanDocument:
                 if field == "retries":
                     PlanDocument.fail(f"{where_field} must be a non-negative integer")
                 if violation == "type":
+                    if POLICY_RULES[field]["type"] == "boolean":
+                        PlanDocument.fail(f"{where_field} must be a boolean")
                     PlanDocument.fail(f"{where_field} must be a number")
                 if violation == "finite":
                     PlanDocument.fail(f"{where_field} must be finite")

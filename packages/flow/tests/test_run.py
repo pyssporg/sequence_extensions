@@ -226,7 +226,13 @@ def test_node_policy_records_values_and_sources(tmp_path):
         "retries": 2,
         "retry_delay_seconds": 0.0,
         "timeout": 1.0,
-        "source": {"retries": "node", "retry_delay_seconds": "node", "timeout": "code"},
+        "save_payloads": False,
+        "source": {
+            "retries": "node",
+            "retry_delay_seconds": "node",
+            "timeout": "code",
+            "save_payloads": "builtin",
+        },
     }
 
     @node

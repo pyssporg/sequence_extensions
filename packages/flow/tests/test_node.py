@@ -44,6 +44,8 @@ def test_node_rejects_invalid_configuration():
         node(lambda: 1, retry_delay_seconds=-0.1)
     with pytest.raises(ValueError, match="timeout"):
         node(lambda: 1, timeout=0)
+    with pytest.raises(ValueError, match="save_payloads"):
+        node(lambda: 1, save_payloads="yes")
     with pytest.raises(ValueError, match="auto_resolve"):
         node(lambda: 1, auto_resolve="yes")
 
@@ -276,10 +278,16 @@ def test_iterating_a_flow_node_inside_a_body_raises(tmp_path):
 
 def test_pickle_roundtrips_policy_values():
     strict = node(
-        lambda: "ok", retries=2, retry_delay_seconds=0.25, timeout=12.0, auto_resolve=True
+        lambda: "ok",
+        retries=2,
+        retry_delay_seconds=0.25,
+        timeout=12.0,
+        save_payloads=True,
+        auto_resolve=True,
     )
     clone = pickle.loads(pickle.dumps(strict))
     assert (clone.retries, clone.retry_delay_seconds, clone.timeout) == (2, 0.25, 12.0)
+    assert clone.save_payloads is True
     assert clone.auto_resolve is True
 
     # RecursiveFuture guard hook is generic and exposed directly.

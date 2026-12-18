@@ -120,7 +120,7 @@
     },
     "policy": {
       "type": "object",
-      "description": "Concrete retry/backoff/timeout policy for one node.",
+      "description": "Concrete retry/backoff/timeout/payload policy for one node.",
       "required": [
         "retries",
         "retry_delay_seconds",
@@ -142,6 +142,9 @@
             "null"
           ],
           "exclusiveMinimum": 0
+        },
+        "save_payloads": {
+          "type": "boolean"
         }
       }
     },

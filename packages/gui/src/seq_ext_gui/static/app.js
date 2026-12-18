@@ -1027,9 +1027,13 @@ function renderNodeEditor() {
   ui.nodeEditor.append(buildPolicyEditor(node));
 }
 
-function parsePolicyField(text, field) {
+function parsePolicyField(value, field) {
+  if (field.type === "boolean") {
+    return { value: Boolean(value) };
+  }
   const kind = field.type === "integer" ? "int" : "float";
   const allowEmpty = Boolean(field.nullable);
+  const text = String(value ?? "");
   if (text.trim() === "") {
     return allowEmpty ? { value: null } : { error: "enter a number" };
   }
@@ -1068,37 +1072,50 @@ function buildPolicyEditor(node) {
 
   for (const field of fields) {
     const key = field.name;
+    const booleanField = field.type === "boolean";
     const kind = field.type === "integer" ? "int" : "float";
     const label = document.createElement("label");
     const inputId = nextId("policy");
     label.htmlFor = inputId;
     label.textContent = key;
     const input = document.createElement("input");
-    input.type = "number";
     input.id = inputId;
-    input.step = kind === "int" ? "1" : "any";
-    if (field.minimum !== null && field.minimum !== undefined) {
-      input.min = String(field.minimum);
-    }
-    input.placeholder = field.nullable ? "none" : String(field.minimum ?? 0);
-    input.value =
-      policy[key] === null || policy[key] === undefined ? "" : String(policy[key]);
 
     const error = document.createElement("div");
     error.className = "field-error hidden";
     error.setAttribute("role", "alert");
 
-    input.addEventListener("input", () => {
-      const parsed = parsePolicyField(input.value, field);
-      if (parsed.error) {
-        error.textContent = parsed.error;
-        error.classList.remove("hidden");
-        return;
+    if (booleanField) {
+      input.type = "checkbox";
+      input.checked = policy[key] === true;
+      input.addEventListener("change", () => {
+        const parsed = parsePolicyField(input.checked, field);
+        error.classList.add("hidden");
+        setPolicyValue(node, key, parsed.value);
+        markDirty();
+      });
+    } else {
+      input.type = "number";
+      input.step = kind === "int" ? "1" : "any";
+      if (field.minimum !== null && field.minimum !== undefined) {
+        input.min = String(field.minimum);
       }
-      error.classList.add("hidden");
-      setPolicyValue(node, key, parsed.value);
-      markDirty();
-    });
+      input.placeholder = field.nullable ? "none" : String(field.minimum ?? 0);
+      input.value =
+        policy[key] === null || policy[key] === undefined ? "" : String(policy[key]);
+
+      input.addEventListener("input", () => {
+        const parsed = parsePolicyField(input.value, field);
+        if (parsed.error) {
+          error.textContent = parsed.error;
+          error.classList.remove("hidden");
+          return;
+        }
+        error.classList.add("hidden");
+        setPolicyValue(node, key, parsed.value);
+        markDirty();
+      });
+    }
 
     const cell = document.createElement("div");
     cell.className = "policy-cell";

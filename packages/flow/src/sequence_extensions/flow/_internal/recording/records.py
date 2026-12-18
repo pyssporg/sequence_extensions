@@ -87,20 +87,28 @@ class Records:
         return [Records.identity_fields(unique[key]) for key in sorted(unique)]
 
     @staticmethod
-    def policy_fields(*, retries, retry_delay_seconds, timeout, sources) -> dict:
+    def policy_fields(
+        *, retries, retry_delay_seconds, timeout, save_payloads, sources
+    ) -> dict:
         """The effective node policy of one attempt and where each field came from.
 
-        ``sources`` maps ``retries`` / ``retry_delay_seconds`` / ``timeout`` to
-        ``code`` (override), ``plan``, ``node`` (explicit ``@node`` keyword), or
-        ``builtin``.
+        ``sources`` maps ``retries`` / ``retry_delay_seconds`` / ``timeout`` /
+        ``save_payloads`` to ``code`` (override), ``plan``, ``node`` (explicit
+        ``@node`` keyword), or ``builtin``.
         """
         return {
             "retries": int(retries),
             "retry_delay_seconds": float(retry_delay_seconds),
             "timeout": None if timeout is None else float(timeout),
+            "save_payloads": bool(save_payloads),
             "source": {
                 field: str(sources[field])
-                for field in ("retries", "retry_delay_seconds", "timeout")
+                for field in (
+                    "retries",
+                    "retry_delay_seconds",
+                    "timeout",
+                    "save_payloads",
+                )
             },
         }
 

@@ -120,6 +120,37 @@ def test_plan_imports_a_hand_written_document(sample_project) -> None:
         assert other["value"] == 1
 
 
+def test_plan_imports_save_payloads_for_one_occurrence(sample_project) -> None:
+    seed = {
+        "schema": "flow-plan/3",
+        "nodes": [
+            {
+                "name": "scale",
+                "path": ["root", "scale"],
+                "instance": 1,
+                "policy": {
+                    "retries": 0,
+                    "retry_delay_seconds": 0.0,
+                    "timeout": None,
+                    "save_payloads": True,
+                },
+            }
+        ],
+        "edges": [],
+    }
+
+    result = plan(_request(sample_project, plan=seed))
+
+    assert result.ok, result.error
+    assert result.plan is not None
+    scale_instances = [node for node in result.plan["nodes"] if node["name"] == "scale"]
+    edited = next(node for node in scale_instances if node["instance"] == 1)
+    assert edited["policy"]["save_payloads"] is True
+    for node in scale_instances:
+        if node["instance"] != 1:
+            assert node["policy"]["save_payloads"] is False
+
+
 def test_override_targets_the_selected_identity_only(sample_project) -> None:
     fresh = plan(_request(sample_project))
     assert fresh.ok, fresh.error

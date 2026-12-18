@@ -25,7 +25,7 @@ import json
 from pathlib import Path
 
 #: The record format this oracle restates.  A schema bump is a reviewed change.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 #: Status vocabulary.  A new status must be added here deliberately.
 RUN_STATUSES = frozenset({"ok", "error", "timeout"})
@@ -218,13 +218,40 @@ def _validate_policy(record, at, problems) -> None:
         not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0
     ):
         problems.append(f"{at}: policy.timeout {timeout!r} is not null or a positive number")
+    save_payloads = policy.get("save_payloads")
+    if not isinstance(save_payloads, bool):
+        problems.append(
+            f"{at}: policy.save_payloads {save_payloads!r} is not a boolean"
+        )
     source = policy.get("source")
     if not isinstance(source, dict):
         problems.append(f"{at}: policy.source is not an object")
         return
-    for field in ("retries", "retry_delay_seconds", "timeout"):
+    for field in ("retries", "retry_delay_seconds", "timeout", "save_payloads"):
         if source.get(field) not in POLICY_SOURCES:
             problems.append(f"{at}: policy.source.{field} {source.get(field)!r} is unknown")
+
+
+def _validate_payload(record, at, problems) -> None:
+    """A ``save_payloads`` sidecar reference: relative path plus sha256."""
+    payload = record.get("payload")
+    if not isinstance(payload, dict):
+        problems.append(f"{at}: payload is not an object")
+        return
+    if set(payload) != {"path", "sha256"}:
+        problems.append(f"{at}: payload keys are {sorted(payload)}, expected path and sha256")
+    path = payload.get("path")
+    if not isinstance(path, str) or not path:
+        problems.append(f"{at}: payload.path {path!r} is not a non-empty string")
+    elif Path(path).is_absolute():
+        problems.append(f"{at}: payload.path {path!r} is not relative to the log directory")
+    sha256 = payload.get("sha256")
+    if (
+        not isinstance(sha256, str)
+        or len(sha256) != 64
+        or any(character not in "0123456789abcdef" for character in sha256)
+    ):
+        problems.append(f"{at}: payload.sha256 {sha256!r} is not a hex sha256 digest")
 
 
 def _validate_node(record, at, problems) -> None:
@@ -246,7 +273,7 @@ def _validate_node(record, at, problems) -> None:
             problems.append(f"{at}: skipped with attempt {attempt!r}, expected 0")
         if not record.get("reason"):
             problems.append(f"{at}: skipped without a reason")
-        for field in _EXECUTED:
+        for field in (*_EXECUTED, "payload"):
             if field in record:
                 problems.append(f"{at}: a skipped record carries {field!r}")
         return
@@ -257,6 +284,15 @@ def _validate_node(record, at, problems) -> None:
         if field not in record:
             problems.append(f"{at}: missing {field!r}")
     _validate_policy(record, at, problems)
+    policy = record.get("policy")
+    save_payloads = policy.get("save_payloads") if isinstance(policy, dict) else None
+    if save_payloads is True:
+        if "payload" not in record:
+            problems.append(f"{at}: save_payloads is true but the record has no payload")
+        else:
+            _validate_payload(record, at, problems)
+    elif "payload" in record:
+        problems.append(f"{at}: payload present but policy.save_payloads is not true")
     if status == "ok":
         if "result" not in record:
             problems.append(f"{at}: an ok attempt carries no result")

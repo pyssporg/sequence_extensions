@@ -8,9 +8,18 @@ POLICY_RULES = {
     "retries": {"type": "integer", "minimum": 0},
     "retry_delay_seconds": {"type": "number", "minimum": 0},
     "timeout": {"type": "number", "exclusive_minimum": 0, "nullable": True},
+    "save_payloads": {"type": "boolean", "optional": True},
 }
 POLICY_KEYS = tuple(POLICY_RULES)
-POLICY_DEFAULTS = {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None}
+POLICY_REQUIRED = tuple(
+    field for field, rule in POLICY_RULES.items() if not rule.get("optional")
+)
+POLICY_DEFAULTS = {
+    "retries": 0,
+    "retry_delay_seconds": 0.0,
+    "timeout": None,
+    "save_payloads": False,
+}
 
 
 def policy_properties() -> dict:
@@ -30,6 +39,10 @@ def policy_violation(field: str, value) -> str | None:
     """Return the violated rule name for one policy value, or None."""
     rule = POLICY_RULES[field]
     if value is None and rule.get("nullable"):
+        return None
+    if rule["type"] == "boolean":
+        if not isinstance(value, bool):
+            return "type"
         return None
     if rule["type"] == "integer":
         if isinstance(value, bool) or not isinstance(value, int):

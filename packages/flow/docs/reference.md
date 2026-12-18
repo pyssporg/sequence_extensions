@@ -66,24 +66,25 @@ recursively to the final value, so `Run.result` is the actual final value.
 ### `@node`
 
 ```python
-@node(retries=2, retry_delay_seconds=0.5, timeout=30.0, auto_resolve=False, name="simulate")
+@node(retries=2, retry_delay_seconds=0.5, timeout=30.0, save_payloads=False, auto_resolve=False, name="simulate")
 def simulate(case): ...
 ```
 
 The decorator accepts `@node` or `@node(...)`; its keywords are `retries`,
-`retry_delay_seconds`, `timeout`, `auto_resolve=False`, and `name=None`.
+`retry_delay_seconds`, `timeout`, `save_payloads=False`, `auto_resolve=False`, and `name=None`.
 
 | Keyword | Effective default | Meaning |
 | --- | --- | --- |
 | `retries` | `0` | extra attempts after a failed one (`2` means up to 3). |
 | `retry_delay_seconds` | `0.0` | backoff between attempts. |
 | `timeout` | `None` | per-attempt wall budget; raises `TimeoutError`. |
+| `save_payloads` | `False` | write each executed attempt's projected args/kwargs and result or error to a JSON sidecar beside the log and record its path and sha256. |
 | `auto_resolve` | `False` | open this node during `FlowExecutor.resolve`. |
 | `name` | function name | node name used in identities, plans, and records. |
 
-An omitted `retries`, `retry_delay_seconds`, or `timeout` stays unset on the
-node and resolves to the effective default with policy source `builtin`; an
-explicit keyword is recorded with source `node`. `@node` returns a readable
+An omitted `retries`, `retry_delay_seconds`, `timeout`, or `save_payloads` stays
+unset on the node and resolves to the effective default with policy source
+`builtin`; an explicit keyword is recorded with source `node`. `@node` returns a readable
 callable with `.submit(...)`. A plain call runs inline in the caller thread;
 `.submit(...)` creates a `FlowNode` occurrence in the current graph. Attempt
 execution uses `RecursiveFuture(..., process=..., timeout=..., retries=...,
@@ -136,16 +137,18 @@ in; the executor never stores it.
 | `construct(node, *args, plan=None, **kwargs)` | Run the root body and return a `FlowGraph`; validate its declared graph via the public `validate` helper and raise `CycleError` on a cycle. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, and apply its scope and settings. |
 | `resolve(graph, node=None)` | Validate the graph, then run the `auto_resolve` frontier or one node's prerequisite closure (recursively resolving unvalued or stale argument dependencies before the target). Updates `value`/`provisional` in place, recomputes after fan-out, writes no run log. |
 | `enable_auto_resolve(graph, node)` | Mark only that node for inspection resolution. |
-| `override(graph, node, *, params=None, policy=None)` | Target one node by identity (or the root with `node=None`); refuse a bare name and any read-only parameter with its reason; invalidate that node and its descendants. Policy keys are `retries`, `retry_delay_seconds`, `timeout`. |
+| `override(graph, node, *, params=None, policy=None)` | Target one node by identity (or the root with `node=None`); refuse a bare name and any read-only parameter with its reason; invalidate that node and its descendants. Policy keys are `retries`, `retry_delay_seconds`, `timeout`, `save_payloads`. |
 | `reset_overrides(graph, node)` | Restore declared/base parameters and policy, invalidating the same subtree. |
 | `export_plan(graph, path=None, *, values=False)` | Return (and optionally write) a `flow-plan/3` graph document. Default omits per-node parameter values; `values=True` keeps bound values. |
 | `run(graph, *, cancel=None)` | Validate the graph, execute everything, ignore `auto_resolve`, clear provisional values, write a complete log. `Run.result` is the root's actual final value after returned work resolves. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
 
 Policy precedence is explicit code override (`override(policy=...)`), then
-plan policy, then an `@node` keyword, then the built-in default; the log labels
-the sources `code`, `plan`, `node`, and `builtin`. A parameter supplied
-explicitly by code is read-only; a parameter forwarded from another node's
-parameter remains settable.
+plan policy, then an `@node` keyword, then the built-in default, applied field
+by field; the log labels the sources `code`, `plan`, `node`, and `builtin`.
+Policy fields are `retries` (`0`), `retry_delay_seconds` (`0.0`), `timeout`
+(`None`), and `save_payloads` (`False`). A parameter supplied explicitly by code
+is read-only; a parameter forwarded from another node's parameter remains
+settable.
 
 ### `FlowGraph` and `FlowNode`
 
@@ -188,7 +191,10 @@ failures.
 `flow.export_plan(graph)` returns the graph document: schema marker, root input
 values, per-node entries (id, name, kind `node`/`gather`, path, instance,
 `auto_resolve`, policy, parameters), and edges. It carries no executor
-setting. Parameter entries carry `name`, `type`, `required`, `default`, and
+setting. The per-node `policy` object carries the retry, pause, and time-limit
+settings and the optional boolean `save_payloads` (default `false`), which
+`export_plan` includes; existing required policy fields are unchanged and the
+schema marker stays `flow-plan/3`. Parameter entries carry `name`, `type`, `required`, `default`, and
 optional `value`, `read_only`, and `reason`; a dependency-supplied parameter is
 read-only (`supplied by another step`). The inspection plan omits per-node
 `value` fields; `values=True` keeps them. Root input values remain part of the
@@ -210,19 +216,28 @@ comparison member ships).
 
 ## The run log — the executed truth
 
-One JSON-lines file per run (schema 3). Record kinds:
+One JSON-lines file per run (schema 4). Record kinds:
 
 - `run_start` — `run_id`, `node`, `attempt`, `started`, `version`, args/kwargs.
 - `node` — one record per attempt: `node`, `path`, `instance`, `attempt`,
   `parent_attempt`, `status` (`ok` / `error` / `timeout` / `cancelled` /
   `skipped`), `dependencies` (upstream identities ordered by `(path,
   instance)`), inputs, timing, `worker`, `policy` (`retries`,
-  `retry_delay_seconds`, `timeout`, and per-field `source`: `code`, `plan`,
-  `node`, or `builtin`), and result/error. A `skipped` record has `attempt` 0
-  and a `reason` (`dependency failed`, `cancelled`, `cancelled (run failed)`,
-  `dispatch failed`, `pending at run end`) and carries no policy.
+  `retry_delay_seconds`, `timeout`, `save_payloads`, and per-field `source`:
+  `code`, `plan`, `node`, or `builtin`), result/error, and an optional
+  `payload` (`{"path": "<relative sidecar path>", "sha256": "<hex>"}`). A
+  `skipped` record has `attempt` 0 and a `reason` (`dependency failed`,
+  `cancelled`, `cancelled (run failed)`, `dispatch failed`, `pending at run
+  end`) and carries no policy or payload.
 - `run_end` — `status` (`ok` / `error` / `cancelled`), result or error, and
   `failed_nodes` when non-empty.
+
+With policy `save_payloads` true, each executed node attempt writes a JSON
+sidecar file under `<run_id>.payloads/` beside the run log. The sidecar holds
+that attempt's JSON-projected args/kwargs and result or error, using the same
+projection as the log rather than exact Python objects; the node record's
+`payload.path` is relative to the log directory and `payload.sha256` is the
+sidecar's hex digest.
 
 Writing (`RunLog(path, *, summary=False, fixed_clock=False)` exposes `path`,
 `summary`, and `fixed_clock`):

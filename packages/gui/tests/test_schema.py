@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from seq_ext_gui import schema
+from seq_ext_gui.contracts import WorkerResult
 from seq_ext_gui.schema import PlanValidationError, validate_plan
 
 
@@ -80,17 +81,25 @@ def test_missing_artifact_is_reported_with_the_install_hint(
 
 def test_policy_and_param_forms_come_from_the_published_schema() -> None:
     form = schema.policy_form()
-    assert [field["name"] for field in form] == ["retries", "retry_delay_seconds", "timeout"]
+    assert [field["name"] for field in form] == [
+        "retries",
+        "retry_delay_seconds",
+        "timeout",
+        "save_payloads",
+    ]
     by_name = {field["name"]: field for field in form}
     assert by_name["retries"]["type"] == "integer"
     assert by_name["retries"]["minimum"] == 0
     assert by_name["timeout"]["nullable"] is True
     assert by_name["timeout"]["exclusiveMinimum"] == 0
+    assert by_name["save_payloads"]["type"] == "boolean"
+    assert by_name["save_payloads"]["nullable"] is False
 
     assert schema.policy_defaults() == {
         "retries": 0,
         "retry_delay_seconds": 0.0,
         "timeout": None,
+        "save_payloads": False,
     }
     param_names = [field["name"] for field in schema.param_form()]
     assert {"name", "type", "required", "default", "value", "read_only", "reason"} <= set(
@@ -106,3 +115,34 @@ def test_partial_seed_is_not_treated_as_a_complete_plan(
     partial = copy.deepcopy(sample_plan)
     partial["nodes"] = [{"name": "scale", "path": ["root", "scale"], "instance": 1}]
     assert not schema.has_required_keys(partial)
+
+
+def test_absent_optional_policy_field_normalises_to_a_boolean() -> None:
+    document = {
+        "schema": "flow-plan/3",
+        "parameters": [],
+        "nodes": [
+            {
+                "id": 0,
+                "name": "scale",
+                "kind": "node",
+                "path": ["root", "scale"],
+                "instance": 1,
+                "auto_resolve": False,
+                "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None},
+                "params": [],
+            }
+        ],
+        "edges": [],
+    }
+
+    result = WorkerResult(ok=True, plan=document)
+
+    assert result.plan is not None
+    assert result.plan["nodes"][0]["policy"]["save_payloads"] is False
+    validate_plan(result.plan)
+
+    document["nodes"][0]["policy"]["save_payloads"] = True
+    explicit = WorkerResult(ok=True, plan=document)
+    assert explicit.plan is not None
+    assert explicit.plan["nodes"][0]["policy"]["save_payloads"] is True

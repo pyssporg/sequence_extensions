@@ -19,7 +19,7 @@ and the executor operations; without it, graph state, run fields, and effects ar
 The public types and operations sit over the futures library; the seven-name surface and layer split are
 (Flow engine — graph value, executor service, and the run log) `INFO-011`.
 
-- `@node` wraps a function with policy (`retries`, `retry_delay_seconds`, `timeout`, `auto_resolve`, `name`) and
+- `@node` wraps a function with policy (`retries`, `retry_delay_seconds`, `timeout`, `save_payloads`, `auto_resolve`, `name`) and
   `.submit()`; plain calls run inline and resolve returned `RecursiveFuture`/plain `Future` chains to their final value
   (a cyclic chain raises `RuntimeError`), and `.submit()` creates a `FlowNode` occurrence in the passed graph.
 - `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier;

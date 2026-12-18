@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..policy import POLICY_KEYS, policy_properties
+from ..policy import POLICY_REQUIRED, policy_properties
 
 SCHEMA = "flow-plan/3"
 PLAN_KEYS = ("schema", "parameters", "nodes", "edges")
@@ -48,8 +48,8 @@ class PlanSchema:
     def policy_schema() -> dict:
         return {
             "type": "object",
-            "description": "Concrete retry/backoff/timeout policy for one node.",
-            "required": list(POLICY_KEYS),
+            "description": "Concrete retry/backoff/timeout/payload policy for one node.",
+            "required": list(POLICY_REQUIRED),
             "additionalProperties": False,
             "properties": policy_properties(),
         }

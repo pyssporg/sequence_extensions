@@ -2,7 +2,7 @@
 id: CP-086
 type: capability
 title: Tune per-node policy for one plan occurrence
-summary: Change retry and timeout for one occurrence in the current plan, not the code or its siblings; the edit stays in the plan until it is replaced
+summary: Change policy fields for one occurrence in the current plan, not the code or its siblings; the edit stays in the plan until it is replaced
 date: 2026-12-14
 status: current
 ---
@@ -11,19 +11,19 @@ status: current
 
 ## Purpose
 
-The operator facing a slow or unstable step uses this capability to change retry and timeout policy for one occurrence in the current plan, so that step can be retried without changing code; without it, policy is fixed by code.
+The operator facing a slow or unstable step uses this capability to change retry, backoff, timeout, and payload-saving policy for one occurrence in the current plan, so that step can be retried or audited without changing code; without it, policy is fixed by code.
 
 ---
 
 The operator facing a slow or unstable step needs to retry it more, wait longer between attempts, or give it more time without editing the flow's code or changing the other occurrences. The change belongs to the current plan: it applies to each later run of that plan until the plan is replaced, and re-planning the flow re-applies the change to the same occurrence when that occurrence still exists.
 
-**The request** is "let me retry this step harder or give it more time without changing the code."
+**The request** is "let me retry this step harder, give it more time, or save its payloads without changing the code."
 
 **The goal** is to change the policy of one occurrence in the current plan without changing the flow's code or its sibling occurrences.
 
-**The observable outcome** is that the chosen occurrence accepts new retry, retry-delay, and timeout values; only that occurrence changes while its siblings keep their values; the flow code is unchanged; the changed policy travels with the plan into every later run of that plan; re-planning re-applies the change to the same occurrence and warns when that occurrence is gone; and an unchanged value is not treated as an edit.
+**The observable outcome** is that the chosen occurrence accepts new retry, retry-delay, timeout, and save-payloads values; only that occurrence changes while its siblings keep their values; the flow code is unchanged; the changed policy travels with the plan into every later run of that plan; re-planning re-applies the change to the same occurrence and warns when that occurrence is gone; and an unchanged value is not treated as an edit.
 
-1. Changing retry, retry delay, or timeout for one occurrence changes only that occurrence; sibling occurrences keep their values.
+1. Changing retry, retry delay, timeout, or save payloads for one occurrence changes only that occurrence; sibling occurrences keep their values.
 2. The flow's code is unchanged, and the changed policy is carried in the plan into later runs of that plan.
 3. Re-planning the flow re-applies the change to the same occurrence and warns when that occurrence no longer exists; a value equal to the fresh plan is not recorded as an edit.
 4. Node parameters the flow binds in code cannot be changed in the same plan and show the reason.

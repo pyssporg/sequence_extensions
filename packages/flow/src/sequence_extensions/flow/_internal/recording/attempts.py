@@ -44,6 +44,7 @@ class AttemptRecording:
                 retries=policy["retries"],
                 retry_delay_seconds=policy["retry_delay_seconds"],
                 timeout=policy["timeout"],
+                save_payloads=policy["save_payloads"],
                 sources=policy_sources,
             ),
             args=args,

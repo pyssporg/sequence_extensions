@@ -39,6 +39,7 @@ import os
 import threading
 from pathlib import Path
 
+from .payloads import Payloads
 from .serialize import Serialize, jsonable
 
 try:  # POSIX advisory locks for fixed-clock reference files
@@ -47,7 +48,7 @@ except ImportError:  # pragma: no cover - Windows
     fcntl = None
 
 #: Bumped whenever the record format changes in a way readers must know about.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 __all__ = [
     "FIXED_CLOCK",
@@ -229,6 +230,7 @@ class RunLog:
                 raise RuntimeError(
                     f"fixed_clock log is already open by another process: {self.path}"
                 ) from exc
+        Payloads.clear(self.path)
         try:
             os.ftruncate(fd, 0)
             self._fh = os.fdopen(fd, "wb")
@@ -279,6 +281,10 @@ class RunLog:
         with self._lock:
             if self._abandoned:
                 return
+            if Payloads.required(record):
+                record["payload"] = Payloads.write(
+                    self.path, record, deterministic=self.fixed_clock
+                )
             if self._buffer is not None:
                 self._buffer.append((len(self._buffer), dict(record)))
                 return

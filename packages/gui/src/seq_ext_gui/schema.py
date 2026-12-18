@@ -165,6 +165,8 @@ def policy_defaults() -> dict[str, Any]:
             defaults[field["name"]] = int(field["minimum"] or 0)
         elif field["type"] == "number":
             defaults[field["name"]] = float(field["minimum"] or 0)
+        elif field["type"] == "boolean":
+            defaults[field["name"]] = False
         else:
             defaults[field["name"]] = None
     return defaults

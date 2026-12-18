@@ -59,11 +59,14 @@ class OptionChecks:
             raise ValueError(f"{name} must be a non-empty string, got {value!r}")
 
     @staticmethod
-    def validate_node_policy(retries=UNSET, retry_delay_seconds=UNSET, timeout=UNSET) -> None:
+    def validate_node_policy(
+        retries=UNSET, retry_delay_seconds=UNSET, timeout=UNSET, save_payloads=UNSET
+    ) -> None:
         values = {
             "retries": retries,
             "retry_delay_seconds": retry_delay_seconds,
             "timeout": timeout,
+            "save_payloads": save_payloads,
         }
         for field in POLICY_KEYS:
             value = values[field]
@@ -72,7 +75,9 @@ class OptionChecks:
             rule = POLICY_RULES[field]
             if value is None and rule.get("nullable"):
                 continue
-            if rule["type"] == "integer":
+            if rule["type"] == "boolean":
+                OptionChecks.check_bool(value, field)
+            elif rule["type"] == "integer":
                 OptionChecks.check_int(value, field, minimum=rule.get("minimum"))
             else:
                 OptionChecks.check_number(value, field, minimum=rule.get("minimum"))

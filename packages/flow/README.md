@@ -10,7 +10,7 @@ become dependency edges. Code lives in
 
 ## Public names
 
-- `@node` — retry, backoff, timeout, and `auto_resolve` policy around a function, plus `.submit()`.
+- `@node` — retry, backoff, timeout, payload capture, and `auto_resolve` policy around a function, plus `.submit()`.
 - `gather` — one node handle for a value with every handle replaced by its result.
 - `FlowGraph` / `FlowNode` — mutable graph state and one node occurrence by identity.
 - `FlowExecutor` — construct, resolve, enable_auto_resolve, override, reset_overrides, export_plan, and run.

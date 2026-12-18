@@ -337,6 +337,18 @@ class Finalize:
                     error=err,
                 )
             )
+        if pass_.ctx.runlog is None:
+            for record in lines:
+                policy = record.get("policy")
+                if (
+                    record.get("record") == "node"
+                    and isinstance(policy, dict)
+                    and policy.get("save_payloads") is True
+                ):
+                    raise RuntimeError(
+                        "save_payloads=True requires an executor run log; "
+                        "set FlowExecutor(log=...) or disable save_payloads"
+                    )
         return lines
 
     @staticmethod
