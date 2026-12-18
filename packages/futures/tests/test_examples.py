@@ -47,7 +47,7 @@ def test_attempts_guard_rejects_wait():
     assert attempts.guard_rejects_wait() == ("guard refused wait", "released")
 
 
-def test_attempts_cancel_pending_node():
+def test_attempts_cancel_pending_node():  # CP-068
     assert attempts.cancel_pending_node() == {
         "pending_cancel": True,
         "pending_cancelled": True,
@@ -56,7 +56,7 @@ def test_attempts_cancel_pending_node():
     }
 
 
-def test_attempts_cancel_running_node():
+def test_attempts_cancel_running_node():  # CP-068, CP-076
     assert attempts.cancel_running_node() == {
         "running_cancel": True,
         "node_cancelled": True,

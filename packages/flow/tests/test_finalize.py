@@ -83,34 +83,41 @@ def test_dependency_error_for_node_reads_future_states_and_node_errors():
         leaf_node = graph.find("leaf")
         boom_node = graph.find("boom")
 
+        def pass_with_completion(completion):
+            return SimpleNamespace(
+                final_errors={},
+                futures={boom_node: object()},
+                completions={boom_node: completion},
+            )
+
         cancelled = concurrent.futures.Future()
         assert cancelled.cancel()
-        pass_ = SimpleNamespace(
-            final_errors={}, futures={boom_node: SimpleNamespace(future=cancelled)}
+        assert (
+            Finalize.dependency_error_for_node(leaf_node, pass_with_completion(cancelled))
+            is None
         )
-        assert Finalize.dependency_error_for_node(leaf_node, pass_) is None
 
         pending = concurrent.futures.Future()
-        pass_ = SimpleNamespace(
-            final_errors={}, futures={boom_node: SimpleNamespace(future=pending)}
+        assert (
+            Finalize.dependency_error_for_node(leaf_node, pass_with_completion(pending))
+            is None
         )
-        assert Finalize.dependency_error_for_node(leaf_node, pass_) is None
 
         failed = concurrent.futures.Future()
         failure = ValueError("future failure")
         failed.set_exception(failure)
-        pass_ = SimpleNamespace(
-            final_errors={}, futures={boom_node: SimpleNamespace(future=failed)}
+        assert (
+            Finalize.dependency_error_for_node(leaf_node, pass_with_completion(failed))
+            is failure
         )
-        assert Finalize.dependency_error_for_node(leaf_node, pass_) is failure
 
         child_error = ValueError("child failure")
         child_failed = concurrent.futures.Future()
         child_failed.set_exception(ChildFailure(child_error, [], {}))
-        pass_ = SimpleNamespace(
-            final_errors={}, futures={boom_node: SimpleNamespace(future=child_failed)}
+        assert (
+            Finalize.dependency_error_for_node(leaf_node, pass_with_completion(child_failed))
+            is child_error
         )
-        assert Finalize.dependency_error_for_node(leaf_node, pass_) is child_error
 
         boom_node._error = RuntimeError("direct error")
         pass_ = SimpleNamespace(final_errors={}, futures={})

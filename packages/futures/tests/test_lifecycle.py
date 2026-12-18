@@ -203,12 +203,12 @@ def test_reset_arguments_works_after_submit():  # CP-091
         assert pool.result(node) == 1
 
 
-def test_run_executes_standalone_without_binding():
+def test_run_executes_standalone_without_binding():  # CP-093
     node = GraphFuture(lambda x, y: x + y, 2, 40)
     assert node.run() == 42
 
 
-def test_run_twice_settles_once():
+def test_run_twice_settles_once():  # CP-093
     calls = []
 
     def body():
@@ -221,7 +221,7 @@ def test_run_twice_settles_once():
     assert calls == ["ran"]
 
 
-def test_run_works_on_a_node_used_by_a_pool():
+def test_run_works_on_a_node_used_by_a_pool():  # CP-091, CP-093
     node = GraphFuture(lambda x=1: x)
     with GraphPool(max_workers=1) as pool:
         assert pool.result(node) == 1
@@ -231,7 +231,7 @@ def test_run_works_on_a_node_used_by_a_pool():
         assert node.run() == 5
 
 
-def test_run_respects_guard():
+def test_run_respects_guard():  # CP-093
     node = GraphFuture(
         lambda: 1,
         guard=lambda n: (_ for _ in ()).throw(RuntimeError("deadlocked")),
@@ -240,20 +240,27 @@ def test_run_respects_guard():
         node.run()
 
 
-def test_run_supports_process_mode():
+def test_run_supports_process_mode():  # CP-093
     node = GraphFuture(_forty_one_plus_one, process=True)
     assert node.run() == 42
 
 
-def test_chained_run_raises_plain_runtime_error_for_returned_graph_future():
-    inner = GraphFuture(lambda: 1)
+def test_run_returns_returned_graph_future_exactly_without_scheduling():  # CP-093, CP-095
+    calls = []
+
+    def inner_body():
+        calls.append("inner")
+        return 1
+
+    inner = GraphFuture(inner_body)
     node = GraphFuture(lambda: inner)
-    with pytest.raises(RuntimeError, match="GraphPool") as caught:
-        node.run()
-    assert type(caught.value) is RuntimeError
+    assert node.run() is inner
+    assert node.future.result() is inner
+    assert calls == []
+    assert inner.done() is False
 
 
-def test_result_before_evaluation_raises_plain_runtime_error():
+def test_result_before_evaluation_raises_plain_runtime_error():  # CP-068
     node = GraphFuture(lambda: 1)
     with pytest.raises(RuntimeError, match="pool.result") as caught:
         node.result()

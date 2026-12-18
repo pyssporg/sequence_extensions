@@ -55,7 +55,12 @@ opens declared cheap steps for inspection; `run` executes everything, clears
 provisional values, and writes a complete JSON-lines log. Futures passed as
 arguments are dependency edges; `gather(value)` resolves the node handles inside
 a container and preserves its shape. A node may return a value, a node handle,
-or a container of handles.
+a `GraphFuture` or plain `Future`, or a container of handles. During `run` and
+`resolve`, flow submits each node's `GraphFuture` through `GraphPool.submit` and
+consumes the returned pool-resolved completion future (distinct from
+`GraphFuture.future`, which holds exactly the body result): returned handles and
+futures resolve recursively to the final value, so `Run.result` is the actual
+final value.
 
 ## Public surface
 
@@ -84,10 +89,17 @@ callable with `.submit(...)`. A plain call runs inline in the caller thread;
 `.submit(...)` creates a `FlowNode` occurrence in the current graph. Attempt
 execution uses `GraphFuture(..., process=..., timeout=..., retries=...,
 retry_delay=..., on_attempt=..., guard=...)`, with `process=True` dispatching
-through the child-process attempt engine (`process=True`); direct calls use public
-`GraphFuture.execute()` and `.result()`, returned-timeout and dispatch-failure paths use
-public `GraphFuture.settle_exception()`, and a returned future's chain cause comes from
-public `GraphFuture.cancellation_cause()`. A blocking `.result()` on an incomplete node inside a
+through the child-process attempt engine (`process=True`). Graph evaluation
+(`run`/`resolve`) submits each node's `GraphFuture` to `GraphPool.submit` and
+consumes the returned pool-resolved completion future (distinct from
+`GraphFuture.future`) for values, errors, cancellation, and `Run.result`; returned
+work resolves there. Direct plain calls use public `GraphFuture.execute()` and
+`.result()`, then resolve returned `GraphFuture`/plain `Future` chains inline to
+their final values (a cyclic chain raises `RuntimeError`). Returned-timeout and
+dispatch-failure paths use public `GraphFuture.settle_exception()`; returned-work
+timeout watches the pool completion when present and otherwise settles the
+pending future, and a returned future's chain cause comes from public
+`GraphFuture.cancellation_cause()`. A blocking `.result()` on an incomplete node inside a
 node body raises with guidance instead of deadlocking.
 
 ### `FlowExecutor`
@@ -113,9 +125,13 @@ instance: `pool`, `max_workers`, `process_workers`, `log`, `summary`,
 
 The executor is a context manager. It owns its default pool; a caller-supplied
 `pool=` is never settled by the executor. Graph evaluation goes through the
-pool's `submit` API; nodes are not claimed or bound, so a caller-owned pool can
-serve several runs and pools may submit the same graph without ownership errors.
-The graph is mutable state passed in; the executor never stores it.
+pool's `submit` API: flow submits each node's `GraphFuture` and keeps the
+returned pool-resolved completion future (distinct from `GraphFuture.future`,
+which holds exactly the body result) for values, errors, cancellation, and cause
+resolution, so returned handles and futures resolve to the final value. Nodes are
+not claimed or bound, so a caller-owned pool can serve several runs and pools may
+submit the same graph without ownership errors. The graph is mutable state passed
+in; the executor never stores it.
 
 | Operation | Contract |
 | --- | --- |
@@ -125,7 +141,7 @@ The graph is mutable state passed in; the executor never stores it.
 | `override(graph, node, *, params=None, policy=None)` | Target one node by identity (or the root with `node=None`); refuse a bare name and any read-only parameter with its reason; invalidate that node and its descendants. Policy keys are `retries`, `retry_delay_seconds`, `timeout`. |
 | `reset_overrides(graph, node)` | Restore declared/base parameters and policy, invalidating the same subtree. |
 | `export_plan(graph, path=None, *, values=False)` | Return (and optionally write) a `flow-plan/3` graph document. Default omits per-node parameter values; `values=True` keeps bound values. |
-| `run(graph, *, cancel=None)` | Validate the graph, execute everything, ignore `auto_resolve`, clear provisional values, write a complete log. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
+| `run(graph, *, cancel=None)` | Validate the graph, execute everything, ignore `auto_resolve`, clear provisional values, write a complete log. `Run.result` is the root's actual final value after returned work resolves. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
 
 Policy precedence is explicit code override (`override(policy=...)`), then
 plan policy, then an `@node` keyword, then the built-in default; the log labels
@@ -146,9 +162,10 @@ node lacks a value.
 `auto_resolve`, `value`, `provisional`, `result()`, `dependents`. `dependents`
 returns direct dependents whose arguments or returned references depend on this
 node. `params` and `policy` expose current effective values. `result()` returns
-the node's resolved value; outside a graph with no value it raises
-`RuntimeError`, and inside a node body an incomplete future raises the guard
-error with guidance. `auto_resolve` is a writable boolean property.
+the node's pool-resolved completion value during a run (returned work resolved to
+its final value), otherwise its settled value; outside a graph with no value it
+raises `RuntimeError`, and inside a node body an incomplete future raises the
+guard error with guidance. `auto_resolve` is a writable boolean property.
 
 ### `gather`
 
@@ -162,9 +179,11 @@ A bare future resolves to a one-element list, any other iterable to a list.
 
 `Run` is frozen with fields `result`, `run_id`, `node`, `status` (`ok` /
 `error` / `cancelled` from `run()`), `log`, `duration_ms`, `attempt`, `started`,
-`ended`, `error`, `failed_nodes`. A failed run raises the node's exception with
-`.run` attached; `failed_nodes` lists non-root error/skipped paths, including
-fire-and-forget failures.
+`ended`, `error`, `failed_nodes`. `result` is the root's actual final value after
+returned handles and futures resolve through the pool completion (`None` on error
+or cancellation). A failed run raises the node's exception with `.run` attached;
+`failed_nodes` lists non-root error/skipped paths, including fire-and-forget
+failures.
 
 ## Plans — `flow-plan/3`
 

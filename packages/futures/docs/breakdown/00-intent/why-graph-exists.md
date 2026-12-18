@@ -2,8 +2,8 @@
 id: INFO-051
 type: info
 title: Why futures exists
-summary: A futures library over concurrent.futures so a future can be both an input and an output of another future, a bounded attempt can actually be stopped, and waiting, chaining, collecting, and settling arrive ready-made; policy, run identity, and audit stay with the caller
-date: 2026-12-10
+summary: A futures library over concurrent.futures so a future can be both an input and an output of another future, a bounded attempt can actually be stopped, and waiting, composition, collecting, and settling arrive ready-made; policy, run identity, and audit stay with the caller
+date: 2026-12-18
 status: current
 ---
 
@@ -15,11 +15,11 @@ The engineer deciding whether to build dependency-ordered or process-bounded wor
 
 ---
 
-`sequence_extensions.futures` exists because `concurrent.futures` leaves the awkward parts of composition to the caller. The standard futures carry a value that will arrive, not a dependency edge between two pieces of work, so a caller who needs one future's result inside another must block on it and loses the ordering. `GraphFuture` is the missing wrapper: a future passed as an argument is detected when the graph is evaluated or run, and its result is substituted before the function runs, while a `GraphFuture` or plain `Future` returned from a function is chained onto the node and its result forwarded as the node's own. One future is therefore both an input and an output of another future.
+`sequence_extensions.futures` exists because `concurrent.futures` leaves the awkward parts of composition to the caller. The standard futures carry a value that will arrive, not a dependency edge between two pieces of work, so a caller who needs one future's result inside another must block on it and loses the ordering. `GraphFuture` is the missing wrapper: a future passed as an argument is detected when the graph is evaluated or run, and its result is substituted before the function runs. A `GraphFuture` or plain `Future` returned from a function is kept as that node's exact result; when a graph is evaluated, the pool resolves returned `GraphFuture` and plain `Future` chains recursively to the final value at the root and for dependency inputs, without occupying a worker. One future is therefore both an input and an output of another future.
 
-The library also covers the mechanics around that composition. It settles a future once and swallows the cancellation race; `process=True` runs one bounded attempt per callable in a child process, so a timeout, retry, or cancel can actually stop the work; and waiting, chaining, collecting, and settling are the library's concern rather than something every caller re-derives. The dependency-graph future and its pool are one facet of the library, not its whole reason.
+The library also covers the mechanics around that composition. It settles a future once and swallows the cancellation race; `process=True` runs one bounded attempt per callable in a child process, so a timeout, retry, or cancel can actually stop the work; and waiting, collecting, settling, and returned-work resolution are the library's concern rather than something every caller re-derives. The dependency-graph future and its pool are one facet of the library, not its whole reason.
 
-The library is the engine's substrate and a product of its own. Scheduling and result forwarding live here; the caller keeps policy, run identity, and audit, so the library offers mechanics, not verdicts. A step remains an ordinary Python function, so no workflow model is introduced.
+The library is the engine's substrate and a product of its own. Scheduling and result resolution live here; the caller keeps policy, run identity, and audit, so the library offers mechanics, not verdicts. A step remains an ordinary Python function, so no workflow model is introduced.
 
 It refuses three things:
 
@@ -27,6 +27,6 @@ It refuses three things:
 2. The package imports and declares no sibling; the one-way rule and the layer order live in the repository architecture document ([`__init__.py:1`](packages/futures/src/sequence_extensions/futures/__init__.py:1)).
 3. It is not a scheduler, a persistence store, a workflow language, or an audit log; those belong to a surrounding product or to recipes around it.
 
-Success means a caller can express a dependency graph, chain a returned pending result, bound and inspect a result, run a bounded attempt in a child process, change an input and re-run only affected steps, and view a graph's declared and resolved shape.
+Success means a caller can express a dependency graph, resolve a returned pending result during evaluation, bound and inspect a result, run a bounded attempt in a child process, change an input and re-run only affected steps, and view a graph's declared and recorded returned shape.
 
 The limits follow from that scope. Parallelism is in process and bounded; it is not distributed. A wait timeout bounds only the wait, not the step; `process=True` is the path when work already started must be stoppable. Failures propagate to the caller, who owns the payload and its meaning. The library keeps no run record; run identity, run policy, and the verdict stay with the caller.

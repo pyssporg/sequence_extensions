@@ -4,9 +4,9 @@ This folder is the authoritative current-state record for the `futures` distribu
 
 `GraphFuture` nodes form a DAG and `GraphPool` executes them on a bounded
 thread pool; a node built with `process=True` runs each attempt in a child process.
-The library supports dependency-ordered evaluation, chained returned work,
-bounded result inspection, failure handling and dependent cancellation, static
-and resolved graph-shape viewing as text or
+The library supports dependency-ordered evaluation, exact node results,
+recursive pool-side resolution of returned work, bounded result inspection,
+failure handling and dependent cancellation, graph-shape viewing as text or
 plain data, lifecycle observation, attempt bounds, named input override and
 reset, and selective re-evaluation of only the changed step and its dependents.
 The library is the engine's

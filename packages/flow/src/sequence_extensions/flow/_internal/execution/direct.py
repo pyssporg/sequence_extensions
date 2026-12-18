@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import concurrent.futures
+
 from sequence_extensions.futures import GraphFuture
 
 from ..config.context import Context
@@ -102,4 +104,12 @@ class Direct:
             **call_kwargs,
         )
         future.execute()
-        return future.result()
+        result = future.result()
+        seen = set()
+        while isinstance(result, (GraphFuture, concurrent.futures.Future)):
+            marker = id(result)
+            if marker in seen:
+                raise RuntimeError("a node returned a cyclic future")
+            seen.add(marker)
+            result = result.result()
+        return result

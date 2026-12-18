@@ -63,7 +63,7 @@ class AttemptExecution:
 
     @staticmethod
     def deadlock_guard(future):
-        if Context.in_node_body() and not future.future.done():
+        if Context.in_node_body() and not future.done():
             raise RuntimeError(
                 "blocked on an incomplete future inside a node body; return the future "
                 "instead (or submit a dependent node)"

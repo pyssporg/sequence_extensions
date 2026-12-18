@@ -40,13 +40,16 @@ Small functions: `diamond_graph()`, `chained_future()`,
 the returned-future helper and `add`/`scale` are node functions.
 
 - `GraphFuture(fn, dependency, ...)` replaces dependency arguments with their
-  results before `fn` runs. `diamond_graph()` runs `base` once, then `left` and
-  `right` in parallel, and returns `total`.
-- `chained_future()` shows a node body returning another `GraphFuture`; its
-  result is forwarded without holding a worker.
+  results before `fn` runs; under a pool those values are the pool-resolved
+  outcomes, including recursively returned work. `diamond_graph()` runs `base`
+  once, then `left` and `right` in parallel, and returns `total`.
+- `chained_future()` shows a node body returning another `GraphFuture`;
+  `pool.result` resolves the returned work to the inner value without holding a
+  worker, while the outer node's own result stays the returned `GraphFuture`.
 - `plain_future_dependency()` shows any `concurrent.futures.Future` as a
   dependency too, so a graph can join a future produced outside the graph
-  layer.
+  layer; under a pool a plain-future chain is also resolved recursively to its
+  final value.
 - `node_error()` shows a node exception propagating from `pool.result()`;
   `wait_timeout()` bounds only the wait, not the node body.
 - `with GraphPool(...)` is the cleanup form: pending work scheduled on the pool

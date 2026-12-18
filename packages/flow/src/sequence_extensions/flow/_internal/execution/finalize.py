@@ -17,6 +17,17 @@ class Finalize:
     """Finalize a run's values, errors, records, and failure paths."""
 
     @staticmethod
+    def _completion(pass_, node):
+        completion_for = getattr(pass_, "completion_for", None)
+        if callable(completion_for):
+            return completion_for(node)
+        completions = getattr(pass_, "completions", None)
+        if completions is None:
+            return None
+        entry = completions.get(node)
+        return entry[1] if isinstance(entry, tuple) else entry
+
+    @staticmethod
     def dependency_error_for_node(node, pass_):
         """Nearest failed argument dependency's exception behind ``node``."""
         pending = list(node.argument_deps())
@@ -33,7 +44,9 @@ class Finalize:
                 return pass_.final_errors[dep]
             future = pass_.futures.get(dep)
             if future is not None:
-                inner = future.future
+                inner = Finalize._completion(pass_, dep)
+                if inner is None:
+                    continue
                 if inner.cancelled():
                     pending.extend(dep.argument_deps())
                     continue
@@ -127,11 +140,17 @@ class Finalize:
                         cause = pass_.final_errors[ref]
                         break
                     fut = pass_.futures.get(ref)
-                    if fut is not None and fut.future.done() and not fut.future.cancelled():
-                        error = fut.future.exception()
-                        if error is not None:
-                            cause = error
-                            break
+                    if fut is not None:
+                        inner_ref = Finalize._completion(pass_, ref)
+                        if (
+                            inner_ref is not None
+                            and inner_ref.done()
+                            and not inner_ref.cancelled()
+                        ):
+                            error = inner_ref.exception()
+                            if error is not None:
+                                cause = error
+                                break
             if (
                 cause is None
                 and isinstance(exc, concurrent.futures.CancelledError)
@@ -174,8 +193,8 @@ class Finalize:
             if node._kind == "gather":
                 future = pass_.futures.get(node)
                 if future is not None:
-                    inner = future.future
-                    if inner.done() and not inner.cancelled():
+                    inner = Finalize._completion(pass_, node)
+                    if inner is not None and inner.done() and not inner.cancelled():
                         try:
                             value = ChildResult.unwrap(inner.result())
                         except BaseException as exc:
@@ -186,7 +205,9 @@ class Finalize:
             future = pass_.futures.get(node)
             if future is None:
                 continue
-            inner = future.future
+            inner = Finalize._completion(pass_, node)
+            if inner is None:
+                continue
             group = pass_.groups.get(node)
             if group is not None and group.pending is not None:
                 Finalize.finalize_pending(node, pass_, inner, group)
@@ -216,8 +237,10 @@ class Finalize:
         result_value = None
         error = None
         if root_future is not None:
-            inner = root_future.future
-            if inner.cancelled():
+            inner = Finalize._completion(pass_, root)
+            if inner is None:
+                root.set_value(result_value, provisional=False)
+            elif inner.cancelled():
                 if not pass_.ctx.cancelled.is_set():
                     cause = Finalize.dependency_error_for_node(root, pass_)
                     error = cause or concurrent.futures.CancelledError()
@@ -271,7 +294,7 @@ class Finalize:
             if group is not None and group.entries:
                 continue
             future = pass_.futures.get(node)
-            inner = future.future if future is not None else None
+            inner = Finalize._completion(pass_, node) if future is not None else None
             if (
                 inner is not None
                 and inner.done()
@@ -323,8 +346,8 @@ class Finalize:
                 continue
             future = pass_.futures.get(node)
             if future is not None:
-                inner = future.future
-                if inner.done():
+                inner = Finalize._completion(pass_, node)
+                if inner is not None and inner.done():
                     if inner.cancelled():
                         if not pass_.ctx.cancelled.is_set():
                             cause = Finalize.dependency_error_for_node(node, pass_)

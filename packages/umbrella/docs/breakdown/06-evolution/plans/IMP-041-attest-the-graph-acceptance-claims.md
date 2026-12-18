@@ -14,7 +14,7 @@ Serve `IMP-041`: put the graph package's own acceptance claims into its own suit
 
 1. Write the test module against the shipped behaviour, using `threading.Barrier(2, timeout=5)` for overlap and no sleep, so the tests stay in the default gate. Owner: implementer; artifact: `packages/futures/tests/test_contracts.py`.
 2. Run the graph suite and repeat the new module five times. Owner: implementer; artifact: command output.
-3. Update the (Evaluate a dependency graph) leaf evidence and limits. Owner: implementer; artifact: `packages/futures/docs/breakdown/01-product/use-cases/evaluate-a-dependency-graph.md`.
+3. Update the (Evaluate a dependency graph) leaf evidence and limits. Owner: implementer; artifact: `packages/futures/docs/breakdown/01-product/use-cases/pool/evaluate-a-dependency-graph.md`.
 4. Validate the leaf with `bda`, the suite with the workspace pytest config, and the change with `ruff`. Owner: implementer; artifact: command output.
 
 ## Acceptance
@@ -28,7 +28,7 @@ Serve `IMP-041`: put the graph package's own acceptance claims into its own suit
 
 - `pytest packages/futures/tests -q` — the count and the nine new tests.
 - `for i in 1 2 3 4 5; do pytest packages/futures/tests/test_contracts.py -q; done` — no flake.
-- `ruff check packages/futures/tests/test_contracts.py` and `bda check packages/futures/docs/breakdown/01-product/use-cases/evaluate-a-dependency-graph.md --profile folder` — lint and leaf shape.
+- `ruff check packages/futures/tests/test_contracts.py` and `bda check packages/futures/docs/breakdown/01-product/use-cases/pool/evaluate-a-dependency-graph.md --profile folder` — lint and leaf shape.
 
 ## Stop condition
 

@@ -4,12 +4,12 @@
 
 The futures library wraps the awkward parts of `concurrent.futures`: a future
 can be an argument to another future, a bounded attempt runs in a child process
-that can be stopped, and the waiting, chaining, collecting, and settling
+that can be stopped, and the waiting, composition, collecting, and settling
 mechanics arrive ready-made. The dependency-graph future and its pool are one
 facet: `GraphFuture` nodes form a DAG, and `GraphPool` runs them on a bounded
 thread pool once their dependencies complete. It supports dependency-ordered
-evaluation, chained returned work, bounded result inspection, failure handling
-and dependent cancellation, static and resolved
+evaluation, exact node results, recursive pool resolution of returned work,
+bounded result inspection, failure handling and dependent cancellation,
 graph-shape viewing as text or plain data, step lifecycle observation, per-step
 attempt bounds, named argument override and reset, and selective re-evaluation of only the
 changed step and its dependents on the next evaluation. Code
@@ -24,10 +24,10 @@ module path.
 
 ## Public names
 
-- `GraphFuture` — one node in the DAG; its function runs after its inputs; `override(**named)` changes stored arguments or default variables and bumps the revision, `reset_override(name)` restores one baseline, and the next evaluation re-runs only the affected path. Changes are independent of pools and allowed during a running evaluation. `execute` is the public inline execution seam, `settle_result`/`settle_exception` settle once with an optional epoch, and `cancellation_cause()` reports the failed dependency behind a cancellation.
-- `GraphPool` — bounded graph evaluator; `result` waits for a graph and `submit` starts or joins evaluation and returns the root settlement future. Nodes are not claimed or owned.
+- `GraphFuture` — one node in the DAG; its function runs after its inputs; its own result is exactly what the body returned, including a returned future, and inline `run`/`execute`/`result` do not resolve or schedule it. `override(**named)` changes stored arguments or default variables and bumps the revision, `reset_override(name)` restores one baseline, and the next evaluation re-runs only the affected path. Changes are independent of pools and allowed during a running evaluation. `execute` is the public inline execution seam, `settle_result`/`settle_exception` settle once with an optional epoch, and `cancellation_cause()` reports the failed dependency behind a cancellation.
+- `GraphPool` — bounded graph evaluator; `result` waits for the pool-resolved final value, and `submit` starts or joins evaluation and returns a pool-resolved outcome future (recursively resolving returned `GraphFuture`/plain `Future` chains at the root and in dependency values, distinct from the node's raw future). Nodes are not claimed or owned.
 - `AttemptPolicy` — a frozen value object bundling a node's attempt options (`timeout`/`retries`/`retry_delay`/`on_attempt`).
-- `CycleError` — a declared graph loops back on itself.
+- `CycleError` — a declared graph loops back on itself, or returned work forms a cycle during pool resolution.
 - `Edge` — one declared or returned edge in a graph-shape snapshot.
 - `GraphShape` — a read-only graph snapshot with `render()` text and `to_dict()` data views.
 - `snapshot` — alias of `GraphShape.snapshot(roots)`.
@@ -65,8 +65,9 @@ A node built with `process=True` runs each attempt in a fresh child process — 
 
 This package is the engine's substrate and a product of its own. It makes
 futures usable: dependency ordering, a bounded attempt in a child process,
-result forwarding, cycle detection, settling, graph-shape inspection, named
-input override and reset, and selective re-evaluation of only the changed step and its
+exact node results with recursive pool resolution of returned work, cycle
+detection, settling, graph-shape inspection, named input override and reset,
+and selective re-evaluation of only the changed step and its
 dependents, over ordinary functions. It
 imports and declares no sibling, and it keeps no run record. The layer order and
 the one-way rule live in the [architecture document](/docs/architecture.md); the

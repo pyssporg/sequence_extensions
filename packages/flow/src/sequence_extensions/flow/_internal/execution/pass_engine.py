@@ -41,6 +41,9 @@ class Pass:
         self.process_mode = bool(process_mode)
         ctx.pass_obj = self
         self.futures = {}  # node -> GraphFuture
+        # node -> (GraphFuture, concurrent.futures.Future) where the second is
+        # the pool-resolved completion future returned by GraphPool.submit.
+        self.completions = {}
         self.states = {}  # node -> list of AttemptState
         self.groups = {}  # node -> RecordGroup
         self.final_errors = {}
@@ -75,14 +78,64 @@ class Pass:
         self.futures[node] = future
         return future
 
+    def completion_for(self, node):
+        entry = self.completions.get(node)
+        if entry is None:
+            return None
+        future, completion = entry
+        if self.futures.get(node) is not future:
+            return None
+        return completion
+
+    def submit(self, node, pool):
+        """Submit ``node`` to ``pool`` and return its resolved completion future."""
+        future = self.ensure_future(node)
+        entry = self.completions.get(node)
+        if entry is not None and entry[0] is future:
+            return entry[1]
+        if future.cancelled():
+            completion = concurrent.futures.Future()
+            completion.cancel()
+        else:
+            try:
+                completion = pool.submit(future)
+            except Exception as exc:
+                future.settle_exception(exc)
+                completion = concurrent.futures.Future()
+                completion.set_exception(exc)
+        self.completions[node] = (future, completion)
+        return completion
+
+    def cancel_node(self, node):
+        future = self.futures.get(node)
+        if future is None:
+            return
+        completion = self.completion_for(node)
+        if completion is not None and completion.done():
+            return
+        if not future.done():
+            future.cancel()
+        for state in list(self.states.get(node, ())):
+            returned = getattr(state, "returned", None)
+            if returned is not None and hasattr(returned, "done") and not returned.done():
+                try:
+                    returned.cancel()
+                except Exception:
+                    pass
+        if completion is None:
+            synthetic = concurrent.futures.Future()
+            synthetic.cancel()
+            self.completions[node] = (future, synthetic)
+        elif not completion.done():
+            completion.cancel()
+
     def cancel_all(self, *, exclude=None, mark_cancelled=True):
         if mark_cancelled:
             self.ctx.cancelled.set()
-        for node, future in list(self.futures.items()):
+        for node in list(self.futures):
             if exclude is not None and node is exclude:
                 continue
-            if not future.future.done():
-                future.cancel()
+            self.cancel_node(node)
 
     def make_future(self, node, fn, args, kwargs, *, process, timeout, retries, delay):
         future = GraphFuture(
@@ -226,6 +279,14 @@ class Pass:
             return
         timeout = float(timeout)
         remaining = timeout - (time.perf_counter() - state.clock)
+        pending = node._pass_future
+        completion = self.completion_for(node)
+        if completion is None and pending is not None:
+            try:
+                completion = self.ctx.executor.ensure_pool().submit(pending)
+            except Exception:
+                completion = None
+        observed = completion if completion is not None else future
 
         def done(_settled_future):
             timer = state.timer
@@ -233,14 +294,16 @@ class Pass:
                 timer.cancel()
 
         def fire():
-            if future.done():
+            if observed.done():
                 return
             state.timed_out = True
             state.timeout_value = timeout
             state.mark_ended()
-            future.cancel()
-            pending = node._pass_future
-            if pending is not None and not pending.future.done():
+            if not future.done():
+                future.cancel()
+            if completion is not None and not completion.done():
+                completion.cancel()
+            if pending is not None and completion is None and not pending.done():
                 error = TimeoutError(f"attempt {state.attempt} exceeded {timeout} s")
                 pending.settle_exception(error)
 
@@ -251,7 +314,7 @@ class Pass:
         timer.daemon = True
         state.timer = timer
         try:
-            future.add_done_callback(done)
+            observed.add_done_callback(done)
         except Exception:
             pass
         timer.start()

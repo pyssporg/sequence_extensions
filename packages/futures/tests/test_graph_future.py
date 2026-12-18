@@ -175,7 +175,7 @@ def test_exception():  # CP-068, CP-076
         assert future_1.succeeded() is False
 
 
-def test_unbound_node_fn_never_called():  # CP-066
+def test_unbound_node_fn_never_called():  # CP-066, CP-094
     """A node that is never bound to a pool never has its fn invoked."""
     called = []
 
@@ -226,7 +226,7 @@ def test_concurrent_submits_on_one_pool_are_safe():
 
 
 @pytest.mark.flaky_timing
-def test_cancelled_queued_node_does_not_run_its_body():
+def test_cancelled_queued_node_does_not_run_its_body():  # CP-097
     called = []
     with GraphPool(max_workers=1) as p:
         p.submit(GraphFuture(lambda: time.sleep(0.2)))
@@ -237,7 +237,7 @@ def test_cancelled_queued_node_does_not_run_its_body():
     assert called == []
 
 
-def test_submit_after_exit_cancels_the_whole_reachable_graph():
+def test_submit_after_exit_cancels_the_whole_reachable_graph():  # CP-097
     pool = GraphPool(max_workers=1)
     pool.__exit__(None, None, None)
     dep = GraphFuture(lambda: 1)
@@ -264,7 +264,7 @@ def test_pool_result_timeout_param():  # CP-068
         assert gf.result(wait_timeout=2) == 42
 
 
-def test_unbound_node_survives_unrelated_pool_exit():
+def test_unbound_node_survives_unrelated_pool_exit():  # CP-097
     """Pool exit is pool-scoped: an unbound node (never wired to any pool)
     stays pending when an unrelated pool exits — cancellation no longer
     sweeps the whole process."""
@@ -277,7 +277,7 @@ def test_unbound_node_survives_unrelated_pool_exit():
     assert node.future.cancelled() is False
 
 
-def test_pool_exit_spares_other_pools_nodes():
+def test_pool_exit_spares_other_pools_nodes():  # CP-097
     """Exiting pool A cancels only A's own nodes; a node bound to pool B
     survives A's exit and still completes (the concurrent-flows fix)."""
     pb = GraphPool(max_workers=1)
@@ -292,7 +292,7 @@ def test_pool_exit_spares_other_pools_nodes():
         pb.__exit__(None, None, None)
 
 
-def test_submit_starts_ready_leaves():
+def test_submit_starts_ready_leaves():  # CP-066
     """submit() wires the graph and starts ready leaves without waiting."""
     with GraphPool(max_workers=2) as p:
         gf = GraphFuture(lambda: 7)
@@ -316,7 +316,7 @@ def test_submit_is_idempotent():  # CP-066, CP-068
     assert calls == [1]
 
 
-def test_submit_raises_on_cycle():
+def test_submit_raises_on_cycle():  # CP-098
     """submit() detects dependency cycles synchronously (ValueError)."""
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda: 2, a)
@@ -327,14 +327,14 @@ def test_submit_raises_on_cycle():
             p.submit(b)
 
 
-def test_submit_never_raises_settled_nodes_exception():
+def test_submit_never_raises_settled_nodes_exception():  # CP-066
     """submit() returns the root future without raising its settled exception."""
     boom = GraphFuture(_instantly_raises)
     with pytest.raises(RuntimeError, match="boom"):
         boom.run()
     with GraphPool(max_workers=2) as p:
         future = p.submit(boom)
-        assert future is boom.future
+        assert isinstance(future, concurrent.futures.Future)
         assert isinstance(future.exception(timeout=2), RuntimeError)
 
 
@@ -342,7 +342,7 @@ def _instantly_raises():
     raise RuntimeError("boom")
 
 
-def test_pool_shutdown_with_pending_nodes():
+def test_pool_shutdown_with_pending_nodes():  # CP-097
     """Pool shutdown with pending nodes: a bound-but-queued node (waiting
     behind a running blocker) is cancelled at __exit__."""
     blocker = GraphFuture(lambda: (time.sleep(0.5), 1)[1])
@@ -360,23 +360,27 @@ def test_pool_shutdown_with_pending_nodes():
         pending.result()
 
 
-def test_chained_inner_future_raising():  # CP-067, CP-076
-    """A chained inner future that raises: the exception propagates to the
-    outer node."""
+def test_chained_inner_future_raising():  # CP-067, CP-095
+    """A returned inner future that raises fails the pool resolution; the outer
+    node's own result stays the returned object."""
+    returned = []
 
     def inner_raises(x):
         raise ValueError("inner failure")
 
     def returns_inner(x):
-        return GraphFuture(inner_raises, x)
+        inner = GraphFuture(inner_raises, x)
+        returned.append(inner)
+        return inner
 
     with GraphPool(max_workers=2) as p:
         outer = GraphFuture(returns_inner, 1)
         with pytest.raises(ValueError, match="inner failure"):
             p.result(outer)
         assert outer.done() is True
-        assert outer.exception() is not None
-        assert outer.succeeded() is False
+        assert outer.future.result() is returned[0]
+        assert outer.exception() is None
+        assert outer.succeeded() is True
 
 
 def test_body_may_return_a_plain_future():  # CP-067
@@ -653,7 +657,7 @@ def test_cancellation_is_transitive_across_a_chain():  # CP-076
     assert ran == []
 
 
-def test_cancellation_cause_returns_direct_failed_dependency_exception():
+def test_cancellation_cause_returns_direct_failed_dependency_exception():  # CP-100
     """The nearest failed dependency's exception object is the cause."""
     error = RuntimeError("boom")
     failed = GraphFuture(lambda: 1)
@@ -663,7 +667,7 @@ def test_cancellation_cause_returns_direct_failed_dependency_exception():
     assert dependent.dependencies == [failed]
 
 
-def test_cancellation_cause_reads_plain_future_dependencies():
+def test_cancellation_cause_reads_plain_future_dependencies():  # CP-100
     """Plain futures are leaves: a failed one is a cause, a cancelled one is not."""
     error = RuntimeError("plain boom")
     failed = Future()
@@ -681,7 +685,7 @@ def test_cancellation_cause_reads_plain_future_dependencies():
     assert mixed.cancellation_cause() is error
 
 
-def test_cancellation_cause_descends_through_cancelled_graph_chain():
+def test_cancellation_cause_descends_through_cancelled_graph_chain():  # CP-100
     """A cancelled dependency is descended through and duplicates are visited once."""
     error = RuntimeError("root boom")
     leaf = GraphFuture(lambda: 1)
@@ -695,7 +699,7 @@ def test_cancellation_cause_descends_through_cancelled_graph_chain():
     assert top.cancellation_cause() is error
 
 
-def test_cancellation_cause_skips_pending_and_successful_dependencies():
+def test_cancellation_cause_skips_pending_and_successful_dependencies():  # CP-100
     """Pending and successful dependencies are skipped without mutation."""
     pending_graph = GraphFuture(lambda: 1)
     success_graph = GraphFuture(lambda: 1)
@@ -716,7 +720,7 @@ def test_cancellation_cause_skips_pending_and_successful_dependencies():
     assert node.cancellation_cause() is error
 
 
-def test_cancellation_cause_is_none_without_a_failed_dependency():
+def test_cancellation_cause_is_none_without_a_failed_dependency():  # CP-100
     """No failed dependency behind the node means no cause."""
     node = GraphFuture(lambda: 1)
     assert node.cancellation_cause() is None
@@ -786,7 +790,7 @@ def test_construct_only_subclass_inherits_dependency_cancellation():  # CP-076
         dependent.result(wait_timeout=0.01)
 
 
-def test_close_is_terminal_and_idempotent():
+def test_close_is_terminal_and_idempotent():  # CP-097
     """close() shuts the pool down and cannot be undone."""
     pool = GraphPool(max_workers=1)
     pool.close()
@@ -809,7 +813,7 @@ def test_declared_state_is_not_frozen_after_submit():
         assert node.arguments == {0: 2}
 
 
-def test_submit_runs_returned_inner_graph_in_same_pool():
+def test_submit_runs_returned_inner_graph_in_same_pool():  # CP-067
     """submit() starts a body-returned inner graph through the transient handler."""
     calls = []
 

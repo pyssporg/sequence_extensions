@@ -226,7 +226,8 @@ def test_override_during_run_is_allowed_and_current_result_uses_snapshot():  # C
         node.override(value=2)  # allowed during a running workflow
         assert node.arguments == {0: 2}
         current = pool.submit(node)  # joins the running old snapshot
-        assert current is node.future
+        assert isinstance(current, concurrent.futures.Future)
+        assert current is not node.future
 
         release.set()
         assert current.result(timeout=5) == 1
@@ -553,7 +554,7 @@ def test_active_override_persists_across_upstream_reexecutions():  # CP-092
     ]
 
 
-def test_standalone_run_sees_revision_after_override_and_reset():  # CP-091
+def test_standalone_run_sees_revision_after_override_and_reset():  # CP-091, CP-093
     calls = []
 
     def body(value, factor=2):

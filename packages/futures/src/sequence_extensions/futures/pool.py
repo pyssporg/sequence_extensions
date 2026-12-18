@@ -6,6 +6,7 @@ import threading
 import weakref
 from functools import partial
 
+from ._internal.resolution import Resolution
 from ._internal.scheduling import PoolScheduling
 from .node import GraphFuture
 
@@ -66,6 +67,10 @@ class GraphPool:
         self._schedule_lock = threading.RLock()
         # One done-callback per pending dependency per node epoch/dep/future.
         self._attached_dep_ids = {}
+        # Resolution wait edges keyed by resolution state key, and plain
+        # future resolution states (pool-side resolved outcomes).
+        self._resolution_waits = {}
+        self._plain_resolutions = {}
         # Futures this pool handed to its executor (node, epoch, future), so
         # exit cancels only work this pool scheduled.
         self._scheduled_futures = []
@@ -111,8 +116,14 @@ class GraphPool:
             if not future.done():
                 future.cancel()
             with node._lock:
+                state = node._resolution
+                if state is not None and state.epoch != epoch:
+                    state = None
                 if node._epoch == epoch and node.future is future and not node._started:
                     node._chain_handler = None
+                    node._evaluation_pool = None
+            if state is not None:
+                Resolution.cancel_state(state)
         if executor is not None:
             executor.shutdown(wait=True, cancel_futures=True)
             with self._schedule_lock:
@@ -139,25 +150,26 @@ class GraphPool:
         Start or join evaluation of the graph reachable from ``graph_future``.
 
         Non-blocking: walks declared dependencies post-order from current
-        revision/epoch state, schedules ready nodes, and returns the root's
-        settlement future.  A settled node's exception is not raised here;
-        cycles raise ``CycleError`` (a ``ValueError``).  A closed pool cancels
-        submitted work instead of scheduling anything new.
+        revision/epoch state, schedules ready nodes, and returns a
+        ``concurrent.futures.Future`` for the pool-resolved outcome (returned
+        futures recursively resolved; distinct from ``graph_future.future``
+        when the body returns future work).  A settled node's exception is not
+        raised here; cycles raise ``CycleError`` (a ``ValueError``).  A closed
+        pool cancels submitted work instead of scheduling anything new.
         """
-        PoolScheduling.submit(self, graph_future)
-        return graph_future.future
+        return PoolScheduling.submit(self, graph_future)
 
     def result(self, graph_future: GraphFuture, wait_timeout=None):
         """
         Evaluate the graph reachable from ``graph_future`` and return its result.
 
         Equivalent to ``submit(graph_future)`` followed by
-        ``graph_future.result(wait_timeout)``.  Blocks until the result is
-        available; ``wait_timeout`` (seconds) bounds the wait and raises
-        ``TimeoutError`` on expiry.
+        ``returned_future.result(timeout=wait_timeout)``.  Returned futures
+        are resolved recursively to the final non-future value or failure.
+        Blocks until the result is available; ``wait_timeout`` (seconds)
+        bounds the wait and raises ``TimeoutError`` on expiry.
         """
-        self.submit(graph_future)
-        return graph_future.result(wait_timeout=wait_timeout)
+        return self.submit(graph_future).result(timeout=wait_timeout)
 
     # ------------------------------------------------------------ #
     # Scheduling support
@@ -194,6 +206,7 @@ class GraphPool:
             with node._lock:
                 epoch = node._epoch
                 future = node.future
+                node._evaluation_pool = self
                 node.set_chain_handler(partial(PoolScheduling.chain_returned, self))
                 if id(node) not in self._node_ids:
                     self._node_ids.add(id(node))
@@ -206,6 +219,7 @@ class GraphPool:
             with node._lock:
                 if node._epoch == epoch and node.future is future and not node._started:
                     node._chain_handler = None
+                    node._evaluation_pool = None
 
     def submit_to_executor(self, node: GraphFuture, executor) -> None:
         """Submit ``node.execute`` to ``executor`` (default dispatch hook).

@@ -176,9 +176,14 @@ class GraphFuture:
         self._chain_handler = None
         # The graph future returned by this node's body, if any.  Bodies
         # return at most one future; recorded so shape snapshots include
-        # runtime edges even after the chain is forwarded.
+        # runtime edges alongside declared ones.
         self._returned_future = None
         self._returned_epoch = None
+        # Pool-side resolved outcome for this epoch (private; a node's raw
+        # future stays exactly what the body returned).
+        self._resolution = None
+        # The pool currently dispatching this node (None for standalone run).
+        self._evaluation_pool = None
         # Exactly-once report claim for the in-flight attempt, shared with
         # the process attempt engine.
         self._attempt_claim = AttemptClaim()
@@ -340,6 +345,8 @@ class GraphFuture:
         self._active_process = None
         self._returned_future = None
         self._returned_epoch = None
+        self._resolution = None
+        self._evaluation_pool = None
         self._evaluated_revision = None
         self._evaluated_dependencies = None
         self._chain_handler = None
@@ -439,17 +446,32 @@ class GraphFuture:
         result is discarded.  Dependents cancel through the normal dependency
         cascade; upstream nodes are untouched.
         """
+        state = None
         with self._lock:
             if self.future.done():
                 return False
             if not self._started:
                 cancelled = self.future.cancel()
-                if cancelled:
-                    self._chain_handler = None
-                return cancelled
-            self._cancel_event.set()
-            claimed = None if self._process else self._attempt_claim.claim_cancellation()
-            process_attempt = self._active_process if self._process else None
+                if not cancelled:
+                    return False
+                self._chain_handler = None
+                state = self._resolution
+                if state is not None and state.epoch != self._epoch:
+                    state = None
+                claimed = None
+                process_attempt = None
+                running = False
+            else:
+                running = True
+                self._cancel_event.set()
+                claimed = None if self._process else self._attempt_claim.claim_cancellation()
+                process_attempt = self._active_process if self._process else None
+        if not running:
+            if state is not None:
+                from ._internal.resolution import Resolution
+
+                Resolution.cancel_state(state)
+            return True
         if claimed is not None:
             attempt, started = claimed
             Attempt.report_attempt(
@@ -462,6 +484,16 @@ class GraphFuture:
     def dependency_failed_or_cancelled(self) -> bool:
         """True when a dependency settled with an exception or was cancelled."""
         for dependency in self.dependencies:
+            if isinstance(dependency, GraphFuture):
+                state = dependency._resolution
+                if state is not None and state.epoch == dependency._epoch:
+                    resolved = state.resolved
+                    if resolved.cancelled():
+                        return True
+                    if resolved.done() and resolved.exception() is not None:
+                        return True
+                    if resolved.done():
+                        continue
             future = GraphFuture.dependency_future(dependency)
             if future.cancelled():
                 return True
@@ -488,7 +520,21 @@ class GraphFuture:
             dependency = pending.popleft()
             if isinstance(dependency, GraphFuture):
                 dependency_future = dependency.future
-                nested = dependency.dependencies
+                nested = list(dependency.dependencies)
+                if dependency._returned_future is not None:
+                    nested.append(dependency._returned_future)
+                state = dependency._resolution
+                if state is not None and state.epoch == dependency._epoch:
+                    resolved = state.resolved
+                    marker = id(resolved)
+                    if marker not in seen and resolved.done():
+                        seen.add(marker)
+                        if resolved.cancelled():
+                            pending.extend(nested)
+                            continue
+                        exc = resolved.exception()
+                        if exc is not None:
+                            return exc
             elif isinstance(dependency, concurrent.futures.Future):
                 dependency_future = dependency
                 nested = ()
@@ -506,6 +552,10 @@ class GraphFuture:
             exc = dependency_future.exception()
             if exc is not None:
                 return exc
+            if isinstance(dependency, GraphFuture):
+                value = dependency_future.result()
+                if isinstance(value, concurrent.futures.Future):
+                    pending.append(value)
         return None
 
     def set_chain_handler(self, handler) -> None:
@@ -565,12 +615,21 @@ class GraphFuture:
             if self.future.done() or self._started:
                 # The pool may have cancelled this node after it was queued
                 # but before the worker picked it up; do not run side effects.
+                if epoch == self._epoch:
+                    self._evaluation_pool = None
                 return
             self._started = True
             self._evaluated_revision = self._revision
             self._evaluated_dependencies = self._dependency_signatures()
             arguments = dict(self.arguments)
             self.future.add_done_callback(partial(Lifecycle.end, self))
+            resolution = self._resolution
+            if resolution is not None and resolution.epoch != epoch:
+                resolution = None
+        if resolution is not None:
+            from ._internal.resolution import Resolution
+
+            Resolution.start_state(resolution)
         try:
             Lifecycle.start(self)
             try:
@@ -591,23 +650,35 @@ class GraphFuture:
             with self._lock:
                 if epoch == self._epoch:
                     self._chain_handler = None
+                    self._evaluation_pool = None
 
     def resolve_arguments(self, arguments=None):
         """
         Split arguments back into (args, kwargs), replacing any
         Futures with their results.
+
+        Inside a pool evaluation, dependency values are their pool-resolved
+        outcomes (including recursively returned work).  A standalone run uses
+        the dependency's raw result unchanged.
         """
+        from ._internal.resolution import Resolution
+
         if arguments is None:
             arguments = self.arguments
         pos = {k: v for k, v in arguments.items() if isinstance(k, int)}
         kw = {k: v for k, v in arguments.items() if not isinstance(k, int)}
+        pool = self._evaluation_pool
 
         def materialize(v):
-            return (
-                GraphFuture.dependency_future(v).result()
-                if GraphFuture.is_dependency(v)
-                else v
-            )
+            if isinstance(v, GraphFuture):
+                if pool is not None:
+                    return Resolution.materialize_node_dependency(v)
+                return v.future.result()
+            if isinstance(v, concurrent.futures.Future):
+                if pool is not None:
+                    return Resolution.materialize_plain_dependency(pool, v)
+                return v.result()
+            return v
 
         args = [materialize(pos[k]) for k in sorted(pos)]
         kwargs = {k: materialize(v) for k, v in kw.items()}

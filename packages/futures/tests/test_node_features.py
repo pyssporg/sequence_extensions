@@ -145,7 +145,7 @@ def test_thread_on_attempt_reports_each_attempt_and_status():  # CP-090
     assert all(d >= 0 for _, _, _, d in events)
 
 
-def test_thread_on_attempt_callback_exception_is_swallowed():
+def test_thread_on_attempt_callback_exception_is_swallowed():  # CP-090
     calls = []
 
     def flaky():
@@ -202,7 +202,7 @@ def test_process_timeout_exhausted_raises_timeout_error(tmp_path):  # CP-090
     assert multiprocessing.active_children() == []
 
 
-def test_process_on_attempt_callback_exception_is_swallowed(tmp_path):
+def test_process_on_attempt_callback_exception_is_swallowed(tmp_path):  # CP-090
     counter = tmp_path / "attempts"
 
     def broken_callback(attempt, status, error, duration):
@@ -214,7 +214,7 @@ def test_process_on_attempt_callback_exception_is_swallowed(tmp_path):
         assert pool.result(node, wait_timeout=30) == 2
 
 
-def test_process_returned_future_is_a_clear_type_error():  # CP-067
+def test_process_returned_future_is_a_clear_type_error():  # CP-095
     with GraphPool(max_workers=1) as pool:
         node = GraphFuture(_returns_future, process=True)
         with pytest.raises(TypeError, match="not a future"):
@@ -226,7 +226,7 @@ def test_process_returned_future_is_a_clear_type_error():  # CP-067
 # ---------------------------------------------------------------- #
 # Cancellation
 # ---------------------------------------------------------------- #
-def test_cancel_pending_node_never_runs():
+def test_cancel_pending_node_never_runs():  # CP-068
     started = threading.Event()
     release = threading.Event()
     called = []
@@ -252,7 +252,7 @@ def test_cancel_pending_node_never_runs():
     assert called == []
 
 
-def test_cancel_running_thread_discards_late_result_and_cancels_dependent():
+def test_cancel_running_thread_discards_late_result_and_cancels_dependent():  # CP-068, CP-076
     started = threading.Event()
     release = threading.Event()
     finished = threading.Event()
@@ -291,7 +291,7 @@ def test_cancel_running_thread_discards_late_result_and_cancels_dependent():
     assert calls == [1]
 
 
-def test_cancel_running_process_kills_child_and_cancels_dependent(tmp_path):
+def test_cancel_running_process_kills_child_and_cancels_dependent(tmp_path):  # CP-068, CP-076
     start_marker = tmp_path / "started"
     end_marker = tmp_path / "finished"
     events = []
@@ -320,7 +320,7 @@ def test_cancel_running_process_kills_child_and_cancels_dependent(tmp_path):
         assert [(a, s) for a, s, _, _ in events] == [(1, "cancelled")]
 
 
-def test_cancel_after_done_returns_false():
+def test_cancel_after_done_returns_false():  # CP-068
     with GraphPool(max_workers=1) as pool:
         node = GraphFuture(_add, 2, 3)
         assert pool.result(node, wait_timeout=5) == 5
@@ -397,7 +397,7 @@ def test_graph_future_invalid_attempt_policy_is_rejected(kwargs):  # CP-090
         GraphFuture(_add, 1, 2, **kwargs)
 
 
-def test_graph_future_non_callable_on_attempt_is_rejected():
+def test_graph_future_non_callable_on_attempt_is_rejected():  # CP-090
     with pytest.raises(TypeError):
         GraphFuture(_add, 1, 2, on_attempt=42)
 

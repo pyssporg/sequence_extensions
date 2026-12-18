@@ -1,64 +1,36 @@
 """Forward asynchronously produced outcomes into a node's future."""
 
 import concurrent.futures
-from functools import partial
 
 from .settlement import Settlement
 
 
 class Chaining:
-    """Chain returned futures and process outcomes onto a node's future."""
+    """Settle a node with exactly what its body produced.
+
+    Returned futures are recorded for shape snapshots and pool resolution but
+    are not scheduled, awaited, or rejected here.
+    """
 
     @staticmethod
     def complete_result(node, result, *, epoch=None) -> None:
-        """Chain a returned future or set a plain result on ``node``."""
+        """Set the exact body result on ``node`` (recording a returned edge)."""
         from ..node import GraphFuture
 
         try:
-            if isinstance(result, GraphFuture):
-                with node._lock:
-                    if epoch is not None and epoch != node._epoch:
-                        return
-                    node._returned_future = result
-                    handler = node._chain_handler
-                if handler is None:
-                    raise RuntimeError(
-                        "a node that returns a GraphFuture needs a GraphPool; "
-                        "evaluate it with pool.result(graph_future) or run()"
-                    )
-                # The transient handler starts the inner graph in the same
-                # pool; the node only signals the returned future and forwards
-                # its result.
-                handler(node, result)
-                with node._lock:
-                    if epoch is not None and epoch != node._epoch:
-                        return
+            with node._lock:
+                if epoch is not None and epoch != node._epoch:
+                    return
+                if isinstance(result, GraphFuture):
                     node._returned_future = result
                     node._returned_epoch = result._epoch
-                    inner_future = result.future
-                inner_future.add_done_callback(
-                    partial(Chaining.forward_result, node, epoch=epoch)
-                )
-            elif isinstance(result, concurrent.futures.Future):
-                # A node may return a plain future (e.g. a deferred flow
-                # attempt). No worker waits: the callback forwards its result.
-                result.add_done_callback(
-                    partial(Chaining.forward_result, node, epoch=epoch)
-                )
-            else:
-                if epoch is None:
-                    future = node.future
-                else:
-                    with node._lock:
-                        if epoch != node._epoch:
-                            return
-                        future = node.future
-                try:
-                    future.set_result(result)
-                except concurrent.futures.InvalidStateError:
-                    # Cancelled at pool exit while the body ran to
-                    # completion — the completion is discarded.
-                    pass
+                future = node.future
+            try:
+                future.set_result(result)
+            except concurrent.futures.InvalidStateError:
+                # Cancelled at pool exit while the body ran to
+                # completion — the completion is discarded.
+                pass
         except BaseException as e:
             node.settle_exception(e, epoch=epoch)
 

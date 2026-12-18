@@ -23,12 +23,21 @@ in (Flow engine — graph value, executor service, and the run log) `INFO-011`.
 - `fixed_clock` reference mode buffers records and flushes at close in canonical order with pinned id,
   timing, and worker; a fixed path is exclusive across threads and POSIX processes.
 - `run` clears provisional values and recomputes every node; inspection values are never reused.
+- `run` and `resolve` submit each node's `GraphFuture` through `GraphPool.submit` and use the returned pool-resolved
+  completion future; `GraphFuture.future` holds exactly the body result, returned handles and futures resolve through the
+  completion, and `Run.result` (with the root `FlowNode.value` and `run_end.result`) is the actual final value.
 - Failures record a `skipped` row with `reason` `dependency failed` naming the nearest failed dependency; flow resolves
-  FlowNode/gather/final_errors causes in `Finalize.dependency_error_for_node` and reads a returned future's chain cause from
-  public `GraphFuture.cancellation_cause()`, while run-cancelled pending work records `cancelled (run failed)`; `failed_nodes`
-  lists non-root error/skipped paths, including fire-and-forget failures.
+  FlowNode/gather/final_errors causes in `Finalize.dependency_error_for_node` from each node's pool-resolved completion
+  future and reads a returned future's chain cause from public `GraphFuture.cancellation_cause()`, while run-cancelled
+  pending work records `cancelled (run failed)`; `failed_nodes` lists non-root error/skipped paths, including
+  fire-and-forget failures. A failure or cancellation inside returned work surfaces through the completion.
+- A returned-future timeout observes the node's pool-resolved completion when present (otherwise the pending future):
+  expiry marks the attempt timed out, cancels the returned future and completion, and finalization records a `timeout`
+  row with `TimeoutError`.
 - Cancellation uses a caller-owned `threading.Event`; pending work is skipped, running bodies are not
-  preempted in thread mode, child processes stop through `GraphFuture.cancel()`, late results stay out of the log, and the run record ends `cancelled` without raising.
+  preempted in thread mode, child processes stop through `GraphFuture.cancel()`, cancellation cancels each node's
+  `GraphFuture`, its returned futures, and its pool completion, late results stay out of the log, and the run record
+  ends `cancelled` without raising.
 - `blocked_frontier` pairs stopped nodes with unresolved dependencies; `dependents` is the forward complement over argument edges.
 - Run-log records are `run_start`, one `node` record per attempt (`ok`, `error`, `timeout`, `cancelled`, or
   `skipped` at attempt 0), and `run_end`; a node record carries path, instance, attempt, parent attempt, dependencies, effective policy with sources, inputs, timing, worker, and result/error.

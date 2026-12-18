@@ -3,7 +3,7 @@
 This file owns per-method signatures, parameters, return values, and raised
 errors only. The public surface and import paths are owned by
 [Futures public interface](/packages/futures/docs/breakdown/02-architecture/public-interface.md);
-scheduling, lifetime, chaining, and cancellation semantics are owned by
+scheduling, lifetime, returned-work resolution, and cancellation semantics are owned by
 [Futures library mechanics](/packages/futures/docs/breakdown/02-architecture/graph-substrate.md).
 Runnable usage lives in the small example functions under
 [`packages/futures/examples/`](/packages/futures/examples/README.md), with
@@ -24,7 +24,7 @@ from the package root (not from the umbrella).
 
 `class GraphFuture` — one node in the dependency graph.
 
-`GraphFuture` is future-like, not a `concurrent.futures.Future`: `isinstance` is false and `concurrent.futures.wait`/`as_completed` reject it. It implements `result`, `exception`, `done`, `cancelled`, `cancel`, and `add_done_callback`; the wait parameter is named `wait_timeout`, and `add_done_callback` passes the node's underlying `concurrent.futures.Future` to the callback, not the node.
+`GraphFuture` is future-like, not a `concurrent.futures.Future`: `isinstance` is false and `concurrent.futures.wait`/`as_completed` reject it. It implements `result`, `exception`, `done`, `cancelled`, `cancel`, and `add_done_callback`; the wait parameter is named `wait_timeout`, and `add_done_callback` passes the node's underlying `concurrent.futures.Future` to the callback, not the node. A node's raw `future` and its `result`/`run` return values carry exactly what its body produced, including a returned `GraphFuture` or plain `Future`; inline execution does not resolve or schedule returned work. A `GraphPool` resolves returned work separately through the outcome future returned by `submit` and awaited by `result`.
 
 `override(**named)`, `reset_override(name)`, `override_arguments`, and `reset_arguments` mutate only stored `arguments`/`dependencies` and bump the node's revision; they are independent of any pool and of execution state, work at any time including during a running evaluation, and reject an invalid or reserved name with `TypeError` before mutation. An active override stays active across evaluations until replaced or reset; a reset restores an explicit input or function default and detaches a future dependency edge. `graph` renders the reachable shape without executing it; `run` executes the node inline without a pool, retaining guard, caching, and reset before calling `execute`. `execute` is the public inline execution seam, `settle_exception` and `settle_result` settle the node once, and `cancellation_cause` reports the failed dependency behind a cancellation. `name` is settable through `set_name`; `future` is the underlying settlement handle used by a dispatch hook.
 
@@ -74,9 +74,9 @@ def result(self, wait_timeout=None)
 ```
 
 - **Parameters:** `wait_timeout` (optional) — seconds to wait before giving up.
-- **Returns:** the node's result (or the forwarded result of a chained inner graph).
+- **Returns:** the node's own result exactly as its body produced it, including a returned `GraphFuture` or plain `Future` object; returned work is not resolved or scheduled.
 - **Raises:** plain `RuntimeError` when the node has not been evaluated yet and is not done (use `pool.result`, `pool.submit`, or `run()`); `TimeoutError` on `wait_timeout` expiry; `concurrent.futures.CancelledError` when the node was cancelled (directly or because a dependency failed); the node function's exception propagates (`SystemExit`/`KeyboardInterrupt` arrive wrapped in `RuntimeError`).
-- **Description:** Block until the node's result is available and return it. Calling `result()` before any evaluation raises plain `RuntimeError`; evaluate through a pool or `run()` first.
+- **Description:** Block until the node's own result is available and return it unchanged. A returned future is stored and returned as an object, not flattened; `GraphPool.result` resolves returned work to its final value. Calling `result()` before any evaluation raises plain `RuntimeError`; evaluate through a pool or `run()` first.
 
 ### `run`
 
@@ -85,9 +85,9 @@ def run(self)
 ```
 
 - **Parameters:** none.
-- **Returns:** the node's result (or the forwarded result of a chained inner graph).
-- **Raises:** the node function's exception propagates (`SystemExit`/`KeyboardInterrupt` arrive wrapped in `RuntimeError`); plain `RuntimeError` when the node returns a `GraphFuture` and no pool is available to schedule it.
-- **Description:** Execute the node inline and return its result. No pool is involved: the body runs on the calling thread (`process=True` still spawns a child), and no pool ownership or freeze applies. A not-yet-done node fires `guard` before blocking, matching `result()`. A second `run()` without an intervening change returns the existing settled result and does not execute the body again; an `override` or `reset_override` bumps the revision and makes a previously run node execute again on the next `run()`, firing lifecycle hooks again per execution. `run()` retains guard, caching, and stale-state reset and calls `execute()`. A standalone node that returns a `GraphFuture` needs a pool to schedule it.
+- **Returns:** the node's own result exactly as its body produced it, including a returned `GraphFuture` or plain `Future` object; returned work is not resolved or scheduled.
+- **Raises:** the node function's exception propagates (`SystemExit`/`KeyboardInterrupt` arrive wrapped in `RuntimeError`); process mode settles a `TypeError` when the body returns a future.
+- **Description:** Execute the node inline and return its exact body result. No pool is involved: the body runs on the calling thread (`process=True` still spawns a child), and no pool ownership or freeze applies. A returned `GraphFuture` or plain `Future` is returned unchanged and neither scheduled nor awaited, so it stays pending until the caller or a graph evaluation resolves it. A not-yet-done node fires `guard` before blocking, matching `result()`. A second `run()` without an intervening change returns the existing settled result and does not execute the body again; an `override` or `reset_override` bumps the revision and makes a previously run node execute again on the next `run()`, firing lifecycle hooks again per execution. `run()` retains guard, caching, and stale-state reset and calls `execute()`.
 
 ### `execute`
 
@@ -97,8 +97,8 @@ def execute(self, epoch=None) -> None
 
 - **Parameters:** `epoch` (optional) — the evaluation epoch to execute; omitted uses the node's current epoch.
 - **Returns:** `None`.
-- **Raises:** nothing directly; a node body's exception settles on the node's future (`SystemExit`/`KeyboardInterrupt` arrive wrapped in `RuntimeError`), and a dispatch failure settles through `settle_exception`.
-- **Description:** Public inline execution seam for workers and pool subclasses. It runs the current evaluation on the calling thread (spawning a child in process mode), fires `on_start`/`on_end`/`on_error` lifecycle hooks, and settles `future` at most once. A supplied `epoch` that is not the node's current epoch, or a node already started or settled, is left alone. `run()` retains guard, caching, and stale-state reset and calls `execute()`; the default `GraphPool.submit_to_executor` dispatches `node.execute(node._epoch)`.
+- **Raises:** nothing directly; a node body's exception settles on the node's future (`SystemExit`/`KeyboardInterrupt` arrive wrapped in `RuntimeError`), a process-mode future return settles a `TypeError`, and a dispatch failure settles through `settle_exception`.
+- **Description:** Public inline execution seam for workers and pool subclasses. It runs the current evaluation on the calling thread (spawning a child in process mode), fires `on_start`/`on_end`/`on_error` lifecycle hooks, and settles `future` at most once with exactly the body result, including a returned future not resolved or scheduled here. A supplied `epoch` that is not the node's current epoch, or a node already started or settled, is left alone. `run()` retains guard, caching, and stale-state reset and calls `execute()`; the default `GraphPool.submit_to_executor` dispatches `node.execute(node._epoch)`.
 
 ### `settle_exception`
 
@@ -197,7 +197,7 @@ def cancel(self) -> bool
 - **Parameters:** none.
 - **Returns:** `bool` — `True` when the node was cancelled by this call, `False` when it was already done (including already cancelled).
 - **Raises:** nothing.
-- **Description:** Cancel this node; idempotent. A pending node is cancelled before dispatch and never runs. A running node ends cancelled immediately: in process mode the node's process attempt is cancelled and its child killed; in thread mode a per-node cancel flag is set, no further retries run, a `retry_delay` wait wakes, and a late attempt result is discarded while the worker stays occupied until the body returns. Dependents cancel through the dependency cascade; upstream nodes are untouched. After the node is done it has no effect.
+- **Description:** Cancel this node; idempotent. A pending node is cancelled before dispatch and never runs; its pending pool-resolved outcome is cancelled too. A running node ends cancelled immediately: in process mode the node's process attempt is cancelled and its child killed; in thread mode a per-node cancel flag is set, no further retries run, a `retry_delay` wait wakes, and a late attempt result is discarded while the worker stays occupied until the body returns. Dependents cancel through the dependency cascade; upstream nodes are untouched. After the node is done it has no effect.
 
 ### `cancellation_cause`
 
@@ -206,9 +206,9 @@ def cancellation_cause(self)
 ```
 
 - **Parameters:** none.
-- **Returns:** the nearest failed dependency's exception object behind this node, or `None` when no dependency failed.
+- **Returns:** the nearest failed dependency's exception object behind this node, including a failure reached through returned work or the pool-resolved outcome, or `None` when no dependency failed.
 - **Raises:** nothing.
-- **Description:** Walk `GraphFuture` and plain `concurrent.futures.Future` dependencies breadth-first from this node without mutating anything. A dependency that settled with an exception is returned as the cause; a cancelled dependency is descended through because it was itself blocked; pending, successful, and non-future values are skipped. Plain `concurrent.futures.Future` dependencies are leaves with no nested dependencies. Each future is visited once, so a shared chain or diamond is traversed linearly. `None` means no dependency failed, so any cancellation came from the caller or the pool instead.
+- **Description:** Walk declared dependencies breadth-first from this node without mutating anything. For a `GraphFuture` dependency it also follows its last returned `GraphFuture` edge, the plain future returned by its body when raw, and its pool-resolved outcome when settled. A dependency that settled with an exception — through its pool-resolved outcome when one exists, otherwise its raw future — is returned as the cause; a cancelled dependency is descended through because it was itself blocked; pending, successful, and non-future values are skipped. Plain `concurrent.futures.Future` dependencies are leaves with no declared nested dependencies, and each future is visited once, so a shared chain or diamond is traversed linearly. `None` means no dependency failed, so any cancellation came from the caller or the pool instead.
 
 ### `override`
 
@@ -272,9 +272,9 @@ def resolve_arguments(self)
 ```
 
 - **Parameters:** none.
-- **Returns:** `(args, kwargs)` — this node's arguments with every dependency future replaced by its result.
-- **Raises:** the dependency's own exception if it failed; `concurrent.futures.CancelledError` if it was cancelled.
-- **Description:** Materialise this node's arguments for execution; part of the supported subclass contract for a dispatching pool (see [Subclass dispatch hooks](#subclass-dispatch-hooks)).
+- **Returns:** `(args, kwargs)` — this node's arguments with each dependency replaced by its value: inside a pool evaluation, the pool-resolved outcome (returned `GraphFuture`/plain `Future` chains recursively resolved); in a standalone run, the dependency's raw result unchanged.
+- **Raises:** the dependency's own exception or resolution failure if it failed; `concurrent.futures.CancelledError` if it was cancelled.
+- **Description:** Materialise this node's arguments for execution; part of the supported subclass contract for a dispatching pool (see [Subclass dispatch hooks](#subclass-dispatch-hooks)). Under a pool, dependency substitution uses the resolved outcome rather than a returned future object; standalone `run` does not resolve returned work.
 
 ### `__str__`
 
@@ -322,9 +322,9 @@ def result(self, graph_future: GraphFuture, wait_timeout=None)
 ```
 
 - **Parameters:** `graph_future` (`GraphFuture`) — the graph node to evaluate; `wait_timeout` (optional) — seconds to wait.
-- **Returns:** the result of `graph_future` (the whole reachable graph is evaluated).
-- **Raises:** `CycleError("dependency cycle detected")` on cyclic graphs; `TimeoutError` on wait expiry; `concurrent.futures.CancelledError` when `graph_future` or a dependency was cancelled; exceptions raised by node functions propagate.
-- **Description:** Start or join evaluation of the graph reachable from `graph_future` from its current state, using this pool, and return its result. Repeat `result` or `submit` on an unchanged graph returns the cached result; two pools may submit the same graph without ownership errors, with single-flight joining the current evaluation. Nodes are not claimed or owned; returned `GraphFuture` work is scheduled transiently in the same pool without binding.
+- **Returns:** the pool-resolved result of `graph_future` — returned `GraphFuture` and plain `Future` chains resolved recursively to the actual final value (the whole reachable graph is evaluated).
+- **Raises:** `CycleError("dependency cycle detected")` on cyclic declared graphs or returned-work cycles; `TimeoutError` on wait expiry; `concurrent.futures.CancelledError` when `graph_future`, a dependency, or returned work was cancelled; exceptions raised by node functions and failures inside returned work propagate.
+- **Description:** Start or join evaluation of the graph reachable from `graph_future` from its current state, using this pool, and return the final resolved value; equivalent to `submit(graph_future).result(timeout=wait_timeout)`. The graph node's own `future`/`result` remains exactly what its body returned (including a returned future); resolution belongs to the pool outcome. Repeat `result` or `submit` on an unchanged graph returns the cached result; two pools may submit the same graph without ownership errors, with single-flight joining the current evaluation. Nodes are not claimed or owned; same-graph returned `GraphFuture` work is scheduled into the same evaluation without binding, and returned plain futures are joined value-only.
 
 ### `submit`
 
@@ -333,9 +333,9 @@ def submit(self, graph_future: GraphFuture) -> concurrent.futures.Future
 ```
 
 - **Parameters:** `graph_future` (`GraphFuture`) — the root graph node to evaluate.
-- **Returns:** `concurrent.futures.Future` — the root settlement future.
-- **Raises:** `CycleError("dependency cycle detected")` on cyclic graphs; node exceptions are not raised by `submit` itself.
-- **Description:** Non-blocking evaluation entry. Starts or ensures evaluation from the graph's current state and returns the root settlement future without raising a settled node's own exception. Repeat `submit` or `result` on an unchanged graph returns the cached result; two pools may submit the same graph without ownership errors, and a second submission joins the current evaluation through single-flight. No node is claimed or owned; a closed pool leaves work cancelled. Read the outcome through the returned future or `result`; a returned `GraphFuture` is scheduled transiently in the same pool without binding.
+- **Returns:** `concurrent.futures.Future` — the pool-resolved outcome future, distinct from `graph_future.future`; returned `GraphFuture`/plain `Future` chains are resolved recursively to the final value or failure.
+- **Raises:** `CycleError("dependency cycle detected")` on cyclic declared graphs; returned-work cycles surface on the returned future rather than raising from `submit`; node exceptions are not raised by `submit` itself.
+- **Description:** Non-blocking evaluation entry. Starts or ensures evaluation from the graph's current state and returns the pool-resolved outcome future without raising a settled node's own exception. Repeat `submit` or `result` on an unchanged graph returns the cached result; two pools may submit the same graph without ownership errors, and a second submission joins the current evaluation through single-flight. No node is claimed or owned; a closed pool returns a cancelled outcome future. Read the outcome through the returned future or `result`; same-graph returned `GraphFuture` work is scheduled into the same evaluation without binding, returned plain futures are joined value-only, and a failure or cancellation inside returned work surfaces on the outcome.
 
 ### `__enter__`
 
@@ -357,7 +357,7 @@ def __exit__(self, exc_type, exc_val, exc_tb) -> None
 - **Parameters:** the standard context-manager exception triple.
 - **Returns:** `None` (any exception from the `with` body propagates).
 - **Raises:** nothing directly.
-- **Description:** Exit the pool context: cancel work scheduled on this pool that is still pending and shut down the executor.
+- **Description:** Exit the pool context: cancel work scheduled on this pool that is still pending, cancel their pool-resolved outcomes, and shut down the executor.
 
 ### `close`
 
@@ -368,7 +368,7 @@ def close(self) -> None
 - **Parameters:** none.
 - **Returns:** nothing.
 - **Raises:** nothing directly.
-- **Description:** Shut down the pool: cancel pending scheduled work and stop the executor. Idempotent and terminal; a closed pool leaves work cancelled. Equivalent to the context-manager exit, for callers that do not use `with`.
+- **Description:** Shut down the pool: cancel pending scheduled work and their pool-resolved outcomes and stop the executor. Idempotent and terminal; a closed pool leaves work cancelled. Equivalent to the context-manager exit, for callers that do not use `with`.
 
 ### Subclass dispatch hooks
 
@@ -396,9 +396,9 @@ def settle_result(self, value, *, epoch=None) -> bool
 
 | Type | Builtin base | Raised when |
 | --- | --- | --- |
-| `CycleError` | `ValueError` | The declared graph is cyclic: a node is reached again while it is still being visited (`iter_postorder`, `dependency_graph`, `GraphFuture.validate`, `GraphPool.submit`/`.result`). |
+| `CycleError` | `ValueError` | The declared graph is cyclic (`iter_postorder`, `dependency_graph`, `GraphFuture.validate`, `GraphPool.submit`/`.result`), or returned work forms a cycle during pool resolution (`GraphPool.submit`'s outcome / `.result`). |
 
-`TypeError` (no function supplied, invalid override/reset name), `RuntimeError` (node result read before any evaluation, pool re-entry, standalone returned future without a pool), `TimeoutError` (wait expiry), `concurrent.futures.CancelledError` (cancelled node), and a plain `ValueError` (invalid `max_workers`) remain builtins.
+`TypeError` (no function supplied, invalid override/reset name, process-mode future return), `RuntimeError` (node result read before any evaluation, pool re-entry), `TimeoutError` (wait expiry), `concurrent.futures.CancelledError` (cancelled node or returned work), and a plain `ValueError` (invalid `max_workers`) remain builtins.
 
 ---
 
@@ -435,7 +435,7 @@ def dependency_graph(futures)
 - **Parameters:** `futures` — one root `GraphFuture`, or an iterable of root nodes.
 - **Returns:** `dict[GraphFuture, tuple[GraphFuture, ...]]` — each reachable node exactly once, in `iter_postorder` order (leaves first, declared argument order preserved, deterministic), mapped to its direct dependencies that are themselves `GraphFuture`s.
 - **Raises:** `CycleError("dependency cycle detected")` for a cyclic declared graph.
-- **Description:** Map each reachable node to its direct graph dependencies; plain `concurrent.futures.Future` dependencies are omitted, and a future returned from a node body is chained at run time and not listed.
+- **Description:** Map each reachable node to its direct graph dependencies; plain `concurrent.futures.Future` dependencies are omitted, and a future returned from a node body is recorded at run time for pool resolution and returned-edge snapshots, not as a declared dependency.
 
 ### `GraphFuture.validate`
 
@@ -446,7 +446,7 @@ def validate(roots, dependencies=None) -> None
 - **Parameters:** `roots` — a single `GraphFuture` or an iterable of roots, walked in order (with a caller `dependencies` callable, pass an iterable or a single non-iterable node); `dependencies` (optional) — a caller callable returning a node's dependencies, for arbitrary nodes; when omitted, declared `GraphFuture` dependencies are used and plain futures and other values are leaves.
 - **Returns:** `None`.
 - **Raises:** `CycleError("dependency cycle detected")` when a node is reached again while it is still being visited.
-- **Description:** Validate that the graph reachable from `roots` is acyclic without executing, scheduling, or mutating any node. With no `dependencies`, it walks declared `GraphFuture` dependencies; with a caller callable, it walks arbitrary nodes exactly like `iter_postorder`. It validates declared structure only; a future returned from a node body is chained at run time and is not walked.
+- **Description:** Validate that the graph reachable from `roots` is acyclic without executing, scheduling, or mutating any node. With no `dependencies`, it walks declared `GraphFuture` dependencies; with a caller callable, it walks arbitrary nodes exactly like `iter_postorder`. It validates declared structure only; a future returned from a node body is not a declared dependency and is not walked.
 
 ## `AttemptPolicy`
 
@@ -458,7 +458,7 @@ def validate(roots, dependencies=None) -> None
 
 ### Private modules
 
-The object modules are the module paths `node` (the `GraphFuture` node), `pool` (evaluation), and `policy` (`AttemptPolicy`, its validators, and `AttemptPolicy.resolve`). The rest of the implementation lives in the private `sequence_extensions.futures._internal` subpackage, in single-purpose modules whose helpers are static methods on one owner class: `attempt` (`Attempt.report_attempt`, `AttemptClaim` — shared exactly-once attempt bookkeeping for both engines), `thread_attempt` (`ThreadAttempt` — the thread-mode attempt engine for timeout, retries, reporting), `process` (`ProcessAttempt` — the child-process attempt engine with `ProcessAttempt.start` and `ProcessAttempt.node_body`, one `spawn` child per attempt, SIGTERM then SIGKILL, EOF/timeout detection), `child` (`ChildProcess` — child-side IPC, spawn entry point, and termination), `scheduling` (`PoolScheduling` in `_internal/scheduling.py` — ensure evaluation from current state, single-flight joins and cached results, callback wiring, returned-future transient scheduling, revision-change detection, and selective re-evaluation of changed targets and dependents), `chaining` (`Chaining` — `complete_result`, `forward_result`, `forward_process` forwarding returned and process outcomes into a node's future), `lifecycle` (`Lifecycle` — `fire`, `start`, `end` for the `on_start`/`on_error`/`on_end` hooks), `arguments` (`Arguments` — `reject_reserved`, `build_arguments`, `dependencies_of`, `merge_named`, `reset_named` for reserved names, positional layout, dependency discovery, named overrides and resets), `settlement` (`Settlement` — `finish_cancelled`, `normalise_exception`, `settle_exception`, `settle_result`, `forward_settlement` for exception normalisation, once-only settlement, result/exception forwarding), `timeout` (`TimedRun.run_with_timeout`), `errors_as_values` (`ErrorValue.wrap`), `containers` (`Containers` — `default_resolve`, `resolve_containers`, `collect`), `fanout` (`Fanout` — `cancel_pending`, `wait_all_ignoring_errors`), `traversal` (`Traversal` — `iter_postorder`, `graph_dependencies`, `reachable_nodes`, `dependency_graph`, `validate` for the deterministic post-order walk and non-executing cycle check), `errors`. Policy resolution lives on `AttemptPolicy.resolve`; there is no separate `policy_resolution` module. None of the `_internal` modules are importable surface; the public surface is the package root, the umbrella, and the module paths `node`, `pool`, `policy`, `mechanics`, and `shape`.
+The object modules are the module paths `node` (the `GraphFuture` node), `pool` (evaluation), and `policy` (`AttemptPolicy`, its validators, and `AttemptPolicy.resolve`). The rest of the implementation lives in the private `sequence_extensions.futures._internal` subpackage, in single-purpose modules whose helpers are static methods on one owner class: `attempt` (`Attempt.report_attempt`, `AttemptClaim` — shared exactly-once attempt bookkeeping for both engines), `thread_attempt` (`ThreadAttempt` — the thread-mode attempt engine for timeout, retries, reporting), `process` (`ProcessAttempt` — the child-process attempt engine with `ProcessAttempt.start` and `ProcessAttempt.node_body`, one `spawn` child per attempt, SIGTERM then SIGKILL, EOF/timeout detection), `child` (`ChildProcess` — child-side IPC, spawn entry point, and termination), `scheduling` (`PoolScheduling` in `_internal/scheduling.py` — ensure evaluation from current state, single-flight joins and cached results, callback wiring, returned-work scheduling, revision-change detection, and selective re-evaluation of changed targets and dependents), `resolution` (`Resolution` in `_internal/resolution.py` — pool-side recursive resolution of returned `GraphFuture`/plain `Future` chains, wait-edge cycle guards, and resolved dependency materialization), `chaining` (`Chaining` — `complete_result`, `forward_result`, `forward_process` settling a node with the exact body result and recording a returned edge, and copying a future or process outcome into a node's future), `lifecycle` (`Lifecycle` — `fire`, `start`, `end` for the `on_start`/`on_error`/`on_end` hooks), `arguments` (`Arguments` — `reject_reserved`, `build_arguments`, `dependencies_of`, `merge_named`, `reset_named` for reserved names, positional layout, dependency discovery, named overrides and resets), `settlement` (`Settlement` — `finish_cancelled`, `normalise_exception`, `settle_exception`, `settle_result`, `forward_settlement` for exception normalisation, once-only settlement, result/exception forwarding), `timeout` (`TimedRun.run_with_timeout`), `errors_as_values` (`ErrorValue.wrap`), `containers` (`Containers` — `default_resolve`, `resolve_containers`, `collect`), `fanout` (`Fanout` — `cancel_pending`, `wait_all_ignoring_errors`), `traversal` (`Traversal` — `iter_postorder`, `graph_dependencies`, `reachable_nodes`, `dependency_graph`, `validate` for the deterministic post-order walk and non-executing cycle check), `errors`. Policy resolution lives on `AttemptPolicy.resolve`; there is no separate `policy_resolution` module. None of the `_internal` modules are importable surface; the public surface is the package root, the umbrella, and the module paths `node`, `pool`, `policy`, `mechanics`, and `shape`.
 
 ## Module: `mechanics`
 
@@ -676,4 +676,4 @@ def snapshot(roots) -> GraphShape
 - **Parameters:** `roots` — one `GraphFuture` or an iterable of root nodes, walked in order.
 - **Returns:** `GraphShape` — nodes in post-order (leaves first, declared argument order, diamonds once).
 - **Raises:** `CycleError("dependency cycle detected")` for a cyclic graph.
-- **Description:** Snapshot the graph rooted at `roots`. Declared edges are read from the current declared dependencies, and the last returned edge recorded by a returning node is shown alongside them; a snapshot taken before that node returns shows the declared picture only. A revision change (override or reset) is detected on the next evaluation, which re-runs the affected path and records any new returned edge, so a fresh snapshot omits the old one. Plain `concurrent.futures.Future` dependencies and plain returned futures are not graph nodes and never appear. Snapshots never execute or start an evaluation.
+- **Description:** Snapshot the graph rooted at `roots`. Declared edges are read from the current declared dependencies, and the last returned edge recorded when a node body returned a `GraphFuture` is shown alongside them (recorded at body settlement, even while that returned work is still pending); a snapshot taken before that node returns shows the declared picture only. A revision change (override or reset) is detected on the next evaluation, which re-runs the affected path and records any new returned edge, so a fresh snapshot omits the old one. Plain `concurrent.futures.Future` dependencies and plain returned futures are not graph nodes and never appear. Snapshots never execute, resolve, or start an evaluation.

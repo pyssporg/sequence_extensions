@@ -17,7 +17,8 @@ body and which fan-out shape is supported; without it, a body deadlocks or break
 ---
 
 `.submit(...)` yields a `FlowNode` handle, not its value; argument handles resolve before a dependent body runs, and a
-returned handle or container settles the node by callback, with no mid-body await. A body receives resolved arguments,
+returned handle, future, or container becomes the node's returned work resolved through its pool-resolved
+completion future, with no mid-body await. A body receives resolved arguments,
 may submit, and cannot read a pending node's value in place, a deliberate contract, not a missing feature. `.result()` on an
 incomplete node in a body raises guidance instead of deadlocking (the `GraphFuture` guard hook enforces this); it cannot
 iterate a node handle either, so fan-out width is fixed when the body runs. `gather` resolves handles inside a value,

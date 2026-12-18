@@ -140,14 +140,10 @@ class FlowExecutor:
         pass_ = ctx.pass_obj
         future = pass_.ensure_future(node)
         if ctx.cancelled.is_set():
-            if not future.future.done():
-                future.cancel()
+            pass_.cancel_node(node)
             return
-        if not future.future.cancelled():
-            try:
-                self.ensure_pool().submit(future)
-            except Exception as exc:
-                future.settle_exception(exc)
+        if not future.cancelled():
+            pass_.submit(node, self.ensure_pool())
 
     # ------------------------------------------------------------ #
     # construct
@@ -270,10 +266,11 @@ class FlowExecutor:
         if pass_.ctx.cancelled.is_set():
             future.cancel()
             return
-        if not future.future.cancelled():
-                                    pool.submit(future)
+        if future.cancelled():
+            return
+        completion = pass_.submit(node, pool)
         try:
-            result = ChildResult.unwrap(future.result())
+            result = ChildResult.unwrap(completion.result())
         except BaseException as exc:
             node._error = normalise_exception(exc)
             node.clear_value()
@@ -435,35 +432,40 @@ class FlowExecutor:
                 runlog.write(start_record)
             root_future = pass_.ensure_future(graph._root)
             if ctx.cancelled.is_set():
-                root_future.cancel()
-            elif not root_future.future.cancelled():
-                pool.submit(root_future)
+                pass_.cancel_node(graph._root)
+            elif not root_future.cancelled():
+                pass_.submit(graph._root, pool)
             run_failed = False
             while True:
                 if cancel is not None and cancel.is_set():
                     pass_.cancel_all()
+                for node in list(pass_.futures):
+                    pass_.submit(node, pool)
                 active = []
                 for node in list(graph.nodes):
-                    future = pass_.futures.get(node)
-                    if future is not None and not future.future.done():
-                        active.append(future.future)
+                    completion = pass_.completion_for(node)
+                    if completion is not None and not completion.done():
+                        active.append(completion)
                 if not active:
                     if not ctx.cancelled.is_set() and not run_failed:
                         missing_nodes = [node for node in graph.nodes if node not in pass_.futures]
                         if missing_nodes:
                             for node in missing_nodes:
                                 future = pass_.ensure_future(node)
-                                if not future.future.cancelled():
-                                    pool.submit(future)
+                                if not future.cancelled():
+                                    pass_.submit(node, pool)
                             continue
                     break
                 done, _ = concurrent.futures.wait(
                     active, timeout=0.02, return_when=concurrent.futures.FIRST_COMPLETED
                 )
                 if not run_failed and graph._root in pass_.futures:
-                    root_inner = pass_.futures[graph._root].future
-                    if root_inner.done():
-                        root_failed = root_inner.cancelled() or root_inner.exception() is not None
+                    root_completion = pass_.completion_for(graph._root)
+                    if root_completion is not None and root_completion.done():
+                        root_failed = (
+                            root_completion.cancelled()
+                            or root_completion.exception() is not None
+                        )
                         if root_failed and not cancelled and not ctx.cancelled.is_set():
                             if self._owned_pool is not None or pool is self._owned_pool:
                                 pass_.cancel_all(exclude=graph._root, mark_cancelled=False)

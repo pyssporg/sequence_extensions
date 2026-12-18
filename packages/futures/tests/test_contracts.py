@@ -134,7 +134,7 @@ def test_concurrency_never_exceeds_max_workers():  # CP-066
     assert state["peak"] == 2
 
 
-def test_iter_postorder_is_deterministic_and_emits_a_diamond_join_once():
+def test_iter_postorder_is_deterministic_and_emits_a_diamond_join_once():  # CP-099
     """A diamond walks leaves first and emits the shared join exactly once."""
 
     def a():
@@ -164,7 +164,7 @@ def test_iter_postorder_is_deterministic_and_emits_a_diamond_join_once():
     assert len(first) == len(set(first)) == 4
 
 
-def test_iter_postorder_rejects_a_cycle():
+def test_iter_postorder_rejects_a_cycle():  # CP-099
     """A DFS back-edge raises ValueError instead of looping forever."""
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda x: x, a)
@@ -174,14 +174,14 @@ def test_iter_postorder_rejects_a_cycle():
         list(iter_postorder([a], lambda n: n.dependencies))
 
 
-def test_iter_postorder_honours_a_shared_visiting_set():
+def test_iter_postorder_honours_a_shared_visiting_set():  # CP-099
     """A node already in progress in the caller's set is a back-edge."""
     node = GraphFuture(lambda: 1)
     with pytest.raises(CycleError, match="dependency cycle detected"):
         list(iter_postorder([node], lambda n: n.dependencies, visiting={id(node)}))
 
 
-def test_dependency_graph_maps_declared_edges_leaves_first():
+def test_dependency_graph_maps_declared_edges_leaves_first():  # CP-099
     """A diamond extracts into deterministic adjacency, the join emitted once."""
 
     def a():
@@ -211,7 +211,7 @@ def test_dependency_graph_maps_declared_edges_leaves_first():
     assert dependency_graph([b_node, d_node]) == graph
 
 
-def test_dependency_graph_omits_plain_futures():
+def test_dependency_graph_omits_plain_futures():  # CP-099
     """A plain Future is awaited but is not a node in the extracted graph."""
     external = Future()
     node = GraphFuture(lambda x: x, external)
@@ -222,7 +222,7 @@ def test_dependency_graph_omits_plain_futures():
     assert graph[node] == ()
 
 
-def test_dependency_graph_rejects_a_cycle():
+def test_dependency_graph_rejects_a_cycle():  # CP-099
     """A cyclic declared graph raises instead of looping forever."""
     first = GraphFuture(lambda: 1)
     second = GraphFuture(lambda x: x, first)
@@ -233,7 +233,7 @@ def test_dependency_graph_rejects_a_cycle():
         dependency_graph(second)
 
 
-def test_validate_accepts_acyclic_declared_graphs():
+def test_validate_accepts_acyclic_declared_graphs():  # CP-098
     """A diamond validates from a single root or an iterable of roots."""
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda x: x, a)
@@ -243,7 +243,7 @@ def test_validate_accepts_acyclic_declared_graphs():
     assert GraphFuture.validate([b, c]) is None
 
 
-def test_validate_rejects_a_declared_cycle():
+def test_validate_rejects_a_declared_cycle():  # CP-098
     """A cyclic declared graph raises the existing CycleError."""
     first = GraphFuture(lambda: 1)
     second = GraphFuture(lambda x: x, first)
@@ -255,14 +255,14 @@ def test_validate_rejects_a_declared_cycle():
         GraphFuture.validate([second])
 
 
-def test_validate_omits_plain_futures():
+def test_validate_omits_plain_futures():  # CP-098
     """A plain Future is awaited by evaluation but is not a graph node."""
     external = Future()
     node = GraphFuture(lambda x: x, external)
     assert GraphFuture.validate(node) is None
 
 
-def test_validate_does_not_execute_schedule_or_mutate_nodes():
+def test_validate_does_not_execute_schedule_or_mutate_nodes():  # CP-098
     """Validation walks declared edges only and leaves node state untouched."""
     calls = []
 
@@ -299,7 +299,7 @@ def test_validate_does_not_execute_schedule_or_mutate_nodes():
     assert calls == []
 
 
-def test_validate_uses_a_caller_dependencies_callable():
+def test_validate_uses_a_caller_dependencies_callable():  # CP-098
     """A custom callable lets validation walk arbitrary node objects."""
     class Node:
         def __init__(self, name):
@@ -320,7 +320,7 @@ def test_validate_uses_a_caller_dependencies_callable():
         GraphFuture.validate(c, lambda node: node.dependencies)
 
 
-def test_is_dependency_predicate():
+def test_is_dependency_predicate():  # CP-094
     """GraphFuture and plain Future are dependencies; scalars are not."""
     assert is_dependency(GraphFuture(lambda: 1)) is True
     assert is_dependency(Future()) is True
@@ -359,7 +359,7 @@ def test_result_reraises_the_same_exception_object():  # CP-076
     assert caught.value is error
 
 
-def test_two_pools_submit_the_same_graph_without_error_or_double_run():
+def test_two_pools_submit_the_same_graph_without_error_or_double_run():  # CP-066
     """Two pools may evaluate the same graph; submits join single-flight."""
     calls = []
 
@@ -536,7 +536,7 @@ def test_graph_future_settle_result_swallows_a_race_after_the_done_check():
     assert node.settle_result("late") is False
 
 
-def test_graph_future_execute_guards_epoch_and_runs_once():
+def test_graph_future_execute_guards_epoch_and_runs_once():  # CP-093
     """The public execute seam honours the epoch guard and settles once."""
     calls = []
     node = GraphFuture(lambda: calls.append("ran") or 5)
@@ -548,7 +548,7 @@ def test_graph_future_execute_guards_epoch_and_runs_once():
     assert calls == ["ran"]
 
 
-def test_graph_future_execute_does_not_invoke_guard():
+def test_graph_future_execute_does_not_invoke_guard():  # CP-093
     """Guard stays with run()/result(); execute runs the body directly."""
     guard_calls = []
     calls = []
@@ -564,7 +564,7 @@ def test_graph_future_execute_does_not_invoke_guard():
     assert guard_calls == []
 
 
-def test_graph_future_execute_leaves_caching_and_reset_to_run():
+def test_graph_future_execute_leaves_caching_and_reset_to_run():  # CP-093
     """execute() does not reset stale state or use the cached-result path."""
     calls = []
     node = GraphFuture(lambda x: calls.append(x) or x, 1)
@@ -577,7 +577,7 @@ def test_graph_future_execute_leaves_caching_and_reset_to_run():
     assert calls == [1, 2]
 
 
-def test_graph_future_carries_the_staticmethod_aliases():
+def test_graph_future_carries_the_staticmethod_aliases():  # CP-094, CP-098, CP-099
     """The four graph helpers are also static-method aliases on GraphFuture."""
     assert isinstance(GraphFuture.__dict__["is_dependency"], staticmethod)
     assert isinstance(GraphFuture.__dict__["iter_postorder"], staticmethod)
@@ -650,7 +650,7 @@ def test_raising_submit_to_executor_settles_the_node_instead_of_propagating():
 # ---------------------------------------------------------------- #
 # Named error types: each subclasses the builtin it replaced
 # ---------------------------------------------------------------- #
-def test_cycle_error_is_a_value_error():
+def test_cycle_error_is_a_value_error():  # CP-099
     """A cycle raises CycleError, still catchable as ValueError."""
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda x: x, a)
@@ -662,17 +662,17 @@ def test_cycle_error_is_a_value_error():
 
 
 def test_submit_does_not_raise_a_settled_nodes_exception():
-    """submit() starts/joins evaluation and returns the root future; no raise."""
+    """submit() starts/joins evaluation and returns the resolved future; no raise."""
     node = GraphFuture(lambda: 1 / 0)
     with pytest.raises(ZeroDivisionError):
         node.run()
     with GraphPool(max_workers=1) as pool:
         future = pool.submit(node)
-        assert future is node.future
+        assert isinstance(future, Future)
         assert isinstance(future.exception(timeout=2), ZeroDivisionError)
 
 
-def test_submit_raises_cycle_error_for_a_cycle():
+def test_submit_raises_cycle_error_for_a_cycle():  # CP-098
     """submit() validates the declared graph synchronously."""
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda x: x, a)
@@ -683,19 +683,19 @@ def test_submit_raises_cycle_error_for_a_cycle():
             pool.submit(b)
 
 
-def test_closed_pool_submit_cancels_the_reachable_graph():
+def test_closed_pool_submit_cancels_the_reachable_graph():  # CP-097
     """A closed pool leaves submitted work cancelled, never newly scheduled."""
     pool = GraphPool(max_workers=1)
     pool.close()
     dep = GraphFuture(lambda: 1)
     root = GraphFuture(lambda x: x, dep)
     future = pool.submit(root)
-    assert future is root.future
+    assert future.cancelled() is True
     assert dep.cancelled() is True
     assert root.cancelled() is True
 
 
-def test_submit_creates_the_executor_and_runs_a_ready_body():
+def test_submit_creates_the_executor_and_runs_a_ready_body():  # CP-066
     """submit() ensures the executor and schedules the reachable graph."""
     ran = []
 

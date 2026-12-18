@@ -236,17 +236,26 @@ class FlowNode:
             "blocked on an incomplete future inside a node body; return the future "
             "instead (or submit a dependent node)"
         )
+        completion = None
+        if self._pass_future is not None and self._pass_obj is not None:
+            completion_for = getattr(self._pass_obj, "completion_for", None)
+            if callable(completion_for):
+                completion = completion_for(self)
         if Context.in_node_body():
-            if self._pass_future is not None and not self._pass_future.future.done():
-                return self._pass_future.result()
+            if completion is not None and not completion.done():
+                raise RuntimeError(message)
             if not self._has_value:
                 raise RuntimeError(message)
+        if completion is not None:
+            from .execution.process import ChildResult
+
+            return ChildResult.unwrap(completion.result())
+        if self._has_value:
+            return self._value
         if self._pass_future is not None:
             from .execution.process import ChildResult
 
             return ChildResult.unwrap(self._pass_future.result())
-        if self._has_value:
-            return self._value
         raise RuntimeError(f"node {self.name!r} has no value yet; resolve or run the graph first")
 
     def __iter__(self):
