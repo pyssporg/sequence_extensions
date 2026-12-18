@@ -2,7 +2,7 @@
 id: CP-082
 type: capability
 title: Read the verdict of a headless run
-summary: The host program or pipeline owner reads one finished unit's status, duration, log path, and result from a single projection before deciding the next step
+summary: A host program or pipeline owner can read one finished run's outcome, result, duration, log location, and failure detail before deciding the next step; a plan-only result has no verdict
 date: 2026-12-14
 status: current
 ---
@@ -11,28 +11,24 @@ status: current
 
 ## Purpose
 
-The host program or pipeline owner deciding the next step uses this capability
-to read a finished run's status, duration, log path, and result from one
-projection; without it, each caller re-derives the verdict from the raw run.
+The host program or pipeline owner deciding the next step uses this capability to read one finished run's verdict and supporting detail; without it, each caller re-derives the outcome from the raw run log.
 
 ---
 
-When a run finishes, `HeadlessRun.to_dict()` returns `flow_name`, `plan`, and a `run` projection carrying `status`, `result`, `run_id`, `node`, `duration_ms`, `attempt`, `started`, `ended`, `log`, `error`, and `failed_nodes`. A plan-only unit projects `run` as `None`. The `flow-runner` adapter maps a run to exit codes `0` ok, `1` the run raised, and `2` a usage or configuration error, so a pipeline branches on the number.
+A host program or pipeline needs one answer after a run finishes: how it ended, what it produced, how long it took, where the record is, and what failed. It reads that answer directly instead of opening the log or parsing free text; the shell also turns the same answer into a process outcome a pipeline can branch on.
 
 **The request** is "tell me how the run ended, and where its record is."
 
-**The goal** is to read one finished unit's verdict and its evidence — status, duration, log path, and result — without opening the run log or parsing free text.
+**The goal** is one finished run's verdict — outcome, result, duration, log location, and any error or failed steps — read directly without parsing free text or opening the log.
 
-**The observable outcome** is that the projection names the verdict, the duration, the log path, and the result; a non-JSON result comes back as plain data; an `ok` run names its node, has no error and no failed nodes, and points at a log that exists; a pipeline sees `0`, `1`, or `2`; and a plan-only unit reports no verdict.
+**The observable outcome** is that the caller reads the verdict, duration, log location, result, and any error or failed steps from one finished result; a successful run's log location exists; a result that is not plain data is converted deterministically to plain data; a plan-only result reports no verdict; and the shell reports distinct process outcomes for success, a failed run, and a usage or configuration error before any step ran.
 
-1. `to_dict()["run"]["status"]` names the verdict, and `duration_ms`, `log`, and `result` carry the duration, log path, and result.
-2. The result passes through the runner's deterministic JSON-safe projection, so a non-JSON value such as a set comes back as plain data.
-3. A run reported `ok` names its node, has `error` `None` and `failed_nodes` empty, and reports a log path that exists.
-4. The adapter's exit codes are `0` ok, `1` the run raised, and `2` a usage or configuration error, so a pipeline branches without parsing stdout.
-5. A plan-only unit has `run` `None` and reports no verdict.
+1. A finished run's verdict reports its outcome, result, duration, log location, and any error or failed steps from one readout.
+2. A successful run names its flow, reports no error and no failed steps, and gives a log location that exists.
+3. A result that is not plain data is converted deterministically to plain data, including sets, paths, bytes, non-finite numbers, and cycles.
+4. The shell exposes distinct process outcomes for success, a failed run, and a usage or configuration error before any step ran, so a pipeline branches without parsing output.
+5. A plan-only result reports no verdict.
 
-**The evidence** is `packages/runner/tests/test_headless.py:264` (`test_to_dict_projects_flow_plan_and_run`), `packages/runner/tests/test_headless.py:301` (`test_result_is_projected_through_the_json_safe_projection`), and `packages/runner/tests/test_runner.py:177` (`test_failing_flow_exits_one`) plus the exit-`2` cases in the same file. The tests prove the successful projection and the exit codes; they do not assert `to_dict` for a failed run — that path raises before a `HeadlessRun` is returned, and the adapter reports it as exit `1` with the run account on the exception. Exit codes are recorded in `reference.md`.
+**Where it fits.** The flow package's capabilities for reading a run are (See what a run did), (Read the failure set of a run), and (Audit a run). It consumes (Run a flow from a host program) `CP-057` and (Produce a plan without running) `CP-081`; discovery that chose the flow is (Discover what a module can run) `CP-080`, and the shell's process outcome is (Start runs from a shell or pipeline) `CP-028`.
 
-**Where it fits.** It consumes (Run a flow from a host program) `CP-057`; discovery that chose the flow is (Discover what a module can run) `CP-080`, and the plan seen before the run is (Produce a plan without running) `CP-081`. The shell's exit-code contract is (Start runs from a shell or pipeline) `CP-028`.
-
-**Where it strains.** The library returns a projection, not a process exit code: a host that embeds the API branches on `status` and `error`, while only the `flow-runner` adapter turns the same verdict into `0`, `1`, or `2`. The projection is read after the unit returns; it is not a live progress stream.
+**Where it strains.** The verdict is read after the unit returns; it is not live progress. A failed library call surfaces the failure with its run account rather than returning a verdict, while only the shell turns the same outcome into a process outcome. A host program branches on the in-code outcome and error, and the failed-step detail is only as complete as the run account and record behind it.

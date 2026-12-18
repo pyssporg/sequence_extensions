@@ -9,5 +9,5 @@ summary: The flow-runner application — start runs from a shell or pipeline
 
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with `bdf registers`. -->
-- **CP-028** [Start runs from a shell or pipeline](start-runs-from-a-shell-or-pipeline.md) — The flow-runner shell application starts flows from Make, CI, cron, and batch scripts over the core library — choose the plan and flow, branch on the outcome, keep the run log as the artifact
+- **CP-028** [Start runs from a shell or pipeline](start-runs-from-a-shell-or-pipeline.md) — A pipeline owner can start a selected flow from a shell or batch job without a driver script, branch on the process outcome, and keep the complete run log as the artifact
 <!-- pb:index:end -->

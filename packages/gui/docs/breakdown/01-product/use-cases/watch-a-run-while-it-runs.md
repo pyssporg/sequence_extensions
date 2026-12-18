@@ -15,7 +15,7 @@ The operator waiting on a long run uses this capability to watch attempts land a
 
 ---
 
-An operator who has started a run and is waiting for it asks to watch it while it runs. Each finished attempt should appear while the rest of the run continues, and the run should keep reporting itself as under way until the last attempt has been shown.
+An operator who has started a run and is waiting for it asks to watch it while it runs. Each finished attempt appears while the rest of the run continues, and the run keeps reporting itself as under way until the last attempt has been shown.
 
 **The request** is "let me watch this run while it runs."
 
@@ -29,8 +29,6 @@ An operator who has started a run and is waiting for it asks to watch it while i
 4. The run stops reporting itself as under way only after the last attempt appears.
 5. Looking away and coming back does not lose attempts already shown.
 
-**The evidence** is `packages/gui/tests/test_jobs.py:1`: it drives a scripted run to completion and proves that records arrive in order and that a viewer rejoining later neither loses nor duplicates them. `packages/gui/tests/test_static.py::test_execute_payload_and_endpoints` only checks that the page subscribes to run updates. No test watches the page against a run that is still producing attempts, so live arrival itself, and the difference between a slow run and a stalled one, are not proven by a test; the ordered records and the page's subscription are.
-
-**Where it fits.** It sits after a run starts from a previewed plan; the attempts it shows come from the same run record the other surfaces produce, and holding a previewed plan from running belongs to flow preview.
+**Where it fits.** It sits after a run starts from the plan (See the plan as a graph) `CP-038` presents and after (Start a run and read its verdict) `CP-085` begins it; the attempts it shows come from the same run record the other surfaces show, and stopping that run early belongs to (Cancel a running job) `CP-087`. Holding a previewed plan from running belongs to flow preview.
 
 **Where it strains.** A single long attempt shows nothing new until it finishes, so a very long step looks like no progress at all. A hang appears only as the absence of new attempts, not as a distinct condition; the view cannot tell a hung step from one that is merely quiet.

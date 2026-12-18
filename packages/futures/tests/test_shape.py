@@ -56,7 +56,7 @@ def test_shape_records_returned_graph_futures_after_run():  # CP-088
 def test_shape_chain_visible_while_inner_future_is_still_pending():  # CP-088
     inner = GraphFuture(lambda: 2)
     outer = GraphFuture(lambda: inner)
-    outer._run()
+    outer.execute()
     snapshot = shape.snapshot(outer)
     assert snapshot.nodes == (inner, outer)
     assert [(edge.source, edge.target, edge.kind) for edge in snapshot.edges] == [

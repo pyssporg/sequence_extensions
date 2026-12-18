@@ -27,14 +27,17 @@ The public types and operations sit over the futures library; the seven-name sur
 - `FlowExecutor` owns the default pool, operations, and cancellation contract; `pool=` or `process_workers=`
   select execution, and a caller-owned pool is never closed.
 - `construct(node, *args, plan=None, **kwargs)` runs the root body when `plan` is `None`, or loads and validates a
-  `flow-plan/3` document and applies its scope and settings. `resolve(graph, node=None)` runs the `auto_resolve` frontier
-  or one node's prerequisite closure with no log; `enable_auto_resolve` marks one node; `override`/`reset_overrides` target one identity
-  (or root) and invalidate the subtree; `export_plan` writes or returns the document; `run(graph, *, cancel=None)` executes everything,
-  ignores `auto_resolve`, clears provisional values, and writes a complete log.
+  `flow-plan/3` document and applies its scope and settings; it validates the declared graph with public
+  `GraphFuture.validate` and `FlowNode.argument_deps()` before returning. `resolve(graph, node=None)` validates the graph
+  and runs the `auto_resolve` frontier or one node's prerequisite closure with no log; `enable_auto_resolve` marks one node;
+  `override`/`reset_overrides` target one identity (or root) and invalidate the subtree; `export_plan` writes or returns the
+  document; `run(graph, *, cancel=None)` validates the graph, executes everything, ignores `auto_resolve`, clears
+  provisional values, and writes a complete log. A declared cycle raises `CycleError` before any node executes.
 - `Run` carries `result`, `run_id`, `node`, `status` (`ok`/`error`/`cancelled`), `log`, `duration_ms`, `attempt`, `started`, `ended`,
   `error`, and `failed_nodes`; failure raises the node's exception with `.run` attached, and cancellation returns `status="cancelled"` without raising.
 - `gather(value)` resolves node handles inside a container and preserves its shape; it requires an active graph.
 - Node attempts execute through `GraphFuture(..., process=..., timeout=..., retries=..., retry_delay=..., on_attempt=..., guard=...)`.
-  The futures library owns retry, backoff, timeout, process kill, and attempt callbacks; flow owns identity, policy precedence, the run log,
-  verdicts, dependency-cause derivation, plan/override/reset/export, and process child record replay. A generic `guard` hook rejects
-  blocking on an incomplete future inside a body.
+  The futures library owns retry, backoff, timeout, process kill, attempt callbacks, and the public `GraphFuture` seams flow calls
+  (`validate`, `execute()`/`result()`, `settle_exception()`, `cancellation_cause()`); flow owns identity, policy precedence, the run log,
+  verdicts, FlowNode/gather/final_errors cause resolution in `Finalize.dependency_error_for_node`, plan/override/reset/export, and
+  process child record replay. A generic `guard` hook rejects blocking on an incomplete future inside a body.

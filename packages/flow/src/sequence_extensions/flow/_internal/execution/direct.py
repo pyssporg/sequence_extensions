@@ -101,5 +101,5 @@ class Direct:
             guard=AttemptExecution.deadlock_guard,
             **call_kwargs,
         )
-        future._run()
-        return future.future.result()
+        future.execute()
+        return future.result()

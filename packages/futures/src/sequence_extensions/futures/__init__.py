@@ -6,7 +6,8 @@ complete; ``GraphPool`` drives scheduling and evaluation.  A node built with
 ``process=True`` runs each attempt in a child process with a timeout, retries,
 and cancel/kill, so a deadline can really stop the work.  ``AttemptPolicy``
 bundles the attempt options.  Graph helpers are static methods on
-``GraphFuture`` (``iter_postorder``, ``dependency_graph``, ``is_dependency``);
+``GraphFuture`` (``iter_postorder``, ``dependency_graph``, ``validate``,
+``is_dependency``);
 settlement helpers live on the ``mechanics`` module path; shape snapshots
 (``Edge``, ``GraphShape``, ``snapshot``) are re-exported from the facade and
 also live on the ``shape`` module path.  ``node``, ``policy``, and ``pool`` are

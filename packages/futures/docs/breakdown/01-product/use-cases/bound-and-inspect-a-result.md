@@ -25,10 +25,10 @@ A caller may need a result now, may be willing to wait only a short time, and ma
 
 1. A completed step returns its value, including through a wait bound long enough to cover it.
 2. A wait that exceeds its bound reports a timeout without stopping the step; a later read still returns the value.
-3. A failed step reports the failure on read, its success check is false, and no successful value is exposed.
-4. A cancelled step reports cancellation on read, and the success check is false.
+3. A failed step reports the failure on read and exposes no successful value.
+4. A cancelled step reports cancellation on read.
 5. Reading a step that has settled reports the same outcome without running it again.
 
-**Where it fits.** Producing the step being inspected is (Evaluate a dependency graph) `CP-066`; a step that forwards another result is (Chain a returned future) `CP-067`.
+**Where it fits.** Producing the step being inspected is (Evaluate a dependency graph) `CP-066`; a step that forwards another result is (Forward a pending result from a step) `CP-067`.
 
 **Where it strains.** A timeout bounds the wait, not the work; the step keeps running until it finishes or its evaluation is cleaned up. Inspection does not cancel, retry, or record anything. Reading a step does not start a step that no evaluation has requested.

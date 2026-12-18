@@ -30,7 +30,7 @@ The `futures` package presents itself as the futures library: the place that wra
 | `wait_all_ignoring_errors` | wait for every future, swallowing recorded failures |
 | `settle_exception` | settle a future once, unchanged |
 
-`ProcessFuture` is the seventh: one bounded attempt in a child process. Stays in `flow`: policy precedence, run identity and attempt-record assembly, the run log, the verdict, dependency-cause derivation, plan/override/reset/export, and process-child record replay. The attempt loop, backoff scheduling, timeout, process kill, and attempt callbacks live in `GraphFuture` and `ProcessFuture`.
+`ProcessFuture` is the seventh: one bounded attempt in a child process. Stays in `flow`: policy precedence, run identity and attempt-record assembly, the run log, the verdict, FlowNode/gather/final_errors cause resolution, plan/override/reset/export, and process-child record replay. The attempt loop, backoff scheduling, timeout, process kill, attempt callbacks, and the public `GraphFuture` seams (`validate`, `execute()`, `settle_exception()`, `cancellation_cause()`) live in `GraphFuture` and `ProcessFuture`; flow reaches the futures graph through those seams, with returned-future chain causes coming from `GraphFuture.cancellation_cause()`.
 
 **4. No size budget.** The 5,000-line rule is scrapped: a line count measured the wrong thing, and a library that exists to absorb duplicated mechanics grows as it does so. The guardrail test is deleted rather than repaired. What remains is structural, not numeric: zero runtime dependencies, standard library only, no sibling imports, and adoption bounded by what is genuinely generic.
 

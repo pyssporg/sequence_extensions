@@ -2,7 +2,7 @@
 id: CP-078
 type: capability
 title: See the policy an attempt actually used
-summary: Each executed record names the effective retries, delay, and timeout and, field by field, whether they came from a code override, the plan, the node, or the built-in default
+summary: Each executed attempt's record shows the effective retry count, pause, and time limit, and where each value came from
 date: 2026-12-14
 status: current
 ---
@@ -11,30 +11,26 @@ status: current
 
 ## Purpose
 
-The engineer checking why an attempt retried or timed out uses this capability to read the effective
-policy and each value's origin; without it, a value in the record cannot be traced to a code override,
-the plan, the node, or the built-in default.
+The engineer checking why an attempt retried or timed out uses this capability to read the applied
+policy and each value's origin; without it, a record value cannot be traced to code, plan, step
+declaration, or default.
 
 ---
 
-Each executed `node` record carries the effective `policy` — `retries`, `retry_delay_seconds`, and
-`timeout` — and a `source` mapping per field: `code` for explicit `flow.override(..., policy=...)`, `plan`
-for policy loaded from a plan document, `node` for an explicit `@node` keyword, and `builtin` for the fallback.
+Each executed attempt shows the policy it ran under: how many times it may retry, the pause between attempts, and the time limit for each attempt. The record also shows where each of those values came from — explicit code, an external plan, the step's own declaration, or the built-in default — without the reader opening code or guessing.
 
-The request asks what policy this attempt ran under and where each value came from; the goal is to read
-one record and know the three values and their origin without opening code or guessing.
+**The request** is "what policy did this attempt run under, and where did each value come from?"
 
-1. Every executed node record carries three policy values and three sources; the fields of one attempt
-   may mix sources, and a skipped record carries no executed policy, so the reader does not invent one.
-2. `policy.source` maps each field to `code`, `plan`, `node`, or `builtin`.
+**The goal** is to read one record and know the effective retry count, pause, and time limit plus the origin of each value.
 
-**Evidence.** `packages/flow/tests/test_run.py:210` has
-`test_node_policy_records_values_and_sources`, asserting a mixed source map (`retries` and
-`retry_delay_seconds` from `node`, `timeout` from `code`); `packages/flow/tests/test_acceptance.py:183`
-asserts `policy.source.retries` is `node` on every retried simulate attempt;
-`packages/flow/tests/test_run.py:253` has `test_dependencies_instances_and_skips_keep_identity`, whose
-skipped record carries no `policy` (line 302).
+**The observable outcome** is that every executed attempt shows all three policy values and their origins, and origins may differ within one attempt. A skipped step shows no executed policy, so the reader does not invent one. The values and origins are complete when the run returns and match the policy the attempt actually followed.
 
-The plan override is (Set a flow's parameters outside the code) `CP-026`; precedence is (Resolve policy
-precedence field by field) `CP-084`; the record is (Audit a run) `CP-020`; the occurrence is (Identify one
-occurrence among repeats) `CP-077`. A source names where a value came from, not the caller's intent `CP-084`.
+1. Every executed attempt shows its effective retry count, pause, and time limit.
+2. Each value carries its origin: explicit code, external plan, the step's own declaration, or the built-in default.
+3. One attempt may mix origins, and the record shows each value's origin separately.
+4. A skipped step shows no executed policy, so no origin is invented for it.
+5. The values and origins are present when the run returns and name the policy the attempt actually used.
+
+**Where it fits.** Setting policy from an external plan is (Set a flow's parameters outside the code) `CP-026`; deciding which setting wins when code and plan both describe a step is (Know which policy setting wins) `CP-084`; the record is (Audit a run) `CP-020`; the occurrence is (Identify one occurrence among repeats) `CP-077`.
+
+**Where it strains.** An origin names where a value came from, not the caller's intent; a skipped step carries no executed policy to read.

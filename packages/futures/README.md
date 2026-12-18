@@ -17,12 +17,14 @@ lives in [`src/sequence_extensions/futures/`](src/sequence_extensions/futures/);
 the package root re-exports seven names: `AttemptPolicy`, `CycleError`, `Edge`,
 `GraphFuture`, `GraphPool`, `GraphShape`, and `snapshot`; `GraphFuture` also
 carries the graph helpers as static methods (`is_dependency`, `iter_postorder`,
-`dependency_graph`) and the `override`/`reset_override`/`graph` methods, and the settlement
-helpers live on the `mechanics` module path.
+`dependency_graph`, `validate`) and the
+`override`/`reset_override`/`graph`/`execute`/`settle_result`/`settle_exception`/
+`cancellation_cause` methods, and the settlement helpers live on the `mechanics`
+module path.
 
 ## Public names
 
-- `GraphFuture` — one node in the DAG; its function runs after its inputs; `override(**named)` changes stored arguments or default variables and bumps the revision, `reset_override(name)` restores one baseline, and the next evaluation re-runs only the affected path. Changes are independent of pools and allowed during a running evaluation.
+- `GraphFuture` — one node in the DAG; its function runs after its inputs; `override(**named)` changes stored arguments or default variables and bumps the revision, `reset_override(name)` restores one baseline, and the next evaluation re-runs only the affected path. Changes are independent of pools and allowed during a running evaluation. `execute` is the public inline execution seam, `settle_result`/`settle_exception` settle once with an optional epoch, and `cancellation_cause()` reports the failed dependency behind a cancellation.
 - `GraphPool` — bounded graph evaluator; `result` waits for a graph and `submit` starts or joins evaluation and returns the root settlement future. Nodes are not claimed or owned.
 - `AttemptPolicy` — a frozen value object bundling a node's attempt options (`timeout`/`retries`/`retry_delay`/`on_attempt`).
 - `CycleError` — a declared graph loops back on itself.
@@ -37,8 +39,8 @@ and the read-only shape snapshot. The shape names `Edge`, `GraphShape`, and
 `snapshot` are exported from `shape` and re-exported by the package root; the
 umbrella re-exports only `GraphFuture`, `GraphPool`, and `AttemptPolicy`. The
 graph helpers are static methods on `GraphFuture` (`is_dependency`,
-`iter_postorder`, `dependency_graph`), and `GraphFuture.graph()` returns the
-shape's deterministic ASCII render. The settlement helpers — wrapping a
+`iter_postorder`, `dependency_graph`, `validate`), and `GraphFuture.graph()`
+returns the shape's deterministic ASCII render. The settlement helpers — wrapping a
 `BaseException` as an ordinary `Exception`, and settling any
 `concurrent.futures.Future` at most once with the cancellation race swallowed —
 live on the `mechanics` module path, not the facade.

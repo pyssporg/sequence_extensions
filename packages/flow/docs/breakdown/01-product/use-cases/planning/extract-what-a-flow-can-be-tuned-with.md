@@ -2,7 +2,7 @@
 id: CP-032
 type: capability
 title: Extract what a flow can be tuned with
-summary: Superseded by the pre-run plan view; that plan already lists every settable input with its type, required flag, and default
+summary: Superseded by CP-031; the surviving owner is the pre-run view of the flow's shape and run order
 date: 2026-11-11
 status: superseded
 superseded_by: CP-031
@@ -12,15 +12,8 @@ superseded_by: CP-031
 
 ## Purpose
 
-The reader who followed an old citation uses this tombstone to reach the
-surviving input survey in the pre-run plan; without it, the old need has no
-current home.
+The reader following an old citation uses this tombstone to reach the surviving pre-run flow view; without it, the old citation has no current owner.
 
 ---
 
-The settable-input survey is (See the settable inputs of a flow before a run)
-`CP-086`: that plan lists every input on the flow and each step with its type,
-whether it is required, and its default, and names no value supplied by another
-step as settable. Keeping a second list duplicated one fact; the pre-run plan
-that carries it is (See a flow before it runs) `CP-031`, and choosing values
-stays with (Override an input for one node occurrence) `CP-033`.
+This capability is superseded by (See a flow before it runs) `CP-031`; use that leaf for the pre-run flow view of steps, run order, copies, dependencies, and policy. This tombstone exists only to redirect an old citation and keeps no separate claim: it names no other leaf, adds no capability of its own, and points only to `CP-031` for the surviving view.

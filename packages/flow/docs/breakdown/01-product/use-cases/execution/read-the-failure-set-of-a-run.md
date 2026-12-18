@@ -2,7 +2,7 @@
 id: CP-079
 type: capability
 title: Read the failure set of a run
-summary: The settled failing paths are visible on the run and in its closing record even when the root succeeded, and the run's status stays the root verdict
+summary: A run's settled failures and dependency-blocked skips are readable even when the root succeeded, while the root verdict stays separate
 date: 2026-12-14
 status: current
 ---
@@ -11,30 +11,24 @@ status: current
 
 ## Purpose
 
-The engineer deciding what to re-run uses this capability to read the settled failing paths; without
-it, a fire-and-forget child failure stays invisible when the root verdict is ok.
+The engineer deciding what to re-run uses this capability to read the settled failing work of a run; without it, a background child failure stays invisible when the root succeeded.
 
 ---
 
-`Run.failed_nodes` and the closing `run_end.failed_nodes` list the paths of submitted nodes whose settled future carries an
-exception, plus never-attempted nodes the graph cancelled behind a failed dependency, including work the root never gathered;
-`status` stays the root verdict. The request is what failed including work the root never waited for; the goal is that set
-independently of `status`, so the reader decides what to re-run without trusting the verdict.
+A root may return success while work it started in the background failed, or while a failed dependency prevented downstream work from starting. The engineer needs the full failure picture independently of the root's verdict.
 
-1. `Run.failed_nodes` is a sorted tuple of those paths; the closing `run_end` record carries the same
-   paths as lists in `failed_nodes`, present whenever the set is non-empty.
-2. A run whose root returns ok while a forgotten child raised exposes the child's path in both fields
-   with `status` still ok; a fire-and-forget child failure appears even when `status` is `ok`, and the
-   status stays the root verdict.
+**The request** is "tell me what failed, including work the root never waited for, without trusting the verdict alone."
 
-**Evidence.** `packages/flow/tests/test_hardening.py:113` has
-`test_fire_and_forget_failure_is_listed_in_failed_nodes`, asserting
-`run.failed_nodes == (("root", "bad"),)` with `run.status == "ok"` and the same path in `run_end`;
-`packages/flow/tests/e2e/ref/failing_campaign.jsonl:12` has the pinned `run_end` carrying `failed_nodes`
-for `transform` and `validate`, with the scenario in
-`packages/flow/tests/e2e/ref/failing_campaign/case.md:12`.
+**The goal** is a failure list separate from the root verdict, naming settled failures and dependency-blocked skips so the engineer can decide what to re-run.
 
-The complete record is (Audit a run) `CP-020`; the policy behind each attempt is (See the policy an attempt actually used)
-`CP-078`; the occurrence a failing path belongs to is (Identify one occurrence among repeats) `CP-077`; deciding what to re-run is
-(Decide what to re-run from a failure set) `CP-083`. The set holds settled failures and dependency-blocked skips; cancelled and
-unfinished work, path-only entries, and the meaning of an empty set are `CP-083`.
+**The observable outcome** is that the run exposes every step that failed and every step skipped because a dependency failed, including work the root did not wait for; the same list appears on the returned run and in the closing record; the root's verdict stays the root's outcome; cancelled and unfinished work are not failures; and an empty list means no settled failure or dependency-blocked skip.
+
+1. A step that failed is listed even when the root succeeded and never waited for it.
+2. A step skipped because a dependency failed is listed as failed work; cancelled and unfinished work are not.
+3. The failure list matches between the returned run and the closing record and is present only when such work exists.
+4. The root's verdict stays the root's outcome; a failed background child neither rewrites a successful root verdict nor hides behind it.
+5. Work that failed and then succeeded on retry is not a failure and leaves no settled failure entry.
+
+**Where it fits.** The complete record is (Audit a run) `CP-020`; the policy behind each try is (See the policy an attempt actually used) `CP-078`; the occurrence a failure belongs to is (Identify one occurrence among repeats) `CP-077`; deciding what to re-run from the list is (Decide what to re-run from a failure set) `CP-083`.
+
+**Where it strains.** The list names where failed or dependency-blocked work lies in the step tree, not caller payloads; cancelled and unfinished work are excluded, and the next action is (Decide what to re-run from a failure set) `CP-083`.

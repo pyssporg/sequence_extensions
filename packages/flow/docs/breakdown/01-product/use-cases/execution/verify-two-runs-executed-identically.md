@@ -2,7 +2,7 @@
 id: CP-025
 type: capability
 title: Verify two runs executed identically
-summary: A re-run of the same code and inputs records the same execution facts, while order, clock, and placement stay out of those facts, so verification is an ordinary external diff
+summary: Same code and inputs record the same execution facts, timing and completion order do not obscure them, and verification is an ordinary external diff
 date: 2026-10-14
 status: current
 ---
@@ -11,30 +11,24 @@ status: current
 
 ## Purpose
 
-The engineer re-running a campaign after a move or upgrade uses this capability to get execution facts
-that a plain comparison can verify; without it, order, clock, and placement noise hides whether the run
-really changed.
+The engineer re-running a campaign after a move or upgrade uses this capability to get execution facts that a plain comparison can verify; without it, timing, completion order, and placement noise hides whether the run really changed.
 
 ---
 
-A re-run of the same campaign on the same code and inputs records the same execution facts; comparing two runs is an ordinary
-external diff. The request is whether the re-run executed the same as before; the goal is execution facts that survive a plain
-comparison: the same code and inputs give the same facts, and timing noise never enters them.
+A re-run of the same campaign on the same code and inputs records the same execution facts; comparing two runs is an ordinary external diff. The engineer wants to know whether the re-run executed the same as before after moving or upgrading.
 
-1. The run log carries each step's execution facts — path, inputs, attempt, status, and outcome; completion
-   order, clock readings, durations, placement, and the run's own identity stay out of those facts.
-2. Two runs of the same campaign on the same code and inputs record the same execution facts; repeated identical
-   executions are counted, not collapsed, so a changed fan-out count shows as an extra or missing occurrence.
-3. The log is written by the run itself; verification never re-executes, repairs, or rewrites it.
+**The request** is "tell me whether this re-run executed the same as before."
 
-**Evidence.** `packages/flow/tests/e2e/test_flows.py:91` has `test_the_same_flow_gives_the_same_bytes_twice` (same log and
-artifact bytes twice), and `test_flow_matches_the_committed_reference` proves each run matches the committed golden;
-`packages/flow/tests/e2e/golden.py:150` has the byte comparison against the stored golden; `packages/flow/tests/test_hardening.py:21`
-has `test_cyclic_and_deep_results_are_marked`, `test_non_finite_floats_are_strict_json`, and
-`test_jsonable_disambiguates_dict_key_collisions` proving awkward results serialize deterministically;
-`packages/flow/tests/test_run.py:253` has `test_dependencies_instances_and_skips_keep_identity` proving repeated submissions are
-recorded as distinct instances.
+**The goal** is execution facts that survive a plain comparison, free of timing and arrival noise, with repeated work still visible.
 
-The compact account is (See what a run did) `CP-024`; byte stability for reference storage is (Keep a run log byte-stable for
-reference storage) `CP-029`; plain JSON external comparison is (Compare two run logs externally) `CP-085`. Verification happens
-outside the engine, so the product cannot prove a difference harmless; re-running completed work is out of scope.
+**The observable outcome** is that the log carries each step's execution facts — what ran, on which inputs, how many tries, and its outcome — while completion order, clock readings, durations, worker placement, and the run's own identity stay out of those facts. Two runs of the same campaign on the same code and inputs record the same execution facts; repeated identical executions stay counted as separate occurrences; the log is written by the run itself and verification never re-executes, repairs, or rewrites it.
+
+1. Two runs of the same campaign on the same code and inputs record the same execution facts.
+2. Completion order, clock readings, durations, placement, and run identity stay out of those facts, so they do not obscure the comparison.
+3. Repeated identical executions remain distinct, so a changed fan-out count shows as an extra or missing occurrence.
+4. Awkward results are recorded deterministically and do not create false differences.
+5. The log is written by the run itself; verification is read-only and never re-executes, repairs, or rewrites a run.
+
+**Where it fits.** The compact account is (See what a run did) `CP-024`; byte stability for reference storage is (Keep a run log byte-stable for reference storage) `CP-029`; plain external comparison is (Compare two run logs externally) `CP-085`.
+
+**Where it strains.** Verification happens outside the engine, so the product cannot prove a difference harmless; re-running completed work is out of scope. Normal runs carry timing noise, so a clean byte comparison needs reference storage.

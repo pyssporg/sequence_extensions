@@ -1,13 +1,13 @@
 ---
 id: CP-030
 type: capability
-title: Compose nodes — a node inside a node
-summary: A reusable sub-workflow runs as one step in a larger campaign — one run, one record, and policy that covers the whole subtree
+title: Reuse a sub-workflow as one step
+summary: A reusable sub-workflow runs as one step in a larger campaign, stays runnable on its own, and yields one complete record when nested
 date: 2026-10-21
 status: current
 ---
 
-# Compose nodes — a node inside a node
+# Reuse a sub-workflow as one step
 
 ## Purpose
 
@@ -16,25 +16,20 @@ without it, the sub-workflow cannot stay runnable on its own or keep one complet
 
 ---
 
-A reusable sub-workflow — a calibration campaign, a report phase, a model build — runs as one step in a larger campaign, stays
-runnable on its own, keeps one complete record when nested, and may itself contain another while several run concurrently. The
-request is to reuse it as one step; the goal is to keep it runnable on its own with one complete record when nested.
+A reusable sub-workflow — a calibration campaign, a report phase, a model build — can be run as one step inside a larger campaign, stay runnable on its own, and keep one complete record when nested. It may itself contain further nested steps, and several levels may run concurrently.
 
-1. The whole tree is one run with one record: nested steps appear under their parents, the reused
-   sub-workflow still runs on its own at top level, and starting a second run inside an active run is refused.
-2. A step may start other steps and return their unfinished results; it waits for those while unrelated work
-   continues, asking for an unready result tells the caller instead of deadlocking, and a collection of unfinished
-   results resolves while keeping its mapping and nesting shape and can be returned or passed to a dependent step.
-3. Reference-mode records stay byte-identical for identical nested fan-out under the rules of (Keep a run log byte-stable for reference storage) `CP-029`.
+**The request** is "run this reusable sub-workflow as one step in a larger campaign."
 
-Nested policy and fan-out at the worker boundary are (Bound nested sub-workflow policy and fan-out) `CP-080`.
-**Evidence:** `packages/flow/tests/test_nested.py:18` covers three-level nesting, inline fan-out inside a step, collection
-forms plus a dependent step, a failed subtree's unfinished work, rejection of a returned collection of unfinished results, and
-fixed-clock nested fan-out; `packages/flow/tests/test_node.py:237` covers a step fanning out from inside another step,
-guidance on asking for an unfinished result, incomplete plain-result return and dependency, and exported unfinished-result types;
-`packages/flow/tests/test_run.py:303` covers one record for nested steps, nested path and parent attempt, and fixed-clock nested stability.
+**The goal** is a sub-workflow that stays runnable on its own and folds into one run with one complete record when nested.
 
-Concurrent runs at top level are (Run flows concurrently in one process) `CP-023`; the run record's shape is (Audit a run)
-`CP-020`; comparison determinism is (Verify two runs executed identically) `CP-025`. Composition and one-node run-boundary
-decisions are recorded in the product-wide decision archive. A timeout may discard the abandoned subtree's records; the
-process-worker fan-out limit is (Bound nested sub-workflow policy and fan-out) `CP-080`.
+**The observable outcome** is that the whole tree is one run with one complete record, nested steps appear under their parents, and the sub-workflow still runs on its own at top level. A step may start other steps and hand back their unfinished results; it waits for them while unrelated work continues, asking for an unready result inside a step tells the caller what to do instead of deadlocking, and a group of unfinished results keeps its shape when returned or passed to a dependent step. Nesting may itself contain further nesting. Starting a second run inside an active run is refused.
+
+1. The whole tree is one run with one complete record, and nested steps appear under their parents.
+2. The reused sub-workflow still runs on its own at top level.
+3. A step may start other steps and return their unfinished results; it waits for them while unrelated work continues, and a returned group keeps its shape and can feed a dependent step.
+4. Nesting may go several levels deep and several nested levels may run concurrently.
+5. Starting a second run inside an active run is refused; under the reference-log promise in (Keep a run log byte-stable for reference storage) `CP-029`, identical nested fan-out produces the same log bytes.
+
+**Where it fits.** Concurrent runs at top level are (Run flows concurrently in one process) `CP-023`; retry and time-limit policy on a reused sub-workflow is (Apply policy once to a reusable sub-workflow) `CP-080`; the run record is (Audit a run) `CP-020`; fingerprinting determinism is (Verify two runs executed identically) `CP-025`. Composition and one-node run-boundary decisions are recorded in the product-wide decision archive.
+
+**Where it strains.** A time limit on a nested sub-workflow may discard records from the abandoned subtree, so a failed nested attempt's inner records may be absent.

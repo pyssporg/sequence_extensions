@@ -3,6 +3,7 @@
 import concurrent.futures
 import threading
 import time
+from collections import deque
 from functools import partial
 
 from ._internal.arguments import Arguments
@@ -171,7 +172,7 @@ class GraphFuture:
         self._evaluation_requested = False
         # The evaluator callback that binds a future returned by this node's
         # body.  Installed transiently by the scheduling pool before dispatch
-        # and cleared in ``_run`` finally.
+        # and cleared in ``execute`` finally.
         self._chain_handler = None
         # The graph future returned by this node's body, if any.  Bodies
         # return at most one future; recorded so shape snapshots include
@@ -406,7 +407,7 @@ class GraphFuture:
                     self._reset_evaluation_state()
                 self._evaluation_requested = True
                 future = self.future
-        self._run()
+        self.execute()
         return future.result()
 
     # ------------------------------------------------------------ #
@@ -468,6 +469,45 @@ class GraphFuture:
                 return True
         return False
 
+    def cancellation_cause(self):
+        """Return the nearest failed dependency exception behind this node, or ``None``.
+
+        Walks dependency edges breadth-first from this node.  A dependency that
+        settled with an exception is the cause and its exception object is
+        returned; a cancelled dependency is descended through because it was
+        itself blocked; a pending or successful dependency is skipped, as are
+        non-future values.  Plain ``concurrent.futures.Future`` dependencies are
+        leaves with no nested dependencies.  Each future is visited once, so
+        the walk is linear in edges, does not recurse, and mutates nothing.
+        ``None`` means no dependency failed, so any cancellation came from the
+        caller or the pool instead.
+        """
+        pending = deque(getattr(self, "dependencies", ()) or ())
+        seen = set()
+        while pending:
+            dependency = pending.popleft()
+            if isinstance(dependency, GraphFuture):
+                dependency_future = dependency.future
+                nested = dependency.dependencies
+            elif isinstance(dependency, concurrent.futures.Future):
+                dependency_future = dependency
+                nested = ()
+            else:
+                continue
+            marker = id(dependency_future)
+            if marker in seen:
+                continue
+            seen.add(marker)
+            if dependency_future.cancelled():
+                pending.extend(nested)
+                continue
+            if not dependency_future.done():
+                continue
+            exc = dependency_future.exception()
+            if exc is not None:
+                return exc
+        return None
+
     def set_chain_handler(self, handler) -> None:
         """Install the transient callback for a body-returned ``GraphFuture``."""
         with self._lock:
@@ -491,8 +531,32 @@ class GraphFuture:
             future = self.future
         Settlement.settle_exception(future, exc)
 
-    def _run(self, epoch=None) -> None:
-        """Execute this node on a worker thread and settle ``future``."""
+    def settle_result(self, value, *, epoch=None) -> bool:
+        """Settle this node's future with ``value`` unless it is already done.
+
+        Returns ``True`` when the result was set now and ``False`` when a done
+        or cancelled future, or a stale ``epoch``, kept its existing outcome.
+        The value is not normalised.  With ``epoch`` supplied, a stale
+        completion from a previous evaluation is ignored.
+        """
+        if epoch is None:
+            return Settlement.settle_result(self.future, value)
+        with self._lock:
+            if epoch != self._epoch:
+                return False
+            future = self.future
+        return Settlement.settle_result(future, value)
+
+    def execute(self, epoch=None) -> None:
+        """Execute this node inline and settle ``future`` once.
+
+        Public execution seam for workers and pool subclasses: it runs the
+        current evaluation on the calling thread (spawning a child in process
+        mode), fires the lifecycle hooks, and settles ``future`` at most once.
+        When ``epoch`` is supplied, a completion from an evaluation older than
+        ``self._epoch`` is ignored; a node already started or settled is left
+        alone.  Guard and caching stay in :meth:`run`.
+        """
         with self._lock:
             if epoch is None:
                 epoch = self._epoch

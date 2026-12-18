@@ -21,15 +21,13 @@ The developer has a starting item and a rule that produces the next item, such a
 
 **The goal** is a bounded walk in which the seed is not yielded, the predicate is evaluated on the next item before it is yielded, and a chain that runs out ends cleanly.
 
-**The observable outcome** is that the walk yields the items after the seed in order, stops before yielding the first item that fails the predicate, and returns an empty result when the rule raises `StopIteration` immediately.
+**The observable outcome** is that the walk yields the items after the seed in order, stops before yielding the first item that fails the predicate, and returns an empty result when the rule reports there is no next item.
 
 1. The seed is never yielded.
 2. The predicate is evaluated on the next item; a false result stops the walk before that item is yielded.
-3. A rule that raises `StopIteration` ends the walk cleanly with no error.
-4. Omitting the predicate leaves the walk unbounded unless the rule raises `StopIteration`; the caller can bound it with the standard library.
+3. When the rule reports there is no next item, the walk ends cleanly with no error.
+4. Omitting the predicate leaves the walk unbounded unless the rule ends; the caller can bound how many items are consumed.
 5. The caller owns cycle detection when the next-step rule can revisit an item.
-
-**The evidence** is `packages/ext/tests/test_gen_ext.py::test_iterate`, `test_iterate_continue_when_stops_immediately`, `test_iterate_stop_iteration_terminated_next_func`, and `test_iterate_continue_when_none_infinite_bounded`; `packages/ext/tests/test_examples.py:52` (`test_gen_example_bounded_walk`) also runs `packages/ext/examples/gen_examples.py:8` (`doubling_stages`).
 
 **Where it fits.** Chaining transformations over the yielded values is (Chain sequence transformations) `CP-063`; reshaping the result is (Reshape results between sequences and keyed records) `CP-064`.
 

@@ -6,8 +6,11 @@ from collections import namedtuple
 
 import pytest
 
-from sequence_extensions.flow import FlowExecutor, FlowNode, gather, node
+from sequence_extensions.flow import FlowExecutor, FlowGraph, FlowNode, gather, node
+from sequence_extensions.flow._internal.config.context import Context
 from sequence_extensions.flow._internal.graph import GraphNodes
+from sequence_extensions.flow._internal.params import ParamSpec
+from sequence_extensions.futures import CycleError
 
 
 def test_cyclic_list_result_does_not_hang_graph_construction():
@@ -20,6 +23,93 @@ def test_cyclic_list_result_does_not_hang_graph_construction():
     with FlowExecutor(log=None) as flow:
         graph = flow.construct(cyclic)
     assert graph._root.name == "cyclic"
+
+
+def test_construct_rejects_cyclic_declared_graph_before_execution():
+    ran = []
+
+    @node
+    def child(x):
+        ran.append("child")
+        return x
+
+    @node
+    def root():
+        current = Context.current_context().graph._root
+        submitted = child.submit(current)
+        current._specs.append(
+            ParamSpec(
+                "loop",
+                "object",
+                False,
+                None,
+                False,
+                value=None,
+                has_value=False,
+                dependency=submitted,
+                settable=False,
+                read_only=True,
+            )
+        )
+        return submitted
+
+    with FlowExecutor(log=None) as flow:
+        with pytest.raises(CycleError):
+            flow.construct(root)
+    assert ran == []
+
+
+def test_run_and_resolve_reject_cyclic_declared_graph_before_execution():
+    ran = []
+
+    @node
+    def first(x):
+        ran.append("first")
+        return x
+
+    @node
+    def second(y):
+        ran.append("second")
+        return y
+
+    root = FlowNode(
+        None,
+        name="first",
+        path=("first",),
+        instance=1,
+        function=first,
+        specs=[ParamSpec("x", "object", False, None, False, has_value=False)],
+    )
+    other = FlowNode(
+        None,
+        name="second",
+        path=("second",),
+        instance=1,
+        function=second,
+        specs=[
+            ParamSpec(
+                "y",
+                "object",
+                False,
+                None,
+                False,
+                has_value=False,
+                dependency=root,
+            )
+        ],
+    )
+    root._specs[0].dependency = other
+    graph = FlowGraph(root)
+    root.graph = graph
+    other.graph = graph
+    graph.add_node(other)
+
+    with FlowExecutor(log=None) as flow:
+        with pytest.raises(CycleError):
+            flow.run(graph)
+        with pytest.raises(CycleError):
+            flow.resolve(graph)
+    assert ran == []
 
 
 def test_substitute_refs_handles_all_containers_and_fallbacks():

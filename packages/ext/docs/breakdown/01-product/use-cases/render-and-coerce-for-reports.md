@@ -11,7 +11,7 @@ status: current
 
 ## Purpose
 
-The engineer producing a report line uses this capability to coerce items to text or a type, keep only one type, and join a list or mapping into printable text without a formatting loop per report; without it, each report repeats conversion and separator code.
+The engineer producing report text uses this capability to coerce items to text or a type, filter by type, and join a list or keyed record into text without a formatting loop; without it, each report repeats conversion and separator code.
 
 ---
 
@@ -19,19 +19,16 @@ Values of mixed type must become report text. Some values need filtering by type
 
 **The request** is "turn these values into the text my report shows, keeping only what fits."
 
-**The goal** is text conversion and type filtering on a list, whole-list coercion to one type, and one joined string for a list or a mapping with the documented separators and affixes.
+**The goal** is text conversion and type filtering on a list, whole-list coercion to one type, and one joined string for a list or a keyed record with the chosen separators and optional wrapping text.
 
-**The observable outcome** is that conversion and filtering return the expected items, a list or mapping renders as one string with the chosen separator, and the optional leading or trailing separator and prefix or suffix appear where asked.
+**The observable outcome** is that conversion and filtering return the expected items, a list or keyed record renders as one string with the chosen separator, and the optional leading or trailing separator or opening or closing text appear where asked.
 
-1. `to_strings` converts every list item to its string equivalent.
-2. `to_type` applies the given type to every item; `of_type` keeps items that satisfy `isinstance`, so subclasses are included.
-3. `to_string` joins a list with the separator and honours the leading/trailing separator and the prefix/suffix.
-4. `dict_ext.to_strings` converts keys and values independently.
-5. `dict_ext.to_string` renders each entry as `key : value`, joined by the separator.
-
-**The evidence** is `packages/ext/tests/test_list_ext.py::test_to_type`, `test_of_type`, `test_of_type_bool_vs_int_isinstance_semantics`, `test_to_string`, `test_to_string_pre`, `test_to_string_post`, `test_to_string_custom_separator`, `test_to_string_prefix_suffix`, and `packages/ext/tests/test_dict_ext.py::test_to_strings`, `test_to_strings_key_false`, `test_to_strings_value_false`, `test_to_string`, `test_to_string_custom_separator`; rendered lines are also checked by `packages/ext/tests/test_examples.py:32` (`test_list_example_lookup_and_join`), `:37` (`test_dict_example_records_and_queries`), and `:56` (`test_cli_runs_all_examples_by_default`), which run `packages/ext/examples/list_examples.py:51` (`join_values`) and `packages/ext/examples/dict_examples.py:37` (`format_mapping`). No test calls `list_ext.to_strings`; it is a thin alias of `to_type(str)` in the source, so its output is read from the source, not proven by a test.
+1. Converting a list turns every item into its text equivalent; coercing applies a chosen type to every item.
+2. Filtering keeps only items whose type matches the chosen type, including subtypes.
+3. Joining a list uses the chosen separator and honours an optional leading or trailing separator and opening or closing text.
+4. A keyed record converts keys and values independently and renders each entry as key and value separated by a colon, with entries joined by the chosen separator.
+5. The input is unchanged.
 
 **Where it fits.** The values being rendered are shaped by (Chain sequence transformations) `CP-063`; a keyed record is assembled by (Merge and invert keyed maps) `CP-072` before it is rendered here.
 
-**Where it strains.** The renderers are eager and call `str` on every item. They do not quote, escape, align, or pad columns, so any formatting beyond a separator stays with the caller. `of_type` uses `isinstance`, so `True` counts as an `int`.
-
+**Where it strains.** The renderers build the full text in memory and turn every item into text. They do not quote, escape, align, or pad columns, so any formatting beyond a separator stays with the caller. Type filtering matches subtypes, so a boolean counts as an integer.

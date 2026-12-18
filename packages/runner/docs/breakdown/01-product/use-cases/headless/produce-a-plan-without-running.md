@@ -2,7 +2,7 @@
 id: CP-081
 type: capability
 title: Produce a plan without running
-summary: The integrator or reviewer asks for the plan only and gets the flow-plan/3 document for review or handoff, with the run absent and no node executed
+summary: An integrator or reviewer can get the plan for a run without executing anything; the plan can be reviewed, handed off, or supplied to a later run, and no run record is written
 date: 2026-12-14
 status: current
 ---
@@ -11,28 +11,24 @@ status: current
 
 ## Purpose
 
-The integrator or reviewer preparing a run uses this capability to get the
-plan document alone, with no run attached; without it, the only way to see the
-plan is to execute the flow.
+The integrator or reviewer preparing or handing off a run uses this capability to obtain the run's plan alone; without it, seeing the plan means executing the flow.
 
 ---
 
-A host that wants to inspect or hand off a run asks for the plan only. `run_flow(..., plan_only=True)` builds the document from the seed or accepts a supplied one, merges overrides in order, gates the schema, and returns a `HeadlessRun` whose `run` is `None`; no node executes and no run log is written.
+A host wants to inspect or hand off a run before it executes, or feed a known plan into a later run. It names a flow and its inputs, or supplies an existing plan, and receives the plan that would be used, with nothing executed and no run record written.
 
 **The request** is "give me the plan this run would use, without running it."
 
-**The goal** is to name a flow and its inputs and get back the exact `flow-plan/3` document that would be executed, so a reviewer or another host can inspect or carry it, with nothing executed.
+**The goal** is to obtain the plan for a named flow and its inputs, or for a supplied plan after overrides, so a reviewer or another host can inspect, carry, or reuse it with nothing executed.
 
-**The observable outcome** is that the returned document carries the `flow-plan/3` schema, the run is absent, the projection reports the run as `None`, overrides are merged in order without mutating a supplied document, and the run writes no log.
+**The observable outcome** is that the caller receives the plan with no run attached; a supplied plan is accepted only in the expected format; overrides apply in the order given without changing a supplied plan; no flow step runs and no run record is written; and a plan-only result reports no verdict.
 
-1. `run_flow(..., plan_only=True)` returns a `HeadlessRun` whose `plan` carries the `flow-plan/3` schema and whose `run` is `None`.
-2. A seed supplies the root parameters; each override is merged in order after planning, and a supplied document is not mutated.
-3. `to_dict()` returns the plan under `plan` and reports `run` as `None`.
-4. Nothing executes: no node is called, and no run log directory or file appears where the run would have written one.
-5. The returned document is the execution input: the same call without `plan_only` runs the gated document (`headless.py:292`).
+1. A valid request returns the plan for the selected flow and its inputs with no run attached.
+2. A supplied plan is accepted only in the expected format; a wrong-format plan is refused before any step runs.
+3. Root input and per-flow-step overrides apply in the order given, a supplied plan is left unchanged, and malformed or unsupported overrides are refused before any run.
+4. The request runs no flow step and writes no run log.
+5. The returned plan can be supplied to a later run as its plan.
 
-**The evidence** is `packages/runner/tests/test_headless.py:148` (`test_plan_only_returns_a_document_without_a_run`) and `packages/runner/tests/test_headless.py:171` (`test_overrides_are_applied_in_order`). Those tests prove the plan-only unit, the frozen projection, the absent log, and override order; no test compares a plan-only document with the document of the later execution, so outcome 5 is the branch order in `headless.py`, not a tested equality.
+**Where it fits.** The flow package's (See a flow before it runs) capability owns the plan's shape and no-execution contract, and its (Set a flow's parameters outside the code) capability owns external inputs and step policy; comparing an override's effect is its (See an override's effect before the run) capability. This leaf consumes (Run a flow from a host program) `CP-057`, takes flow selection from (Discover what a module can run) `CP-080`, and precedes (Read the verdict of a headless run) `CP-082` when the caller later executes the same plan.
 
-**Where it fits.** It consumes (Run a flow from a host program) `CP-057`; a flow name or parameter surface comes from (Discover what a module can run) `CP-080`. It precedes (Read the verdict of a headless run) `CP-082` for the caller that later executes the same plan.
-
-**Where it strains.** It returns the plan; it does not persist it, edit it afterwards, or show it anywhere. The caller writes it or passes it on, and supplies any override itself.
+**Where it strains.** It returns the plan and writes nothing; the caller saves it, passes it on, or edits it elsewhere. It does not display the plan or compare two plans; comparison is the flow package's (Diff two plan exports) capability.

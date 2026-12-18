@@ -76,7 +76,8 @@ __version__ = "4.0.0"
 | `GraphPool` | Thread pool that evaluates a `GraphFuture` graph through `result` and `submit`; nodes are not claimed |
 | `AttemptPolicy` | Frozen value object bundling a node's attempt options (`timeout`/`retries`/`retry_delay`/`on_attempt`) |
 | `CycleError` | `ValueError`: the declared graph is cyclic |
-| `GraphFuture.is_dependency`, `GraphFuture.iter_postorder`, `GraphFuture.dependency_graph` | Static methods on the node: the dependency predicate and the deterministic graph walks |
+| `GraphFuture.is_dependency`, `GraphFuture.iter_postorder`, `GraphFuture.dependency_graph`, `GraphFuture.validate` | Static methods on the node: the dependency predicate, the deterministic graph walks, and declared-graph validation that raises `CycleError` on a cycle |
+| `GraphFuture.execute`, `GraphFuture.settle_exception`, `GraphFuture.settle_result`, `GraphFuture.cancellation_cause` | Public node execution, settlement, and cause seams: execute the current evaluation inline once with epoch guard, settle at most once (optional epoch guard), and return the nearest failed dependency exception behind a cancelled chain |
 | `mechanics.normalise_exception` / `mechanics.settle_exception` | The settlement rule on the `mechanics` module path: wrap a `BaseException` as an ordinary `Exception`; settle a future at most once, swallowing the cancellation race |
 | `node` | Decorator: retry, backoff, timeout, and `auto_resolve` policy around a function; callable inline and `.submit()` |
 | `gather` | Resolve a container of node/future dependencies into one value, preserving container shape |

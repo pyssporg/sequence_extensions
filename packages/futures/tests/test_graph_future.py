@@ -653,6 +653,81 @@ def test_cancellation_is_transitive_across_a_chain():  # CP-076
     assert ran == []
 
 
+def test_cancellation_cause_returns_direct_failed_dependency_exception():
+    """The nearest failed dependency's exception object is the cause."""
+    error = RuntimeError("boom")
+    failed = GraphFuture(lambda: 1)
+    failed.settle_exception(error)
+    dependent = GraphFuture(lambda value: value, failed)
+    assert dependent.cancellation_cause() is error
+    assert dependent.dependencies == [failed]
+
+
+def test_cancellation_cause_reads_plain_future_dependencies():
+    """Plain futures are leaves: a failed one is a cause, a cancelled one is not."""
+    error = RuntimeError("plain boom")
+    failed = Future()
+    failed.set_exception(error)
+    node = GraphFuture(lambda value: value, failed)
+    assert node.cancellation_cause() is error
+
+    cancelled = Future()
+    assert cancelled.cancel()
+    cancelled_node = GraphFuture(lambda value: value, cancelled)
+    assert cancelled_node.cancellation_cause() is None
+
+    mixed = GraphFuture(lambda: 1)
+    mixed.dependencies = [42, None, failed]
+    assert mixed.cancellation_cause() is error
+
+
+def test_cancellation_cause_descends_through_cancelled_graph_chain():
+    """A cancelled dependency is descended through and duplicates are visited once."""
+    error = RuntimeError("root boom")
+    leaf = GraphFuture(lambda: 1)
+    leaf.settle_exception(error)
+    middle = GraphFuture(lambda: 1)
+    middle.dependencies = [leaf]
+    assert middle.future.cancel()
+    top = GraphFuture(lambda: 1)
+    top.dependencies = [middle, middle]
+    assert top.future.cancel()
+    assert top.cancellation_cause() is error
+
+
+def test_cancellation_cause_skips_pending_and_successful_dependencies():
+    """Pending and successful dependencies are skipped without mutation."""
+    pending_graph = GraphFuture(lambda: 1)
+    success_graph = GraphFuture(lambda: 1)
+    success_graph.settle_result(10)
+    pending_plain = Future()
+    success_plain = Future()
+    success_plain.set_result(2)
+    node = GraphFuture(lambda: 1)
+    node.dependencies = [pending_graph, success_graph, pending_plain, success_plain]
+    assert node.cancellation_cause() is None
+    assert node.dependencies == [pending_graph, success_graph, pending_plain, success_plain]
+    assert pending_plain.done() is False
+
+    error = RuntimeError("later boom")
+    failed = Future()
+    failed.set_exception(error)
+    node.dependencies = [pending_graph, success_graph, failed]
+    assert node.cancellation_cause() is error
+
+
+def test_cancellation_cause_is_none_without_a_failed_dependency():
+    """No failed dependency behind the node means no cause."""
+    node = GraphFuture(lambda: 1)
+    assert node.cancellation_cause() is None
+
+    cancelled_leaf = GraphFuture(lambda: 1)
+    assert cancelled_leaf.future.cancel()
+    parent = GraphFuture(lambda: 1)
+    parent.dependencies = [cancelled_leaf]
+    assert parent.cancellation_cause() is None
+
+
 def test_failure_does_not_cancel_independent_siblings():  # CP-076
     """A failed node cancels its dependents but not unrelated work."""
     with GraphPool(max_workers=2) as p:

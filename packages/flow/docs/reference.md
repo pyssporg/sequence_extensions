@@ -48,12 +48,14 @@ with FlowExecutor(max_workers=8, log="runs") as flow:
     run = flow.run(graph)
 ```
 
-`construct` runs the root body to build the graph; `resolve` opens declared
-cheap steps for inspection; `run` executes everything, clears provisional
-values, and writes a complete JSON-lines log. Futures passed as arguments are
-dependency edges; `gather(value)` resolves the node handles inside a container
-and preserves its shape. A node may return a value, a node handle, or a
-container of handles.
+`construct` runs the root body to build the graph and validates its declared
+graph with `GraphFuture.validate`, raising `CycleError` on a cycle before any
+node executes; `resolve` and `run` also validate the graph at entry. `resolve`
+opens declared cheap steps for inspection; `run` executes everything, clears
+provisional values, and writes a complete JSON-lines log. Futures passed as
+arguments are dependency edges; `gather(value)` resolves the node handles inside
+a container and preserves its shape. A node may return a value, a node handle,
+or a container of handles.
 
 ## Public surface
 
@@ -82,7 +84,10 @@ callable with `.submit(...)`. A plain call runs inline in the caller thread;
 `.submit(...)` creates a `FlowNode` occurrence in the current graph. Attempt
 execution uses `GraphFuture(..., process=..., timeout=..., retries=...,
 retry_delay=..., on_attempt=..., guard=...)`, with `process=True` dispatching
-through the child-process attempt engine (`process=True`); a blocking `.result()` on an incomplete node inside a
+through the child-process attempt engine (`process=True`); direct calls use public
+`GraphFuture.execute()` and `.result()`, returned-timeout and dispatch-failure paths use
+public `GraphFuture.settle_exception()`, and a returned future's chain cause comes from
+public `GraphFuture.cancellation_cause()`. A blocking `.result()` on an incomplete node inside a
 node body raises with guidance instead of deadlocking.
 
 ### `FlowExecutor`
@@ -114,13 +119,13 @@ The graph is mutable state passed in; the executor never stores it.
 
 | Operation | Contract |
 | --- | --- |
-| `construct(node, *args, plan=None, **kwargs)` | Run the root body and return a `FlowGraph`. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, and apply its scope and settings. |
-| `resolve(graph, node=None)` | Run the `auto_resolve` frontier, or one node's prerequisite closure. Updates `value`/`provisional` in place, recomputes after fan-out, writes no run log. |
+| `construct(node, *args, plan=None, **kwargs)` | Run the root body and return a `FlowGraph`; validate its declared graph via `GraphFuture.validate` and raise `CycleError` on a cycle. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, and apply its scope and settings. |
+| `resolve(graph, node=None)` | Validate the graph, then run the `auto_resolve` frontier or one node's prerequisite closure. Updates `value`/`provisional` in place, recomputes after fan-out, writes no run log. |
 | `enable_auto_resolve(graph, node)` | Mark only that node for inspection resolution. |
 | `override(graph, node, *, params=None, policy=None)` | Target one node by identity (or the root with `node=None`); refuse a bare name and any read-only parameter with its reason; invalidate that node and its descendants. Policy keys are `retries`, `retry_delay_seconds`, `timeout`. |
 | `reset_overrides(graph, node)` | Restore declared/base parameters and policy, invalidating the same subtree. |
 | `export_plan(graph, path=None, *, values=False)` | Return (and optionally write) a `flow-plan/3` graph document. Default omits per-node parameter values; `values=True` keeps bound values. |
-| `run(graph, *, cancel=None)` | Execute everything, ignore `auto_resolve`, clear provisional values, write a complete log. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
+| `run(graph, *, cancel=None)` | Validate the graph, execute everything, ignore `auto_resolve`, clear provisional values, write a complete log. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
 
 Policy precedence is explicit code override (`override(policy=...)`), then
 plan policy, then an `@node` keyword, then the built-in default; the log labels

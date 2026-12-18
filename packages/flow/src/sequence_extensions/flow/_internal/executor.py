@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from sequence_extensions.futures import GraphPool
+from sequence_extensions.futures import GraphFuture, GraphPool
 from sequence_extensions.futures.mechanics import normalise_exception
 
 from .config.context import Context, FlowContext
@@ -147,7 +147,7 @@ class FlowExecutor:
             try:
                 self.ensure_pool().submit(future)
             except Exception as exc:
-                future._settle(exc)
+                future.settle_exception(exc)
 
     # ------------------------------------------------------------ #
     # construct
@@ -217,7 +217,12 @@ class FlowExecutor:
         refs = []
         GraphNodes.flatten_nodes(result, refs)
         root._return_refs = refs
+        FlowExecutor._validate_graph(graph)
         return graph
+
+    @staticmethod
+    def _validate_graph(graph):
+        GraphFuture.validate(graph.nodes, lambda current: current.argument_deps())
 
     # ------------------------------------------------------------ #
     # resolve / enable_auto_resolve
@@ -225,6 +230,7 @@ class FlowExecutor:
     def resolve(self, graph, node=None):
         if not isinstance(graph, FlowGraph):
             raise TypeError(f"resolve() expects a FlowGraph, got {graph!r}")
+        FlowExecutor._validate_graph(graph)
         pool = self.ensure_pool()
         ctx = FlowContext(
             run_id=f"{graph._root.name}-resolve",
@@ -360,6 +366,7 @@ class FlowExecutor:
             raise TypeError(f"run() expects a FlowGraph, got {graph!r}")
         if cancel is not None and not isinstance(cancel, threading.Event):
             raise ValueError(f"cancel must be a threading.Event or None, got {cancel!r}")
+        FlowExecutor._validate_graph(graph)
         if Context.current_context() is not None:
             raise RuntimeError("run() is a top-level operation")
         if Context.in_process_worker():

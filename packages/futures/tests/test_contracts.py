@@ -233,6 +233,93 @@ def test_dependency_graph_rejects_a_cycle():
         dependency_graph(second)
 
 
+def test_validate_accepts_acyclic_declared_graphs():
+    """A diamond validates from a single root or an iterable of roots."""
+    a = GraphFuture(lambda: 1)
+    b = GraphFuture(lambda x: x, a)
+    c = GraphFuture(lambda x, y: x + y, a, b)
+    assert GraphFuture.validate(c) is None
+    assert GraphFuture.validate([c]) is None
+    assert GraphFuture.validate([b, c]) is None
+
+
+def test_validate_rejects_a_declared_cycle():
+    """A cyclic declared graph raises the existing CycleError."""
+    first = GraphFuture(lambda: 1)
+    second = GraphFuture(lambda x: x, first)
+    first.arguments = {0: second}
+    first.dependencies = [second]
+    with pytest.raises(CycleError, match="dependency cycle detected"):
+        GraphFuture.validate(second)
+    with pytest.raises(CycleError, match="dependency cycle detected"):
+        GraphFuture.validate([second])
+
+
+def test_validate_omits_plain_futures():
+    """A plain Future is awaited by evaluation but is not a graph node."""
+    external = Future()
+    node = GraphFuture(lambda x: x, external)
+    assert GraphFuture.validate(node) is None
+
+
+def test_validate_does_not_execute_schedule_or_mutate_nodes():
+    """Validation walks declared edges only and leaves node state untouched."""
+    calls = []
+
+    def leaf():
+        calls.append("leaf")
+        return 1
+
+    def root(value):
+        calls.append("root")
+        return value
+
+    leaf_node = GraphFuture(leaf)
+    root_node = GraphFuture(root, leaf_node)
+    sibling = GraphFuture(lambda value: value, leaf_node)
+    nodes = (leaf_node, root_node, sibling)
+
+    def snapshot(node):
+        return (
+            id(node.future),
+            node._epoch,
+            node._queued,
+            node._started,
+            node._evaluation_requested,
+            node._evaluated_revision,
+            node._evaluated_dependencies,
+            node.future.done(),
+            tuple(node.dependencies),
+            dict(node.arguments),
+        )
+
+    before = [snapshot(node) for node in nodes]
+    assert GraphFuture.validate(root_node) is None
+    assert [snapshot(node) for node in nodes] == before
+    assert calls == []
+
+
+def test_validate_uses_a_caller_dependencies_callable():
+    """A custom callable lets validation walk arbitrary node objects."""
+    class Node:
+        def __init__(self, name):
+            self.name = name
+            self.dependencies = []
+
+    a = Node("a")
+    b = Node("b")
+    c = Node("c")
+    b.dependencies = [a]
+    c.dependencies = [b]
+    assert GraphFuture.validate([c], lambda node: node.dependencies) is None
+    assert GraphFuture.validate(c, lambda node: node.dependencies) is None
+    a.dependencies = [c]
+    with pytest.raises(CycleError, match="dependency cycle detected"):
+        GraphFuture.validate([c], lambda node: node.dependencies)
+    with pytest.raises(CycleError, match="dependency cycle detected"):
+        GraphFuture.validate(c, lambda node: node.dependencies)
+
+
 def test_is_dependency_predicate():
     """GraphFuture and plain Future are dependencies; scalars are not."""
     assert is_dependency(GraphFuture(lambda: 1)) is True
@@ -372,6 +459,16 @@ class _RacingFuture:
         raise InvalidStateError("cancelled after the done check")
 
 
+class _RacingResultFuture:
+    """A future that reports pending, then loses the result settlement race."""
+
+    def done(self):
+        return False
+
+    def set_result(self, value):
+        raise InvalidStateError("cancelled after the done check")
+
+
 def test_graph_future_settle_exception_swallows_a_race_after_the_done_check():
     """The InvalidStateError branch is reached when done() and settle race."""
     node = GraphFuture(lambda: 1)
@@ -379,16 +476,113 @@ def test_graph_future_settle_exception_swallows_a_race_after_the_done_check():
     node.settle_exception(Boom("late"))
 
 
+def test_graph_future_settle_exception_ignores_a_stale_epoch():
+    """A stale completion does not settle the current evaluation's future."""
+    node = GraphFuture(lambda: 1)
+    node.settle_exception(Boom("stale"), epoch=node._epoch - 1)
+    assert node.done() is False
+    error = Boom("fresh")
+    node.settle_exception(error, epoch=node._epoch)
+    assert node.exception() is error
+
+
 def test_settle_exception_swallows_a_race_after_the_done_check():
     """The InvalidStateError branch is reached when done() and settle race."""
     settle_exception(_RacingFuture(), Boom("late"))
 
 
+def test_graph_future_settle_result_sets_a_value_once():
+    """A pending GraphFuture is settled with a value exactly once."""
+    node = GraphFuture(lambda: 1)
+    assert node.settle_result(5) is True
+    assert node.settle_result(6) is False
+    assert node.result() == 5
+
+
+def test_graph_future_settle_result_leaves_done_and_cancelled_futures():
+    """A done or cancelled future keeps its outcome and reports False."""
+    done = GraphFuture(lambda: 1)
+    done.future.set_result("first")
+    assert done.settle_result("second") is False
+    assert done.result() == "first"
+
+    cancelled = GraphFuture(lambda: 1)
+    cancelled.future.cancel()
+    assert cancelled.settle_result("late") is False
+    assert cancelled.cancelled() is True
+
+
+def test_graph_future_settle_result_does_not_normalise_the_value():
+    """A value is stored as given, unlike an exception."""
+    node = GraphFuture(lambda: 1)
+    value = KeyboardInterrupt("payload")
+    assert node.settle_result(value) is True
+    assert node.future.result() is value
+
+
+def test_graph_future_settle_result_ignores_a_stale_epoch():
+    """A stale completion does not settle the current evaluation's future."""
+    node = GraphFuture(lambda: 1)
+    assert node.settle_result("stale", epoch=node._epoch - 1) is False
+    assert node.done() is False
+    assert node.settle_result("fresh", epoch=node._epoch) is True
+    assert node.result() == "fresh"
+
+
+def test_graph_future_settle_result_swallows_a_race_after_the_done_check():
+    """The InvalidStateError branch is reached when done() and settle race."""
+    node = GraphFuture(lambda: 1)
+    node.future = _RacingResultFuture()
+    assert node.settle_result("late") is False
+
+
+def test_graph_future_execute_guards_epoch_and_runs_once():
+    """The public execute seam honours the epoch guard and settles once."""
+    calls = []
+    node = GraphFuture(lambda: calls.append("ran") or 5)
+    node.execute(epoch=node._epoch + 1)
+    assert node.done() is False
+    node.execute(epoch=node._epoch)
+    assert node.result() == 5
+    node.execute(epoch=node._epoch)
+    assert calls == ["ran"]
+
+
+def test_graph_future_execute_does_not_invoke_guard():
+    """Guard stays with run()/result(); execute runs the body directly."""
+    guard_calls = []
+    calls = []
+
+    def guard(node):
+        guard_calls.append(node)
+        raise RuntimeError("guard must not run")
+
+    node = GraphFuture(lambda: calls.append("body") or 7, guard=guard)
+    node.execute()
+    assert node.future.result() == 7
+    assert calls == ["body"]
+    assert guard_calls == []
+
+
+def test_graph_future_execute_leaves_caching_and_reset_to_run():
+    """execute() does not reset stale state or use the cached-result path."""
+    calls = []
+    node = GraphFuture(lambda x: calls.append(x) or x, 1)
+    assert node.run() == 1
+    node.override_arguments(2)
+    node.execute()
+    assert node.result() == 1
+    assert calls == [1]
+    assert node.run() == 2
+    assert calls == [1, 2]
+
+
 def test_graph_future_carries_the_staticmethod_aliases():
-    """The three graph helpers are also static-method aliases on GraphFuture."""
+    """The four graph helpers are also static-method aliases on GraphFuture."""
     assert isinstance(GraphFuture.__dict__["is_dependency"], staticmethod)
     assert isinstance(GraphFuture.__dict__["iter_postorder"], staticmethod)
     assert isinstance(GraphFuture.__dict__["dependency_graph"], staticmethod)
+    assert isinstance(GraphFuture.__dict__["validate"], staticmethod)
 
     class LocalSubclass(GraphFuture):
         pass
@@ -396,6 +590,7 @@ def test_graph_future_carries_the_staticmethod_aliases():
     assert LocalSubclass.is_dependency is GraphFuture.is_dependency
     assert LocalSubclass.iter_postorder is GraphFuture.iter_postorder
     assert LocalSubclass.dependency_graph is GraphFuture.dependency_graph
+    assert LocalSubclass.validate is GraphFuture.validate
 
 
 def test_public_surface_is_exactly_seven_names():
@@ -426,7 +621,7 @@ class _RecordingDispatchPool(GraphPool):
 
     def submit_to_executor(self, node, executor):
         self.dispatched.append((node, executor))
-        executor.submit(node._run)
+        executor.submit(node.execute, node._epoch)
 
 
 def test_submit_to_executor_hook_receives_ready_node_and_executor():

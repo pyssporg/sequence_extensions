@@ -23,8 +23,10 @@ in (Flow engine — graph value, executor service, and the run log) `INFO-011`.
 - `fixed_clock` reference mode buffers records and flushes at close in canonical order with pinned id,
   timing, and worker; a fixed path is exclusive across threads and POSIX processes.
 - `run` clears provisional values and recomputes every node; inspection values are never reused.
-- Failures record a `skipped` row with `reason` `dependency failed` naming the nearest failed dependency, or
-  `cancelled (run failed)` for run-cancelled pending work; `failed_nodes` lists non-root error/skipped paths, including fire-and-forget failures.
+- Failures record a `skipped` row with `reason` `dependency failed` naming the nearest failed dependency; flow resolves
+  FlowNode/gather/final_errors causes in `Finalize.dependency_error_for_node` and reads a returned future's chain cause from
+  public `GraphFuture.cancellation_cause()`, while run-cancelled pending work records `cancelled (run failed)`; `failed_nodes`
+  lists non-root error/skipped paths, including fire-and-forget failures.
 - Cancellation uses a caller-owned `threading.Event`; pending work is skipped, running bodies are not
   preempted in thread mode, child processes stop through `GraphFuture.cancel()`, late results stay out of the log, and the run record ends `cancelled` without raising.
 - `blocked_frontier` pairs stopped nodes with unresolved dependencies; `dependents` is the forward complement over argument edges.

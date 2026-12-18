@@ -16,7 +16,7 @@ without it, a green suite is mistaken for evidence that the changed behaviour is
 
 ---
 
-The package suite is `packages/flow/tests/`. The current snapshot is **254 tests** (230 outside
+The package suite is `packages/flow/tests/`. The current snapshot is **258 tests** (234 outside
 the 24 example tests in `test_examples.py`); refresh the number with
 `pytest packages/flow --collect-only -q` in the workspace virtualenv. The committed e2e golden
 fixture guard is active.
@@ -32,8 +32,8 @@ fixture guard is active.
 - `test_process_failure.py` proves worker death, unpicklable exception transport, child kill, parent-written timeout record, and complete `run_end`.
 - `test_acceptance.py` proves the benchmark campaign end to end.
 - `test_hardening.py` proves serialization corner cases, iterative retries, strict JSON, fire-and-forget `failed_nodes`, gather mapping/tuple shapes, unbound future failure, and the generic guard hook.
-- `test_settle.py` proves returned-future settlement, drain of fast/slow/fire-and-forget work, retried attempt records, and graph records matching the file.
-- `test_cancellation.py` proves cooperative cancellation before/during a run, no raise, complete cancelled log, per-run isolation, and post-timeout reuse.
+- `test_settle.py` proves returned-future settlement, drain of fast/slow/fire-and-forget work, retried attempt records, graph records matching the file, dispatch-failure settlement, and returned-timeout settlement.
+- `test_cancellation.py` proves cooperative cancellation before/during a run, no raise, complete cancelled log, per-run isolation, post-timeout reuse, and the public `GraphFuture.cancellation_cause()` walk.
 - `test_position.py` proves root-versus-wrapped position independence.
 
 Planning, pickling, graph-member, example, and e2e test files are (Planning and e2e test map) `TEST-006`.

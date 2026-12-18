@@ -1,40 +1,34 @@
 ---
 id: CP-082
 type: capability
-title: Pin reference-log record order and JSON stability
-summary: Reference mode fixes one record order, overwrites a file per run, and keeps every line valid strict JSON across mappings, mixed collections, and awkward text
+title: Store reference logs reproducibly
+summary: A stored reference log keeps the same bytes across identical runs, including awkward result values, while normal logs stay real
 date: 2026-12-15
 status: current
 ---
 
-# Pin reference-log record order and JSON stability
+# Store reference logs reproducibly
 
 ## Purpose
 
-The pipeline owner comparing golden log files uses this capability to keep record order and every JSON
-line stable across runs; without it, completion order, mixed containers, and awkward text change the
-bytes.
+The pipeline owner storing and comparing golden log files uses this capability to keep every stored line reproducible across runs; without it, completion order, container shape, and awkward text change the bytes.
 
 ---
 
-In reference mode the engine writes records in one fixed order and keeps every line valid strict JSON across runs,
-including nested mappings, mixed-type collections, and awkward text. The request is a stored reference log byte-stable
-across concurrent and serial runs; the goal is a record sequence and JSON lines unchanged by completion order or container shape.
+A pipeline owner stores reference logs and expects rerunning the same campaign to rewrite the same file, even when results contain nested structures, mixed-type collections, or awkward text. The owner needs the stored lines stable without flattening execution facts into placeholders.
 
-1. Records appear in one fixed order independent of when work finished, so the same run writes the same
-   sequence; two identical runs produce byte-identical files whether work ran concurrently or in series.
-2. Every line is valid JSON and stays stable across runs, including nested mappings, mixed-type
-   collections, and awkward text.
+**The request** is "keep the reference log byte-stable even when results are awkward or work finishes in a different order."
 
-**Evidence.** `packages/flow/tests/test_runlog.py:230` has
-`test_reference_mode_orders_nodes_by_path_and_attempt`; `:55` has
-`test_jsonable_mixed_set_falls_back_to_canonical_order`; `:260` has
-`test_reference_mode_orders_identical_inputs_by_instance`; `packages/flow/tests/test_hardening.py:91`
-has `test_non_finite_floats_are_strict_json` and `:43` has
-`test_surrogate_and_broken_str_results_are_logged`; `packages/flow/tests/test_nested.py:195` has
-`test_fixed_clock_concurrent_fanout_is_byte_stable`; `packages/flow/tests/e2e/test_flows.py:91` has
-`test_the_same_flow_gives_the_same_bytes_twice`.
+**The goal** is a stored reference log whose lines remain the same usable plain data across runs, regardless of when work completed or how a result container was shaped.
 
-The opt-in switch, run pinning, and one-file overwrite are (Keep a run log byte-stable for reference storage) `CP-029`;
-semantic comparison is (Verify two runs executed identically) `CP-025`; nested fan-out byte stability is (Compose nodes — a
-node inside a node) `CP-030`. The pins cover identity, timing, placement, and order, not execution facts; a changed run differs.
+**The observable outcome** is that two identical runs write byte-identical reference files, whether work ran concurrently or in series; unchanged execution facts produce unchanged bytes; repeated submissions of one step remain distinct occurrences; and nested structures, mixed-type collections, and awkward text are recorded reproducibly as parseable plain data. A changed execution fact changes the bytes, and normal runs are not governed by this reproducibility.
+
+1. Two identical runs produce byte-identical reference files whether work ran concurrently or in series.
+2. Every line is valid plain JSON and stays the same across runs, including nested structures, mixed-type collections, and awkward text.
+3. Repeated submissions of one step remain distinct occurrences in the stored log.
+4. A changed input, retry count, or outcome changes the bytes.
+5. Normal runs keep real timing and placement and are not byte-stable.
+
+**Where it fits.** The opt-in reference switch, file replacement, and concurrent-writer refusal are (Keep a run log byte-stable for reference storage) `CP-029`; semantic comparison is (Verify two runs executed identically) `CP-025`; nested fan-out byte stability is (Reuse a sub-workflow as one step) `CP-030`.
+
+**Where it strains.** Reference storage replaces timing, placement, and identity noise, so a changed execution fact changes the file; it never rewrites execution facts. It applies to the reference log the owner opts into, not to normal runs.

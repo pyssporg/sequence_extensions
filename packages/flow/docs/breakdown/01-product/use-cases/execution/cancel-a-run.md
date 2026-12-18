@@ -12,29 +12,24 @@ status: current
 ## Purpose
 
 The operator stopping a long or misconfigured campaign uses this capability to end one run without
-killing the host; without it, only a timeout or process kill stops further work.
+killing the host; without it, only a timeout or killing the host stops further work.
 
 ---
 
-A long or misconfigured campaign can be stopped while it runs, leaving a complete account of where it ended. The request stops
-one run without killing the host; the goal stops new work, skips what has not started, and leaves a complete cancellation record.
+A long or misconfigured campaign can be stopped while it runs, leaving a complete account of where it ended. The operator asks to stop one run while the host keeps running.
 
-1. The run ends as cancelled after the operator asks it to stop; no new task starts, no failed task is
-   retried, and work not started is recorded as skipped.
-2. Late results do not enter the record; in thread mode a running task is not preempted, its result is
-   discarded and its attempt is recorded as cancelled, while a process child is stopped.
-3. One run can be cancelled without cancelling another in the same process; the record is complete when the
-   run returns, names cancellation as the verdict, and cancellation is a normal outcome, not an error.
-4. A hung thread still needs its timeout (`CP-019`), and a hard stop remains outside the engine.
+**The request** is "stop this one run without killing the host process."
 
-**Evidence.** `packages/flow/tests/test_cancellation.py:17` has
-`test_cancel_before_run_returns_cancelled_complete_log` (a pre-set event yields `status="cancelled"`, no error,
-complete log), `test_cancel_during_run_stops_new_work_and_does_not_raise` (a running cancel returns `cancelled` with
-`cancelled` and `skipped` node records), and `test_cancel_affects_only_that_run` (a stopped run leaves another run `ok`).
-The mechanics are `GraphFuture.cancel()`; `packages/futures/tests/test_node_features.py:267` covers late-result discard
-and child kill in `test_cancel_running_thread_discards_late_result_and_cancels_dependent` and
-`test_cancel_running_process_kills_child_and_cancels_dependent` (`:306`).
+**The goal** is to stop new work, skip what has not started, and leave a complete record of the cancellation.
 
-The record the cancellation closes is (Audit a run) `CP-020`; keeping other runs alive is (Run flows concurrently in
-one process) `CP-023`; the shell entry point is in the runner package. A running thread body cannot be interrupted, so
-cancellation takes effect at the next safe point and discards its result; a process child is killed.
+**The observable outcome** is that the run ends as cancelled after the operator asks it to stop. No new task starts, failed work is not retried, unstarted work is recorded as skipped, late results do not enter the record, and other runs in the same process continue. A task already running is not preempted; it finishes and its result is discarded, with its attempt recorded as cancelled. Cancellation is a normal outcome, not an error, and the record is complete when the run returns.
+
+1. After the operator asks to stop, the run ends as cancelled; no new task starts and no failed task is retried.
+2. Work that had not started is recorded as skipped, and late results do not enter the record.
+3. A task already running is not preempted; its attempt is recorded as cancelled and its result is discarded.
+4. Stopping one run leaves other runs in the same process unaffected, and cancellation is not reported as an error.
+5. A hung task still needs its own time limit (Retry, back off, and bound a task) `CP-019`, and a hard stop remains outside the engine.
+
+**Where it fits.** The record the cancellation closes is (Audit a run) `CP-020`; keeping other runs alive is (Run flows concurrently in one process) `CP-023`.
+
+**Where it strains.** A running task is not preempted, so cancellation takes effect at the next safe point and its result is discarded; a hung task still needs its own time limit (Retry, back off, and bound a task) `CP-019`, and a hard stop remains outside the engine.

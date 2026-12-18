@@ -10,7 +10,6 @@ from sequence_extensions.futures.mechanics import normalise_exception
 
 from ..recording.records import Records
 from .attempt import AttemptRecords
-from .cancellation import Cancellation
 from .process import ChildFailure, ChildResult
 
 
@@ -119,7 +118,7 @@ class Finalize:
             cause = None
             returned = state.returned
             if isinstance(returned, GraphFuture):
-                cause = Cancellation.failed_dependency_error(returned)
+                cause = returned.cancellation_cause()
             if cause is None:
                 cause = Finalize.dependency_error_for_node(node, pass_)
             if cause is None and isinstance(exc, concurrent.futures.CancelledError):

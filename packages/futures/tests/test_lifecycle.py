@@ -1,5 +1,8 @@
 """Lifecycle callbacks, argument overrides, and standalone run."""
 
+import threading
+from concurrent.futures import CancelledError
+
 import pytest
 
 from sequence_extensions import GraphFuture, GraphPool
@@ -49,26 +52,87 @@ def test_lifecycle_callbacks_swallow_hook_exceptions():  # CP-089
 
 def test_lifecycle_callbacks_do_not_fire_for_pending_cancelled_node():  # CP-089
     events = []
-    node = GraphFuture(lambda: events.append("body"), on_start=lambda n: events.append("start"))
-    node.cancel()
+    node = GraphFuture(
+        lambda: events.append("body"),
+        on_start=lambda n: events.append("start"),
+        on_end=lambda n: events.append("end"),
+        on_error=lambda n, e: events.append(("error", e)),
+    )
+    assert node.cancel() is True
     assert events == []
 
 
-def test_lifecycle_callbacks_fire_on_end_without_error_when_cancelled_after_start():  # CP-089
+def test_lifecycle_callbacks_fire_start_then_end_when_cancelled_after_start():  # CP-089
+    started = threading.Event()
+    release = threading.Event()
     events = []
 
     def body():
         events.append("body")
-        return 1
+        started.set()
+        release.wait(5)
+        return "late"
 
     node = GraphFuture(
         body,
         on_start=lambda n: events.append("start"),
         on_end=lambda n: events.append("end"),
-        on_error=lambda n, e: events.append("error"),
+        on_error=lambda n, e: events.append(("error", e)),
     )
-    node.cancel()  # before run: no lifecycle at all
+    with GraphPool(max_workers=1) as pool:
+        pool.submit(node)
+        try:
+            assert started.wait(5)
+            assert node.cancel() is True
+            assert node.cancelled() is True
+            assert events == ["start", "body", "end"]
+        finally:
+            release.set()
+    assert events == ["start", "body", "end"]
+
+
+def test_lifecycle_callbacks_do_not_fire_when_dependency_fails():  # CP-089
+    events = []
+
+    def fails():
+        raise RuntimeError("boom")
+
+    with GraphPool(max_workers=2) as pool:
+        failed = GraphFuture(fails)
+        dependent = GraphFuture(
+            lambda value: value,
+            failed,
+            on_start=lambda n: events.append("start"),
+            on_end=lambda n: events.append("end"),
+            on_error=lambda n, e: events.append(("error", e)),
+        )
+        pool.submit(dependent)
+        with pytest.raises(RuntimeError, match="boom"):
+            failed.result(wait_timeout=5)
+        with pytest.raises(CancelledError):
+            dependent.result(wait_timeout=5)
     assert events == []
+
+
+def test_lifecycle_callbacks_fire_again_after_override_and_reset():  # CP-089, CP-092
+    events = []
+    node = GraphFuture(
+        lambda value, factor: value * factor,
+        2,
+        3,
+        on_start=lambda n: events.append("start"),
+        on_end=lambda n: events.append("end"),
+        on_error=lambda n, e: events.append(("error", e)),
+    )
+    with GraphPool(max_workers=1) as pool:
+        assert pool.result(node, wait_timeout=5) == 6
+        assert events == ["start", "end"]
+        node.override(factor=5)
+        assert pool.result(node, wait_timeout=5) == 10
+        assert events == ["start", "end", "start", "end"]
+        node.reset_override("factor")
+        assert pool.result(node, wait_timeout=5) == 6
+    assert events == ["start", "end"] * 3
 
 
 def test_override_arguments_recomputes_dependencies():  # CP-091

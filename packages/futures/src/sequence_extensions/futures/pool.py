@@ -208,7 +208,7 @@ class GraphPool:
                     node._chain_handler = None
 
     def submit_to_executor(self, node: GraphFuture, executor) -> None:
-        """Submit ``node._run`` to ``executor`` (default dispatch hook).
+        """Submit ``node.execute`` to ``executor`` (default dispatch hook).
 
         A subclass overrides this to dispatch work elsewhere (a process, an
         HPC job).  It must settle ``node.future`` exactly once and must not
@@ -216,7 +216,7 @@ class GraphPool:
         :meth:`schedule_node`.  The node's current evaluation epoch is passed
         with the run so a stale queued task cannot execute after invalidation.
         """
-        executor.submit(node._run, node._epoch)
+        executor.submit(node.execute, node._epoch)
 
 
 atexit.register(GraphPool.shutdown_live_pools)

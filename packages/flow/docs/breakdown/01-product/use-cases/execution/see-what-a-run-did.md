@@ -2,7 +2,7 @@
 id: CP-024
 type: capability
 title: See what a run did
-summary: A completed run read back at a glance — per task the attempts, the statuses, and the time spent, plus the run's verdict — without reading raw records
+summary: A finished or failed run reads back as a compact per-step account of what ran, what failed, what never started, and how it ended, with records selectable and plain
 date: 2026-10-14
 status: current
 ---
@@ -11,28 +11,24 @@ status: current
 
 ## Purpose
 
-The engineer asking what a finished or failed run actually did uses this capability to read one
-compact account and select records; without it, the answer is read by hand from every raw attempt.
+The engineer asking what a finished or failed run actually did uses this capability to read one compact account and narrow to records of interest; without it, the answer is read by hand from every raw attempt.
 
 ---
 
-A completed or failed run is read back at a glance — per step the attempts, statuses, and time
-spent, plus the run's verdict — without reading raw records. The request is what actually
-happened: which steps ran how many times, which failed, which never started, and how the run
-ended; the goal is one compact account and selecting records of interest without reading every
-line.
+A finished or failed run is read back at a glance — per step the tries, outcomes, and time spent, plus the run's verdict — without reading every raw record. Sometimes the engineer needs only one step, one location in the step tree, every failure, or one try.
 
-1. One compact account shows per step path the attempts, statuses in order, and time spent, plus
-   the run's verdict; a step that never executed shows as skipped, not as an attempt, and a run
-   that died before its verdict still yields the account of what did happen.
-2. Records of interest — one step, one path, every failure, or a given attempt — can be selected
-   without reading every line; account and selection are plain data, printable, storable, and
-   passable to other tools, and the account summarizes without re-running or repairing anything.
+**The request** is "tell me what actually happened — and let me look at just the records I care about."
 
-**Evidence.** `packages/flow/tests/test_runlog_tools.py:246` covers selection by step, path,
-status, and attempt; per-path account; skipped and interrupted runs; plain-data output; and the
-same over records the engine wrote.
+**The goal** is one compact account of the run plus selection of records of interest without reading every line.
 
-The record itself and its completeness is (Audit a run) `CP-020`; comparing two runs is (Verify
-two runs executed identically) `CP-025`. The account reports what the record holds; it does not
-re-execute a step or repair a missing record.
+**The observable outcome** is that one compact account shows per step how many tries ran, their outcomes in order, and time spent, plus the run's verdict; a step that never executed shows as skipped, not as a try; a run that stopped before its verdict still yields the account of what did happen. Records of interest can be narrowed by step, location, failure, or try; account and selection are plain data; reading and summarizing never re-execute a step or repair a missing record.
+
+1. One compact account reports per step the tries that ran, their outcomes in order, time spent, and the run's verdict.
+2. A step that never executed appears as skipped, not as a try; a run that stopped before its verdict still yields the account of what did happen.
+3. Records of interest can be narrowed by step, location in the step tree, failure, or try without reading every line.
+4. The account and selected records are plain data that can be printed, stored, passed to other tools, or exported.
+5. Reading and summarizing report only what the record holds; they never re-execute a step or repair a missing record.
+
+**Where it fits.** The record itself and its completeness are (Audit a run) `CP-020`; comparing two runs is (Verify two runs executed identically) `CP-025`.
+
+**Where it strains.** The account reports what the record holds; it does not re-execute a step, repair a missing record, or judge whether an outcome was correct. Selection covers recorded facts only; more specialized analysis is external tooling.

@@ -2,7 +2,7 @@
 id: CP-086
 type: capability
 title: See the settable inputs of a flow before a run
-summary: Every settable input on the flow and each step appears with its type, required flag, and default, and a value supplied by another step is not settable
+summary: The operator can see every settable input on the flow and each step with its type, whether it is required, and its default; a value supplied by another step is not settable
 date: 2026-12-15
 status: current
 ---
@@ -11,28 +11,23 @@ status: current
 
 ## Purpose
 
-The operator tuning a campaign uses this capability to see every settable input on the flow and each
-step with its type, required flag, and default; without it, tuning is guessed from code or a failed run.
+The operator tuning a campaign uses this capability to see every settable input on the flow and each step with its type, whether it is required, and its default; without it, tuning is guessed from code or a failed run.
 
 ---
 
-The pre-run plan describes the values feeding the flow and every settable input on the flow and each step
-with its type, whether it is required, and its default; a value supplied by another step is not a settable
-input. The request is what can be tuned on the flow and each step before it runs; the goal is a complete
-input surface with type, required flag, and default, without naming a dependency-supplied value as settable.
+The operator tuning a campaign asks what can be tuned on the flow and each step before it runs. The answer is a complete input surface: every settable input on the flow and each step with its type, whether it is required, and its default; a value supplied by another step is not a settable input.
 
-1. Every settable input on the flow and each step appears in the plan with its type, whether it is
-   required, and its default; a value supplied by another step is not a settable input.
-2. The same flow and inputs give the same input list, as part of the plan owned by (See a flow before it
-   runs) `CP-031`.
+**The request** is "what can I tune on the flow and each step before it runs?"
 
-**Evidence.** `packages/flow/tests/test_plan_document.py:46` has
-`test_export_plan_is_flow_plan_3_without_executor_settings`; `packages/flow/tests/test_plan_document.py:78` has
-`test_export_plan_values_true_keeps_node_values_and_read_only_reasons`; `:139` has
-`test_construct_plan_rejects_unknown_input_node_setting_and_missing_required`;
-`packages/flow/tests/test_plan_schema.py:33` covers published schema validation.
+**The goal** is a complete input surface with each settable input's type, whether it is required, and its default, without naming a dependency-supplied value as settable.
 
-The plan's shape and run-order visibility are (See a flow before it runs) `CP-031`; setting root inputs and
-step policy is (Set a flow's parameters outside the code) `CP-026`; choosing values is (Override an input
-for one node occurrence) `CP-033`. The plan lists settable inputs for the inputs it was given; changing
-inputs can change the shape, and the run record remains the executed truth (See what a run did) `CP-024`.
+**The observable outcome** is that every settable input on the flow and each step appears with its type, whether it is required, and its default; dependency-supplied values are not settable.
+
+1. Every settable input on the flow and each step appears with its type, whether it is required, and its default.
+2. A value supplied by another step is not presented as settable.
+3. The same flow and inputs give the same input list.
+4. The list covers the inputs the plan was given; changing inputs can change the list.
+
+**Where it fits.** The pre-run plan's shape and run order are (See a flow before it runs) `CP-031`; setting root inputs and step policy is (Set a flow's parameters outside the code) `CP-026`; choosing a value is (Override an input for one node occurrence) `CP-033`.
+
+**Where it strains.** The list covers only the inputs the plan was given; changing inputs can change the list, and what a run actually did is (See what a run did) `CP-024`.

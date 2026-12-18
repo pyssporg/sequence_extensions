@@ -17,22 +17,20 @@ running.
 
 ---
 
-Six simulations, each a fraction of a second of work, run at once instead of in series, and the
-run does not return while any of its work is still running. The request is to run six independent
-simulations at once, not in series; the goal keeps each simulation independent and lets the run
-return only when all its work has finished.
+Independent steps inside one run execute at the same time instead of in series, and the run does not return while any of its work is still running.
 
-1. Six parallel 0.15 s steps finish under 0.6 s while the same work in series needs at least
-   0.9 s; each attempt's record names where it ran.
-2. The run returns only after every step it launched has finished; more ready work than can run
-   at once waits, and the run still returns only after all of it finishes.
+**The request** is "run six independent simulations at once, not in series."
 
-**Evidence.** `packages/flow/tests/test_run.py:180` has
-`test_max_workers_bounds_concurrency`; `packages/flow/tests/test_run.py:90` has
-`test_run_drains_pending_fire_and_forget_children`; `packages/flow/tests/test_settle.py:36` has
-`test_fast_slow_and_fire_and_forget_nodes_are_all_drained`; and
-`packages/flow/tests/test_acceptance.py:125` asserts campaign parallelism.
+**The goal** is overlapping independent work while the run returns only after all of it finishes.
 
-The limit on concurrent work is (Bound the concurrency) `CP-021`; dependency ordering is (Order
-dependent tasks — general DAG) `CP-018`. Concurrency is bounded by the caller's limit and one
-machine; work beyond the limit waits in the same run.
+**The observable outcome** is that independent steps overlap and complete together, and the run returns only after every step it launched has finished. More ready work than can run at once waits, and the run still returns only after all of it finishes. Concurrency is bounded by the caller's chosen limit and one machine.
+
+1. Independent steps in one run execute at the same time rather than one after another.
+2. The run returns only after every step it launched has finished, including work started without waiting on its result.
+3. More ready work than can run at once waits and still finishes before the run returns.
+4. Concurrency is bounded by the caller's chosen limit and stays on one machine; work beyond the limit waits in the same run.
+5. Work that depends on another step does not start early; ordering is (Order dependent tasks) `CP-018`.
+
+**Where it fits.** The limit on concurrent work and a shared budget are (Bound the concurrency) `CP-021`; dependency ordering is (Order dependent tasks) `CP-018`; running several flows side by side is (Run flows concurrently in one process) `CP-023`.
+
+**Where it strains.** Concurrency is bounded by the caller's limit and by one machine; work beyond the limit waits in the same run.

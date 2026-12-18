@@ -2,7 +2,7 @@
 id: CP-021
 type: capability
 title: Bound the concurrency
-summary: Concurrent work never exceeds a limit the caller chooses; a caller may instead share one budget that serves several runs without being shut down by any one
+summary: Concurrent work never exceeds a limit the caller chooses; a caller may instead share one budget across several runs, and the budget remains usable after each run
 date: 2026-10-14
 status: current
 ---
@@ -17,21 +17,20 @@ caller-owned budget is left unusable.
 
 ---
 
-Concurrent steps never exceed a limit the caller chooses, and a caller may instead bring one
-shared budget serving several runs and staying usable after each. The request is not to exceed the
-eight simulators the licence allows; the goal is to cap concurrent steps at a caller-chosen limit
-and keep a caller-supplied shared budget usable across runs.
+Concurrent steps never exceed a limit the caller chooses. A caller may instead bring one shared budget that serves several runs and remains usable after each run, including after a failure.
 
-1. A limit of one serializes two 0.1 s steps to at least 0.2 s; a higher limit lets that many
-   ready steps run at once and never more.
-2. Two runs in sequence share one caller-supplied budget, which neither run shuts down; a failed
-   run still leaves it usable, and sharing means runs contend for the same limit.
-3. A budget value the run cannot use is rejected before any step runs.
+**The request** is "never run more than the eight simulators my licence allows, and share one budget across runs when I choose."
 
-**Evidence.** `packages/flow/tests/test_run.py:180` has `test_max_workers_bounds_concurrency`,
-`:361` has `test_caller_owned_pool_is_reused_not_closed`, and `:155` has
-`test_failure_cancels_pending_nodes_on_owned_pool`; `packages/flow/tests/test_options.py:20` has
-`test_executor_validation` for the rejection before a run.
+**The goal** is to cap concurrent steps at a caller-chosen limit and keep a caller-supplied shared budget usable across runs.
 
-Independent tasks running at the same time is (Run independent tasks concurrently) `CP-017`. A
-hard limit chosen too low serializes work, and runs that share one budget compete for it.
+**The observable outcome** is that no more than the chosen limit of ready steps run at once, and a higher limit lets that many run together. Two runs sharing one budget contend for the same limit, and a run leaves the shared budget usable for later runs; a failed run also leaves it usable. A limit the run cannot use is rejected before any step runs.
+
+1. A limit of one runs ready steps one at a time; a higher limit lets that many ready steps run at once and never more.
+2. With a shared budget, runs contend for the same limit, and a run leaves the shared budget usable for later runs.
+3. A failed run leaves a caller-supplied shared budget usable for a later run.
+4. A limit the run cannot use is rejected before any step starts.
+5. Concurrency is bounded within one machine; a limit chosen too low serializes work, and runs sharing one budget compete for it.
+
+**Where it fits.** Independent tasks running at the same time is (Run independent tasks concurrently) `CP-017`; sharing a budget across concurrent runs is (Run flows concurrently in one process) `CP-023`.
+
+**Where it strains.** A hard limit chosen too low serializes work, runs sharing one budget compete for it, and a limit stays within one machine.

@@ -104,6 +104,29 @@ class Traversal:
         order = Traversal.iter_postorder(root_nodes, Traversal.graph_dependencies)
         return {node: Traversal.graph_dependencies(node) for node in order}
 
+    @staticmethod
+    def validate(roots, dependencies=None) -> None:
+        """Raise ``CycleError`` when the graph reachable from ``roots`` is cyclic.
+
+        With no ``dependencies``, walks the declared ``GraphFuture``
+        dependencies of ``roots`` (a single GraphFuture or an iterable of
+        roots); plain futures and other values are omitted because they are
+        leaves.  With a caller ``dependencies`` callable, walks arbitrary
+        nodes using that callable exactly like :func:`iter_postorder` (pass an
+        iterable of roots, or a single non-iterable node).  Nothing is
+        executed, scheduled, or mutated.
+        """
+        deps_of = Traversal.graph_dependencies if dependencies is None else dependencies
+        if isinstance(roots, GraphFuture):
+            root_nodes = [roots]
+        elif dependencies is not None and not hasattr(roots, "__iter__"):
+            root_nodes = [roots]
+        else:
+            root_nodes = roots
+        for _ in Traversal.iter_postorder(root_nodes, deps_of):
+            pass
+
 
 GraphFuture.iter_postorder = staticmethod(Traversal.iter_postorder)
 GraphFuture.dependency_graph = staticmethod(Traversal.dependency_graph)
+GraphFuture.validate = staticmethod(Traversal.validate)

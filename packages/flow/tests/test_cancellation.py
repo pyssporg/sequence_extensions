@@ -117,7 +117,6 @@ def test_run_after_timed_out_node_still_works(tmp_path):
 def test_failed_dependency_error_walks_plain_futures_and_skips_non_futures():
     import concurrent.futures
 
-    from sequence_extensions.flow._internal.execution.cancellation import Cancellation
     from sequence_extensions.futures import GraphFuture
 
     cause = ValueError("root cause")
@@ -125,13 +124,12 @@ def test_failed_dependency_error_walks_plain_futures_and_skips_non_futures():
     failing.set_exception(cause)
     outer = GraphFuture(lambda: None)
     outer.dependencies = [42, failing]
-    assert Cancellation.failed_dependency_error(outer) is cause
+    assert outer.cancellation_cause() is cause
 
 
 def test_failed_dependency_error_descends_cancelled_graph_and_dedupes_seen():
     import concurrent.futures
 
-    from sequence_extensions.flow._internal.execution.cancellation import Cancellation
     from sequence_extensions.futures import GraphFuture
 
     pending = concurrent.futures.Future()
@@ -155,8 +153,8 @@ def test_failed_dependency_error_descends_cancelled_graph_and_dedupes_seen():
         cancelled_plain,
         cancelled_graph,
     ]
-    assert Cancellation.failed_dependency_error(outer) is deep_cause
+    assert outer.cancellation_cause() is deep_cause
 
     quiet = GraphFuture(lambda: None)
     quiet.dependencies = [pending, success, cancelled_plain]
-    assert Cancellation.failed_dependency_error(quiet) is None
+    assert quiet.cancellation_cause() is None

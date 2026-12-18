@@ -2,7 +2,7 @@
 id: CP-077
 type: capability
 title: Identify one occurrence among repeats
-summary: A repeated submission is told apart by its 1-based instance within one name and path, so each result or failure lands on the occurrence that produced it
+summary: Repeated submissions of one step are told apart by a stable identity matched to the submission, not by record order
 date: 2026-12-14
 status: current
 ---
@@ -11,30 +11,24 @@ status: current
 
 ## Purpose
 
-The engineer reading a fan-out's results uses this capability to map each result or failure to the
-occurrence that produced it; without it, repeated submissions of one name collapse into one
-indistinguishable record.
+The engineer reading a fan-out's results uses this capability to map each result or failure to the occurrence that produced it; without it, repeated submissions of one name collapse into one indistinguishable record.
 
 ---
 
-A fan-out submits the same node name many times; the reader maps each result and failure to its
-occurrence by `instance`, the 1-based position among submissions sharing `(node, path)`, beside `path`
-and `attempt`. The request asks which repeated submission produced the result or failure; the goal
-gives every occurrence a stable identity matched to its submission, not record order.
+A fan-out submits the same step name many times, and the engineer reading the results needs to know which submission produced each result or failure even when work finishes out of order. Repeated submissions must not collapse into one entry.
 
-1. Every record for a submitted node carries its `path`, `instance`, and `attempt`, with `instance`
-   1-based among submissions sharing `(node, path)`.
-2. Three submissions of one name under one path carry `instance` 1, 2, and 3 in submission order.
-3. A retried occurrence keeps one `instance` and advances `attempt`; the two attempts remain one occurrence.
-4. The same name under different `path`s is told apart by `path`; an `instance` alone does not
-   distinguish them.
+**The request** is "tell me which repeated submission produced this result or failure."
 
-**Evidence.** `packages/flow/tests/test_run.py:253` has
-`test_dependencies_instances_and_skips_keep_identity`, where two `make` submissions carry instances 1
-and 2, the join's dependencies name both, and a skipped child keeps instance 1 and its dependency
-identity; `packages/flow/tests/test_acceptance.py:184` has a retried case keeping instance 3 across
-both attempts and dependency entries naming instances 5 and 3.
+**The goal** is that every submitted occurrence has a stable identity matched to its submission, not to record order.
 
-The complete record is (Audit a run) `CP-020`; the policy each occurrence ran under is (See the policy
-an attempt actually used) `CP-078`; failed paths are (Read the failure set of a run) `CP-079`; identity
-limits are (Match a result or failure to its occurrence) `CP-081`.
+**The observable outcome** is that each submission gets a distinct stable identity; a retry of one occurrence keeps that occurrence's identity; the same step name under different parents stays distinct; and each result or failure lands on the occurrence that produced it.
+
+1. Every submitted occurrence is distinct from its repeated siblings, and its identity does not change when results finish or are written out of order.
+2. A retried occurrence keeps one identity across its tries, so retries are not mistaken for new occurrences.
+3. Occurrences of the same step name under different parents remain distinct; ignoring the parent pairs the wrong occurrences.
+4. Each result or failure is attributed to the occurrence the engine submitted; the record does not label the caller's payload with that identity.
+5. Identity stays stable in reference storage as well, where arrival timing is removed.
+
+**Where it fits.** The complete record is (Audit a run) `CP-020`; the policy each occurrence ran under is (See the policy an attempt actually used) `CP-078`; failed work is (Read the failure set of a run) `CP-079`; matching results and failures to occurrences is (Match a result or failure to its occurrence) `CP-081`.
+
+**Where it strains.** The identity names the occurrence the engine submitted, not the caller's payload. Parent context is part of the identity, so a reader that ignores it pairs the wrong occurrences.

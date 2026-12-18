@@ -2,7 +2,7 @@
 id: CP-026
 type: capability
 title: Set a flow's parameters outside the code
-summary: Root input values and per-step policy live in one plan document; explicit values in code keep winning, plan policy overrides policy written in code, and the document starts the run without a code edit
+summary: A run's root inputs and per-step retry, backoff, and timeout are set outside the code; outside policy beats step policy, explicit code values win, and the run starts without a code edit
 date: 2026-10-16
 status: current
 ---
@@ -11,30 +11,24 @@ status: current
 
 ## Purpose
 
-The operator tuning tonight's campaign without a Python edit uses this capability to set root inputs
-and per-step policy in one document; without it, every change requires a code edit and a redeploy.
+The operator tuning tonight's campaign without a Python edit uses this capability to set root inputs and per-step policy in one external plan; without it, every change requires a code edit and a redeploy.
 
 ---
 
-Root input values and per-step policy live in one plan document that starts the run without a code
-change, while explicit values keep winning and plan policy overrides policy written in code; execution
-settings — pool, worker count, log location, summary, and reference clock — stay on the executor in code.
-The request is to tune retries, backoff, timeout, and the root's inputs without editing Python; the goal
-keeps explicit code values winning while plan per-step policy is the supported override.
+The operator needs to change root inputs and per-step retry, backoff, and timeout without editing Python. One plan outside the code carries those values while explicit code values keep winning and the supporting code keeps the final say over what it binds.
 
-1. One plan document carries the root inputs with values and each step's concrete retry, backoff, and
-   timeout policy — three concrete fields, no run-level policy, and no executor settings.
-2. A plan's step policy beats policy written in code, while explicit values in code keep winning and the
-   built-in default fills the rest; the document starts the run with no process-wide configuration and no
-   import-order constraint.
+**The request** is "tune retries, backoff, timeout, and the root's inputs without editing Python."
+
+**The goal** is an external plan that starts the run with tuned values and no code edit, where policy supplied outside the code beats policy declared on the step, explicit parameter values in code cannot be overridden, and invalid input, step, or setting is rejected before execution.
+
+**The observable outcome** is that one plan carries the root input values and each step's retry, backoff, and timeout policy; policy supplied outside the code beats policy declared on the step; explicit parameter values in code keep winning and the built-in default fills the rest; an unknown input, step, or setting is rejected before execution naming what the run cannot use; and the plan starts the run without editing the campaign's source.
+
+1. Root input values and each step's retry, backoff, and timeout are set in one external plan without editing Python.
+2. Policy supplied outside the code beats policy declared on the step, while a parameter value the code binds explicitly cannot be overridden and a built-in default fills the rest.
 3. An unknown input, step, or setting is rejected before execution, naming what the run cannot use.
-4. The document does not choose which flow to run and does not carry executor settings — pool, worker
-   count, log, summary, or reference clock; both stay in code, and a value the flow binds explicitly cannot be overridden.
+4. The plan starts the run without editing the campaign's source.
+5. The plan does not choose which flow to run and does not control the execution environment; those choices stay with the code that starts the run.
 
-**Evidence.** `packages/flow/tests/test_plan_document.py:46`, `packages/flow/tests/test_options.py:20`,
-and `packages/runner/tests/test_runner.py:154` cover the document, executor settings, and runner.
+**Where it fits.** The plan's shape and per-step policy are (See a flow before it runs) `CP-031`; its root input surface is (See the settable inputs of a flow before a run) `CP-086`; flow selection is external to the document, in the runner package's shell application. The decision to keep execution-environment settings outside the document is recorded in the product-wide decision archive.
 
-The plan's shape and per-step policy are (See a flow before it runs) `CP-031`; its root input surface is
-(See the settable inputs of a flow before a run) `CP-086`; flow selection is external to the document, in
-the runner package's shell entry point. The run-options decision and its alternatives are recorded in the
-product-wide decision archive.
+**Where it strains.** Parameter values the code binds explicitly cannot be overridden, and the plan neither chooses the flow nor controls the execution environment. Only retry, backoff, and timeout policy is set per step; there is no run-level policy control.

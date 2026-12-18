@@ -2,7 +2,7 @@
 id: CP-028
 type: capability
 title: Start runs from a shell or pipeline
-summary: The flow-runner shell application starts flows from Make, CI, cron, and batch scripts over the core library — choose the plan and flow, branch on the outcome, keep the run log as the artifact
+summary: A pipeline owner can start a selected flow from a shell or batch job without a driver script, branch on the process outcome, and keep the complete run log as the artifact
 date: 2026-10-16
 status: current
 ---
@@ -19,18 +19,16 @@ A Makefile, CI job, cron entry, or batch script starts a flow without a driver s
 
 **The request** is "start this flow from the shell, with no driver script per run."
 
-**The goal** is to let one plan document per environment or variant carry the inputs and step policy, while the pipeline still decides which code, which plan, and which flow apply, so a variant is a different plan and not a different flow.
+**The goal** is to let one plan per environment or variant carry the inputs and step policy, while the pipeline still decides which code, which plan, and which flow apply, so a variant is a different plan and not a different flow.
 
-**The observable outcome** is that the pipeline starts the selected flow from a plan, gets the run's verdict when the process ends, and finds a complete run log where it asked for one.
+**The observable outcome** is that the pipeline starts the selected flow from a plan, gets the run's verdict when the process ends, can branch on success, a failed run, or a usage or configuration error before any step ran, and finds a complete run log where it asked for one.
 
-1. The plan supplies the flow's inputs, so a variant is a different plan with no code change.
+1. The plan supplies the flow's inputs and step policy, so a variant is a different plan with no code change.
 2. The process outcome tells the pipeline success, a failed run, or a usage or configuration error before any step ran.
-3. Listing the flows in the code needs no plan, and naming one flow is enough when the code holds several.
-4. A plan that is unreadable, in the wrong format, or does not fit the flow, or an unknown flow, stops before any step runs and is reported as a configuration error.
-5. On exit, the run's verdict and the log location are reported, and the run log is complete.
+3. The shell selects the required flow by name, runs automatically when the code holds one flow, and lists available flows without a plan.
+4. A plan that is unreadable, in the wrong format, or does not fit the flow, a missing required input, or an unknown flow stops before any step runs and is reported as a configuration error.
+5. On exit, the run's verdict and the log location are reported, and a complete run log is available where asked for.
 
-**The evidence** is `packages/runner/tests/test_runner.py:104`.
+**Where it fits.** The plan's inputs and policy are the flow package's (Set a flow's parameters outside the code) capability; the plan's shape before a run is its (See a flow before it runs) capability; launching from a host program is (Run a flow from a host program) `CP-057` and embedding the engine is its (Embed the engine in a host application) capability; the complete run record is its (Audit a run) capability.
 
-**Where it fits.** Plan format, precedence, and inputs are the engine's parameter-outside-code contract; embedding as a library is the engine's host-application contract.
-
-**Where it strains.** It starts a run on the machine where the command is typed; it does not itself reach HPC.
+**Where it strains.** It starts a local run on the machine where the command is typed and reads plans carrying plain data; it does not itself reach HPC, and runs needing live objects or process workers use a host program or a recipe.

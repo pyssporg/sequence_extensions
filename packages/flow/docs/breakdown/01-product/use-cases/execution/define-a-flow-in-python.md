@@ -11,29 +11,24 @@ status: current
 
 ## Purpose
 
-The engineer authoring a sweep campaign uses this capability to express it as ordinary Python
-functions and calls; without it, the campaign needs a schema, a registry, or XML.
+The engineer authoring a sweep campaign uses this capability to express it as ordinary Python functions and calls; without it, the campaign needs a schema, a registry, or XML.
 
 ---
 
-An engineer authors a sweep campaign as ordinary Python, discovering cases, simulating each,
-and aggregating one verdict. The request is to define the campaign in the language the work is
-written in; the goal is a module as workflow and functions as actions, with no schema, registry,
-or XML, and a step runnable alone outside any campaign like any other function.
+An engineer authors a sweep campaign as ordinary Python: discovering cases, simulating each, and aggregating one verdict. The engineer wants the campaign in the language the work is written in, with each step also runnable alone like any other function.
 
-1. The engineer discovers cases, simulates each, and aggregates one verdict in ordinary Python
-   functions, calls, and returns, with no schema, registry, or XML.
-2. Running the campaign returns its own result and leaves the run's record; a function used
-   alone still returns its value and leaves no record.
-3. An impossible policy choice is rejected before any run starts, naming the choice.
-4. The campaign is Python; a schema, registry, or XML form is out of scope.
+**The request** is "define the campaign in the language the work is written in."
 
-**Evidence.** `packages/flow/tests/test_node.py:15` covers how a step is declared, a function
-run alone, and invalid policy; `packages/flow/tests/test_run.py:44` covers run identity,
-return value, and default record; `packages/flow/tests/test_acceptance.py:107` covers the
-campaign end to end.
+**The goal** is a module as workflow and functions as actions, with no schema, registry, or XML, and every step runnable alone outside any campaign.
 
-Its steps are (Run independent tasks concurrently) `CP-017`; retry and wall-budget policy is
-(Retry, back off, and bound a task) `CP-019`; the record is (Audit a run) `CP-020`; same code
-and inputs executing the same way is (Verify two runs executed identically) `CP-025`. A
-campaign is Python; no schema, registry, or XML form is offered.
+**The observable outcome** is that the engineer discovers cases, simulates each, and aggregates one verdict in ordinary Python functions, calls, and returns; running the campaign returns its own result and leaves the run's record; a function used alone still returns its value and leaves no record; an impossible policy choice is rejected before any run starts, naming the choice. The campaign is Python; external workflow descriptions are outside this capability.
+
+1. Cases are discovered, simulated, and aggregated into one verdict in ordinary Python functions, calls, and returns, with no schema, registry, or XML.
+2. Running the campaign returns its own result and leaves the run's complete record.
+3. A step function used alone still returns its value and leaves no record.
+4. An impossible policy choice is rejected before any run starts, naming the choice.
+5. The campaign is Python; a schema, registry, or XML form is out of scope.
+
+**Where it fits.** Its steps are (Run independent tasks concurrently) `CP-017`; retry and wall-budget policy is (Retry, back off, and bound a task) `CP-019`; the record is (Audit a run) `CP-020`; same code and inputs executing the same way is (Verify two runs executed identically) `CP-025`.
+
+**Where it strains.** A campaign is Python; no schema, registry, or XML form is offered. Policy impossibility fails at declaration before work starts.

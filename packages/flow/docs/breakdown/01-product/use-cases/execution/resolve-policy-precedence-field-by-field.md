@@ -1,38 +1,36 @@
 ---
 id: CP-084
 type: capability
-title: Resolve policy precedence field by field
-summary: Code override outranks plan policy, then node keywords, then built-in defaults field by field, and a loaded plan supplies all three fields
+title: Know which policy setting wins
+summary: Explicit code outranks an external plan, which outranks the step's own declaration, which outranks the built-in default, separately for retry count, pause, and time limit
 date: 2026-12-15
 status: current
 ---
 
-# Resolve policy precedence field by field
+# Know which policy setting wins
 
 ## Purpose
 
-The engineer overriding policy for one attempt uses this capability to know the precedence order field
-by field and why a plan supplies all three fields; without it, a code or plan override is read as the
-wrong source.
+The engineer setting a step's policy from both code and an external plan uses this capability to
+know which setting wins for each value; without it, a plan value and a code value are attributed to
+the wrong origin.
 
 ---
 
-Policy precedence is field by field: an explicit code override outranks plan policy, which outranks an
-`@node` keyword, which outranks the built-in default, and a loaded plan supplies a concrete value for
-all three fields. The request is which layer won for each policy field on this attempt; the goal is
-knowing why each effective field has its value and source when code and plan both describe the step.
+When code, an external plan, and a step's own declaration all describe the same step, the engineer needs to know which value each attempt actually uses. The order is explicit code first, then the external plan, then the step's own declaration, then the built-in default, applied separately to retry count, pause, and time limit.
 
-1. Precedence is explicit code override over plan policy over explicit `@node` keyword over the
-   built-in default; a code override is field-level, and below it `@node` keywords resolve field by
-   field, so one attempt can mix sources, and a plan-loaded node reports `plan` for every field a code
-   override does not outrank.
-2. A plan carries a concrete value for all three fields, so changing one field in the plan document
-   reports `plan` for all three; a code override can then outrank individual fields.
+**The request** is "when code and the plan both set a step's policy, which value wins for this attempt?"
 
-**Evidence.** `packages/flow/tests/test_run.py:210` has `test_node_policy_records_values_and_sources`,
-where a plan-loaded node's timeout reports `plan`; `packages/flow/tests/test_plan_document.py:262` has
-`test_plan_loaded_policy_and_override_precedence`, asserting `policy.source.retries == "plan"` after
-loading a plan.
+**The goal** is to predict the effective retry count, pause, and time limit and see which origin won for each value.
 
-The record showing effective policy and source is (See the policy an attempt actually used) `CP-078`;
-the plan override outranking code policy is (Set a flow's parameters outside the code) `CP-026`.
+**The observable outcome** is that explicit code outranks the plan, the plan outranks the step's own declaration, and the declaration outranks the built-in default, value by value. Because the order applies to each value separately, one attempt can mix origins. A loaded plan supplies a concrete value for all three settings, so once a plan is loaded all three come from the plan unless explicit code outranks an individual value. The record reflects the winning origin for each value.
+
+1. An explicit code setting for one value wins over the plan while the other values keep the plan's settings.
+2. A plan value wins over the step's own declaration, and the step declaration wins over the built-in default.
+3. A loaded plan supplies concrete values for retry count, pause, and time limit; changing one in the plan makes all three plan-supplied unless code overrides one.
+4. One attempt may show mixed origins, with each value attributed to the layer that won.
+5. Precedence is decided before the run, so the record matches the value the attempt used.
+
+**Where it fits.** The effective policy shown per attempt is (See the policy an attempt actually used) `CP-078`; tuning without editing code is (Set a flow's parameters outside the code) `CP-026`.
+
+**Where it strains.** A plan supplies concrete values for all three settings, so editing one plan setting changes the reported origin of all three unless code outranks individual values; an origin names where a value came from, not the caller's intent.

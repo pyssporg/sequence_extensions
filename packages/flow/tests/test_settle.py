@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
 from sequence_extensions.flow import FlowExecutor, RunLog, node
+from sequence_extensions.futures import GraphPool
 
 
 def _node_records(log):
@@ -94,3 +97,51 @@ def test_graph_records_match_written_log(tmp_path):
         graph = flow.construct(root)
         run = flow.run(graph)
     assert graph.records == RunLog.records(run.log)
+
+
+def test_dispatch_failure_settles_child_future(tmp_path):
+    class FailingDispatchPool(GraphPool):
+        def submit(self, graph_future):
+            if graph_future.name == "child":
+                raise RuntimeError("dispatch broke")
+            return super().submit(graph_future)
+
+    @node
+    def child():
+        return 1
+
+    @node
+    def root():
+        child.submit()
+        return "ok"
+
+    with FailingDispatchPool(max_workers=1) as pool:
+        with FlowExecutor(pool=pool, log=tmp_path) as flow:
+            run = flow.run(flow.construct(root))
+    assert run.status == "ok" and run.result == "ok"
+    records = RunLog.records(run.log)
+    child_rec = next(r for r in records if r.get("node") == "child")
+    assert child_rec["status"] == "skipped"
+    assert child_rec["reason"] == "dispatch failed"
+    assert child_rec["error"]["message"] == "dispatch broke"
+
+
+def test_returned_future_timeout_settles_pending_node(tmp_path):
+    @node
+    def slow():
+        time.sleep(0.3)
+        return 1
+
+    @node(timeout=0.05)
+    def root():
+        return slow.submit()
+
+    with FlowExecutor(max_workers=1, log=tmp_path) as flow:
+        with pytest.raises(TimeoutError):
+            flow.run(flow.construct(root))
+    records = RunLog.records(next(tmp_path.glob("*.jsonl")))
+    root_rec = next(
+        r for r in records if r["record"] == "node" and r.get("node") == "root"
+    )
+    assert root_rec["status"] == "timeout"
+    assert root_rec["error"]["type"] == "TimeoutError"
