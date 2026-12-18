@@ -131,7 +131,7 @@ def test_pending_returned_plain_future_does_not_occupy_worker():  # CP-066
         assert future.result(timeout=2) == 7
 
 
-def test_returned_future_failure_surfaces_with_identity_and_cancels_dependent():  # CP-066, CP-076
+def test_returned_future_failure_surfaces_with_identity_and_cancels_dependent():  # CP-066, CP-076, CP-105
     error = ValueError("inner failure")
     returned = []
 

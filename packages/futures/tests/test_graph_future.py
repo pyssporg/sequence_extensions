@@ -657,7 +657,7 @@ def test_cancellation_is_transitive_across_a_chain():  # CP-076
     assert ran == []
 
 
-def test_cancellation_cause_returns_direct_failed_dependency_exception():  # CP-076
+def test_cancellation_cause_returns_direct_failed_dependency_exception():  # CP-105
     """The nearest failed dependency's exception object is the cause."""
     error = RuntimeError("boom")
     failed = GraphFuture(lambda: 1)
@@ -667,7 +667,7 @@ def test_cancellation_cause_returns_direct_failed_dependency_exception():  # CP-
     assert dependent.dependencies == [failed]
 
 
-def test_cancellation_cause_reads_plain_future_dependencies():  # CP-076
+def test_cancellation_cause_reads_plain_future_dependencies():  # CP-105
     """Plain futures are leaves: a failed one is a cause, a cancelled one is not."""
     error = RuntimeError("plain boom")
     failed = Future()
@@ -685,7 +685,7 @@ def test_cancellation_cause_reads_plain_future_dependencies():  # CP-076
     assert mixed.cancellation_cause() is error
 
 
-def test_cancellation_cause_descends_through_cancelled_graph_chain():  # CP-076
+def test_cancellation_cause_descends_through_cancelled_graph_chain():  # CP-105
     """A cancelled dependency is descended through and duplicates are visited once."""
     error = RuntimeError("root boom")
     leaf = GraphFuture(lambda: 1)
@@ -699,7 +699,7 @@ def test_cancellation_cause_descends_through_cancelled_graph_chain():  # CP-076
     assert top.cancellation_cause() is error
 
 
-def test_cancellation_cause_skips_pending_and_successful_dependencies():  # CP-076
+def test_cancellation_cause_skips_pending_and_successful_dependencies():  # CP-105
     """Pending and successful dependencies are skipped without mutation."""
     pending_graph = GraphFuture(lambda: 1)
     success_graph = GraphFuture(lambda: 1)
@@ -720,7 +720,7 @@ def test_cancellation_cause_skips_pending_and_successful_dependencies():  # CP-0
     assert node.cancellation_cause() is error
 
 
-def test_cancellation_cause_is_none_without_a_failed_dependency():  # CP-076
+def test_cancellation_cause_is_none_without_a_failed_dependency():  # CP-105
     """No failed dependency behind the node means no cause."""
     node = GraphFuture(lambda: 1)
     assert node.cancellation_cause() is None
