@@ -77,6 +77,29 @@ def _kills_its_worker(x):
     os._exit(1)
 
 
+def _double_value(x):
+    return x * 2
+
+
+@node(retries=0)
+def _spawns_a_pool(values):
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(max_workers=1) as pool:
+        return list(pool.map(_double_value, values))
+
+
+def test_process_worker_can_spawn_its_own_process_pool(tmp_path):
+    # Regression: a grid-sweep node spawns nested workers from its own pool.
+    @node
+    def campaign():
+        return _spawns_a_pool.submit([1, 2, 3])
+
+    with FlowExecutor(process_workers=1, log=tmp_path) as flow:
+        run = flow.run(flow.construct(campaign))
+    assert run.result == [2, 4, 6]
+
+
 def test_process_results_records_and_workers(tmp_path):
     @node
     def campaign():

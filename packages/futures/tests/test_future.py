@@ -60,6 +60,17 @@ def _mark_and_exit_child(marker):
     os._exit(1)
 
 
+def _triple(x):
+    return x * 3
+
+
+def _nested_pool_triples(values):
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(max_workers=1) as pool:
+        return list(pool.map(_triple, values))
+
+
 def test_direct_run_returns_exact_raw_result_and_does_not_resolve_returned_work():
     # CP-093
     inner = RecursiveFuture(lambda: 2)
@@ -354,6 +365,12 @@ def test_process_mode_success_and_future_return_rejection(tmp_path):
     returner = RecursiveFuture(_return_future, process=True)
     with pytest.raises(TypeError):
         returner.run()
+
+
+def test_process_step_can_spawn_a_nested_process_pool():
+    # Regression: a daemonic attempt child forbids nested pools (grid sweep).
+    node = RecursiveFuture(_nested_pool_triples, [1, 2, 3], process=True)
+    assert node.run() == [3, 6, 9]
 
 
 def test_process_timeout_kills_child(tmp_path):

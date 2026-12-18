@@ -45,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Nested process pools from a process step.** A process-mode attempt child is
+  non-daemonic, so a step body (for example a grid-sweep node) can spawn its own
+  process pool instead of failing with `daemonic processes are not allowed to
+  have children`.
 - **Busy rejection and plain-future cycles.** Busy rejection reached through
   returned work releases the triggering step claim; a cycle in plain-future
   dependency chains surfaces `CycleError` instead of cancelling the dependent.

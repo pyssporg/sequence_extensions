@@ -98,7 +98,8 @@ def _process_attempt(step, execution, args, kwargs, policy, attempt_number):
     proc = SPAWN.Process(
         target=ChildProcess.child_entry,
         args=(sender, step.function, args, kwargs),
-        daemon=True,
+        # Non-daemonic so a step body (e.g. a grid sweep) may spawn its own pool.
+        daemon=False,
     )
     try:
         proc.start()
