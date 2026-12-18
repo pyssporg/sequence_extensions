@@ -4,6 +4,7 @@ import concurrent.futures
 import multiprocessing
 import pickle
 
+from .core import FutureBase
 from .outcome import normalise_exception
 
 SPAWN = multiprocessing.get_context("spawn")
@@ -37,9 +38,7 @@ class ChildProcess:
     def child_entry(conn, fn, args, kwargs) -> None:
         try:
             value = fn(*args, **kwargs)
-            from ..recursive_future import RecursiveFuture
-
-            if isinstance(value, (RecursiveFuture, concurrent.futures.Future)):
+            if isinstance(value, (FutureBase, concurrent.futures.Future)):
                 raise TypeError(
                     "a step body run in process mode must return a picklable value, not a future"
                 )

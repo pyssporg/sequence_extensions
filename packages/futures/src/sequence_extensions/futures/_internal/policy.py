@@ -14,25 +14,25 @@ class AttemptPolicy:
     on_attempt: Callable[[int, str, BaseException | None, float], None] | None = None
 
     @staticmethod
-    def is_number(value) -> bool:
+    def _is_number(value) -> bool:
         return not isinstance(value, bool) and isinstance(value, (int, float))
 
     @staticmethod
-    def positive_or_none(value, name):
+    def _positive_or_none(value, name):
         if value is None:
             return None
-        if not AttemptPolicy.is_number(value) or not 0 < value < float("inf"):
+        if not AttemptPolicy._is_number(value) or not 0 < value < float("inf"):
             raise ValueError(f"{name} must be a positive number or None, got {value!r}")
         return float(value)
 
     @staticmethod
-    def non_negative(value, name):
-        if not AttemptPolicy.is_number(value) or not 0 <= value < float("inf"):
+    def _non_negative(value, name):
+        if not AttemptPolicy._is_number(value) or not 0 <= value < float("inf"):
             raise ValueError(f"{name} must be a non-negative number, got {value!r}")
         return float(value)
 
     @staticmethod
-    def validate_retries(value):
+    def _validate_retries(value):
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise ValueError(f"retries must be a non-negative integer, got {value!r}")
         return value
@@ -52,10 +52,12 @@ class AttemptPolicy:
         )
 
     def __post_init__(self):
-        object.__setattr__(self, "timeout", AttemptPolicy.positive_or_none(self.timeout, "timeout"))
-        object.__setattr__(self, "retries", AttemptPolicy.validate_retries(self.retries))
         object.__setattr__(
-            self, "retry_delay", AttemptPolicy.non_negative(self.retry_delay, "retry_delay")
+            self, "timeout", AttemptPolicy._positive_or_none(self.timeout, "timeout")
+        )
+        object.__setattr__(self, "retries", AttemptPolicy._validate_retries(self.retries))
+        object.__setattr__(
+            self, "retry_delay", AttemptPolicy._non_negative(self.retry_delay, "retry_delay")
         )
         if self.on_attempt is not None and not callable(self.on_attempt):
             raise TypeError(f"on_attempt must be callable, got {type(self.on_attempt).__name__}")

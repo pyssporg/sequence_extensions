@@ -4,8 +4,12 @@ import json
 from dataclasses import dataclass
 from typing import Literal
 
+from ._internal.core import FailureOrigin
 from ._internal.errors import CycleError
 from .recursive_future import RecursiveFuture
+
+# Preserve the public module path of the shared internal type.
+FailureOrigin.__module__ = __name__
 
 __all__ = [
     "CycleError",
@@ -76,14 +80,6 @@ def dependency_graph(roots):
     root_nodes = _as_roots(roots)
     order = iter_postorder(root_nodes, _graph_dependencies)
     return {node: _graph_dependencies(node) for node in order}
-
-
-@dataclass(frozen=True)
-class FailureOrigin:
-    """The failed step and error that caused a dependent's cancellation."""
-
-    step: RecursiveFuture
-    error: BaseException
 
 
 @dataclass(frozen=True)

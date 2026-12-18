@@ -153,3 +153,45 @@ No open design decisions remain.
 - Busy-step rejection is evaluated only when the step is reached; a rejected evaluation may have already settled independent work, which remains settled.
 - Direct `run()` is intentionally unclaimed and may overlap a pool evaluation of the same step; commit guards must prevent stale direct outcomes from overwriting newer state.
 - Flow's dispatch-failure and returned-work timeout cases had no public future equivalent; keep them as flow-level outcomes, not hidden settlement mutations.
+
+## Post-Implementation Evaluation
+
+Status: initial overhaul complete and verified; follow-up internal restructure candidates recorded, not started.
+
+Evidence:
+- Full workspace suite: `612 passed`; engine coverage `91.45%` (target 90%); `ruff check packages tests` clean; `git diff --check` clean.
+- Futures package tests: 46 tests covering all 17 active use cases; package-level coverage is thinner in internals: `_internal/arguments.py` 59%, `recursive_pool.py` 77%, `_internal/engine.py` 86%, `recursive_graph.py` 88%.
+- Architecture-health proxy report on `packages/futures/src`: 2 components (`futures`, `futures/_internal`), `entanglement_ratio: 1.0`, `components_in_cycles: 2` — an AST import-level cycle caused by `_internal/child.py:40` lazily importing public `RecursiveFuture` (not a runtime cycle).
+
+Verdict: public surface overhaul succeeded; no further public redesign needed. The next worthwhile work is an internal restructuring pass around state ownership, evaluation decomposition, and callback/ordering safety.
+
+### Follow-up Candidates
+
+- [x] **Extract the internal evaluation engine from `recursive_pool.py`.** The file was 638 lines and owned `_Entry`, `_PlainResolution`, `Evaluation`, resolution, wait graph, claims, busy rejection, cancellation, and `RecursivePool`. Evaluation internals now live in `_internal/evaluation.py`; `recursive_pool.py` is a 90-line public facade with `LIVE_POOLS`, atexit, `__all__`, `Evaluation` re-export, and pool worker ownership. Priority: high.
+- [x] **Make step settlement atomic.** Engine settled the raw outcome before node metadata was recorded, so callbacks could observe done before `returned_dependency`, revision signatures, or origin were updated. `_internal/state.py` now owns `StepState` and guarded commit/settle operations; metadata and Outcome cell commit under one lock, callbacks deliver after consistency. Stale settlements still complete old outcomes without clobbering current metadata. Priority: high.
+- [x] **Tighten callback and lock behavior.** `Outcome` now separates public callbacks (exception-isolated) from internal handlers (failures surfaced). Evaluation defers outcome delivery and worker submission until after releasing its `RLock`; cancellation/rejection/failure share one pending-entry cleanup path, and pool locking no longer wraps force-cancel/record operations. Priority: high/medium.
+- [x] **Harden the public surface.** Removed unused `Evaluation.outcome_for()`; `RecursiveFuture.arguments`/`.dependencies` are read-only snapshots backed by `StepState`; `AttemptPolicy` validation helpers are private (`resolve` remains public for the step surface). Priority: medium.
+- [x] **Break the `_internal` ↔ public import cycle.** Added `_internal/core.py` (`FutureBase`, shared `FailureOrigin`) inherited by `RecursiveFuture`; `_internal/child.py` checks the internal base plus `concurrent.futures.Future`. No `_internal` module imports a public futures module. Priority: medium.
+- [ ] **Keep flow's bridge boundary, optionally extract it.** Flow's per-node bridge + mirror layer (`pass_engine.py:67-139`) preserves the boundary and works; extracting a flow-private `_NodeBridge` helper is optional. Do not merge flow scheduling/run-log/verdict semantics into futures or leak futures internals into flow. Priority: low; deferred (optional).
+- [x] **Strengthen edge/internal tests before moving internals.** Added `test_arguments.py` argument-matrix coverage, `test_boundaries.py` AST import-direction/facade checks, pool busy/cancel/cycle/callback cleanup tests, and future stale-settlement/metadata/process/ordering/public-snapshot tests. Priority: high prerequisite for the restructures above.
+
+### Recommended Sequence
+
+1. Add targeted edge/internal tests for current behavior.
+2. Atomic `StepState` + engine protocol; break the internal/public import cycle.
+3. Extract the evaluation engine; unify `Evaluation.cancel()` and `_cancel_pending_locked()` around one explicit entry-state cleanup path; deliver callbacks outside the lock.
+4. Public surface hardening (`outcome_for` removal, read-only inputs/dependencies) and reference/test updates.
+5. Optional flow bridge extraction; leave flow/futures boundary intact.
+
+### Batch Status (2026-12-18)
+
+Steps 1-4 are complete. Step 5 (optional flow bridge extraction) remains deferred. The new edge tests exposed and fixed two cleanup bugs during the batch: returned-work busy rejection leaked the triggering step claim, and plain-future dependency cycles were cancelled instead of surfacing `CycleError`.
+
+Verification: `.venv/bin/python -m pytest -q --disable-warnings --maxfail=5` -> `642 passed, 3 warnings`; coverage run (workspace except GUI) -> `529 passed`, total coverage `92.99%` (target 90%); `.venv/bin/ruff check packages tests` -> `All checks passed!`; `git diff --check` clean; import-direction AST tests pass. Primary docs updated (`packages/futures/docs/reference.md`, `CHANGELOG.md`).
+
+### Non-Goals
+
+- Do not reopen public naming/surface design or reintroduce compatibility aliases.
+- Do not split futures back into many tiny public modules; three surfaces are working.
+- Do not merge flow run-log/verdict/process-policy semantics into futures.
+- Do not rewrite thread/process attempt execution again; the unified attempt engine is working.

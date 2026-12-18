@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Public `mechanics` removed.** Exception normalisation is private core/flow
   behaviour; container substitution lives privately in flow `gather`; unused
   `ErrorValue` is removed. Flow migrated to public futures surfaces only.
+- **Public surface hardening.** Removed the unused `Evaluation.outcome_for()`
+  method; `RecursiveFuture.arguments` and `.dependencies` are now read-only
+  snapshots (mutating a returned copy does not affect the step).
 
 
 ### Added

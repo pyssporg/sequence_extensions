@@ -58,15 +58,22 @@ RecursiveFuture(
 `AttemptPolicy(timeout=None, retries=0, retry_delay=0.0, on_attempt=None)` is
 the frozen attempt configuration; flat options and `policy=` are mutually
 exclusive. `on_attempt(attempt, status, error, duration)` reports each attempt
-(`"ok"`, `"error"`, `"timeout"`, `"cancelled"`); callback failures are swallowed.
-`process=True` runs one attempt per fresh spawn child; thread-mode timeout cannot
-preempt the body, process-mode timeout kills the child.
+(`"ok"`, `"error"`, `"timeout"`, `"cancelled"`); public callback failures are
+isolated. Lifecycle hooks `on_start(step)`, `on_end(step)`, and
+`on_error(step, error)` are likewise wrapped so hook exceptions do not alter the
+run; `guard(step)` runs before a not-yet-done `result()`/`exception()` blocks and
+may raise to reject the wait. `process=True` runs one attempt per fresh spawn
+child; thread-mode timeout cannot preempt the body, process-mode timeout kills
+the child.
 
-Read-only accessors: `name`, `function`, `arguments`, `dependencies`,
+Inspection: `name`, `function`, `arguments`, `dependencies`,
 `declared_dependencies`, `returned_dependency`, `revision`, `generation`,
 `failure_origin`, `done()`, `cancelled()`, `succeeded()`, `result(timeout=None)`,
-`exception(timeout=None)`, `add_done_callback(fn)` (callback receives the step).
-An unrun/cleared step raises `RuntimeError` on `result()`/`exception()`.
+`exception(timeout=None)`, `add_done_callback(fn)` (callback receives the step;
+callback exceptions are isolated). `arguments` returns a fresh dict snapshot and
+`dependencies` a fresh list snapshot; mutating the returned container does not
+affect the step — use the override/reset methods to change inputs. An
+unrun/cleared step raises `RuntimeError` on `result()`/`exception()`.
 
 Input mutation (each invalidates the stored outcome/origin and bumps revision):
 
@@ -129,9 +136,9 @@ from a pool worker.
   submits and waits for the final resolved value.
 - Each `Evaluation` owns its entries, claims, resolution/returned-work expansion,
   cancellation, and result: `result(timeout=None)`, `exception(timeout=None)`,
-  `done()`, `cancelled()`, `add_done_callback(fn)`, `cancel()`, and
-  `outcome_for(step)`. Returned work is resolved recursively for the root and
-  dependency inputs; returned-work cycles raise `CycleError` during evaluation.
+  `done()`, `cancelled()`, `add_done_callback(fn)`, and `cancel()`. Returned
+  work is resolved recursively for the root and dependency inputs; returned-work
+  cycles raise `CycleError` during evaluation.
 - Reuse: unchanged steps reuse their current outcomes; changing/clearing inputs
   invalidates affected work; only changed steps and dependents rerun. `force=True`
   reruns every reachable step once per evaluation without changing inputs,

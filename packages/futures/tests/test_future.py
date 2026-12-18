@@ -1,6 +1,8 @@
 """Future-surface behavior: direct run, inputs, policy, observers, cancellation."""
 
 import concurrent.futures
+import os
+import pickle
 import threading
 import time
 from pathlib import Path
@@ -9,7 +11,9 @@ import pytest
 
 from sequence_extensions.futures import (
     AttemptPolicy,
+    Evaluation,
     RecursiveFuture,
+    RecursivePool,
     UnavailableInputError,
 )
 
@@ -30,6 +34,23 @@ def _sleep_then_mark(seconds, marker):
     time.sleep(seconds)
     Path(marker).write_text("done")
     return "finished"
+
+
+def _raise_process_value_error():
+    raise ValueError("process boom")
+
+
+def _return_unpicklable():
+    return threading.Lock()
+
+
+def _raise_unpicklable_exception():
+    raise ValueError(threading.Lock())
+
+
+def _mark_and_exit_child(marker):
+    Path(marker).write_text("ran")
+    os._exit(1)
 
 
 def test_direct_run_returns_exact_raw_result_and_does_not_resolve_returned_work():
@@ -285,7 +306,8 @@ def test_clear_state_blocks_late_settlement_and_keeps_inputs():
         return "old"
 
     node = RecursiveFuture(slow)
-    worker = threading.Thread(target=node.run)
+    results = []
+    worker = threading.Thread(target=lambda: results.append(node.run()))
     worker.start()
     assert started.wait(1)
     inputs_before = dict(node.arguments)
@@ -293,6 +315,7 @@ def test_clear_state_blocks_late_settlement_and_keeps_inputs():
     assert not node.done()
     gate.set()
     worker.join(2)
+    assert results == ["old"]
     assert not node.done()
     assert dict(node.arguments) == inputs_before
     assert node.clear_state() is node
@@ -359,3 +382,239 @@ def test_add_done_callback_receives_node():
     node.run()
     node.add_done_callback(lambda completed: seen.append(completed))
     assert seen == [node]
+
+
+def test_override_while_running_lets_old_waiter_settle_without_clobbering_state():
+    # CP-091, CP-101
+    started = threading.Event()
+    gate = threading.Event()
+
+    def combine(a, b):
+        started.set()
+        gate.wait(5)
+        return a + b
+
+    node = RecursiveFuture(combine, 1, b=2)
+    results = []
+    worker = threading.Thread(target=lambda: results.append(node.run()))
+    worker.start()
+    try:
+        assert started.wait(2)
+        node.override(b=10)
+        assert node.revision == 1
+        assert node.arguments == {0: 1, "b": 10}
+    finally:
+        gate.set()
+    worker.join(2)
+    assert results == [3]
+    assert not node.done()
+    with pytest.raises(RuntimeError):
+        node.result()
+    assert node.arguments == {0: 1, "b": 10}
+    assert node.run() == 11
+
+
+def test_done_callback_sees_atomic_returned_dependency():
+    # CP-088, CP-093
+    started = threading.Event()
+    gate = threading.Event()
+    inner = RecursiveFuture(lambda: 1).set_name("inner")
+
+    def body():
+        started.set()
+        gate.wait(5)
+        return inner
+
+    node = RecursiveFuture(body).set_name("outer")
+    seen = []
+    worker = threading.Thread(target=node.run)
+    worker.start()
+    try:
+        assert started.wait(2)
+        node.add_done_callback(lambda n: seen.append((n.returned_dependency, n.done())))
+    finally:
+        gate.set()
+    worker.join(2)
+    assert seen == [(inner, True)]
+    assert node.returned_dependency is inner
+
+
+def test_failed_dependency_cancellation_records_origin_before_callbacks():
+    # CP-105
+    started = threading.Event()
+    gate = threading.Event()
+    error = ValueError("origin")
+    seen = []
+    observed = threading.Event()
+
+    def bad():
+        started.set()
+        gate.wait(5)
+        raise error
+
+    failed = RecursiveFuture(bad).set_name("failed")
+    dependent = RecursiveFuture(lambda value: value, failed).set_name("dependent")
+
+    def observe(_node):
+        seen.append((dependent.cancelled(), dependent.failure_origin))
+        observed.set()
+
+    with RecursivePool(2) as pool:
+        try:
+            evaluation = pool.submit(dependent)
+            assert started.wait(2)
+            failed.add_done_callback(observe)
+            gate.set()
+            with pytest.raises(concurrent.futures.CancelledError):
+                evaluation.result(timeout=2)
+            assert observed.wait(2)
+        finally:
+            gate.set()
+    cancelled, origin = seen[0]
+    assert cancelled is True
+    assert origin is not None and origin.step is failed and origin.error is error
+
+
+def test_hook_attempt_and_done_callback_exact_order_and_isolation():
+    # CP-089, CP-068
+    events = []
+
+    def body():
+        events.append("body")
+        return 1
+
+    def on_start(node):
+        events.append("start")
+        node.add_done_callback(
+            lambda _n: (_ for _ in ()).throw(RuntimeError("callback boom"))
+        )
+        node.add_done_callback(lambda _n: events.append("done"))
+
+    def on_attempt(*_args):
+        events.append("attempt")
+        raise RuntimeError("attempt boom")
+
+    node = RecursiveFuture(
+        body,
+        on_start=on_start,
+        on_attempt=on_attempt,
+        on_end=lambda _n: events.append("end"),
+    )
+    assert node.run() == 1
+    assert events == ["start", "body", "attempt", "done", "end"]
+
+
+def test_failure_hook_attempt_and_done_callback_exact_order():
+    # CP-089, CP-068
+    events = []
+
+    def bad():
+        events.append("body")
+        raise ValueError("bad")
+
+    def on_start(node):
+        events.append("start")
+        node.add_done_callback(lambda _n: events.append("done"))
+
+    def on_error(_node, error):
+        events.append(("error", type(error).__name__))
+
+    node = RecursiveFuture(
+        bad,
+        on_start=on_start,
+        on_attempt=lambda *_args: events.append("attempt"),
+        on_error=on_error,
+        on_end=lambda _n: events.append("end"),
+    )
+    with pytest.raises(ValueError):
+        node.run()
+    assert events == [
+        "start",
+        "body",
+        "attempt",
+        "done",
+        ("error", "ValueError"),
+        "end",
+    ]
+
+
+def test_override_and_reset_positional_only_and_keyword_only_inputs():
+    # CP-091
+    def posonly(a, /, b):
+        return a, b
+
+    def kwonly(a, *, b=2):
+        return a, b
+
+    node = RecursiveFuture(posonly, 1, 2)
+    node.override(a=10, b=20)
+    assert node.arguments == {0: 10, 1: 20}
+    node.reset_input("a")
+    assert node.arguments == {0: 1, 1: 20}
+    assert node.run() == (1, 20)
+    node.reset_input("b")
+    assert node.arguments == {0: 1, 1: 2}
+
+    keyword = RecursiveFuture(kwonly, 1)
+    keyword.override(b=5)
+    assert keyword.arguments == {0: 1, "b": 5}
+    assert keyword.run() == (1, 5)
+    keyword.reset_input("b")
+    assert keyword.arguments == {0: 1}
+    assert keyword.run() == (1, 2)
+
+
+def test_public_arguments_and_dependencies_are_read_only_snapshots():
+    # CP-091, CP-094
+    dep = RecursiveFuture(lambda: 1).set_name("dep")
+    node = RecursiveFuture(lambda a, b=2: a + b, dep, b=3).set_name("node")
+    arguments = node.arguments
+    arguments[0] = "changed"
+    arguments["b"] = 99
+    assert node.arguments == {0: dep, "b": 3}
+    dependencies = node.dependencies
+    dependencies.clear()
+    assert node.dependencies == [dep]
+    assert node.declared_dependencies == (dep,)
+    with pytest.raises(AttributeError):
+        node.arguments = {}
+    with pytest.raises(AttributeError):
+        node.dependencies = []
+
+
+def test_public_surface_hardening_omits_outcome_for_and_keeps_policy_helpers_private():
+    assert not hasattr(Evaluation, "outcome_for")
+    assert "outcome_for" not in Evaluation.__dict__
+    public_callables = {
+        name
+        for name in dir(AttemptPolicy)
+        if not name.startswith("_") and callable(getattr(AttemptPolicy, name))
+    }
+    assert public_callables == {"resolve"}
+
+
+def test_process_error_preserves_type_and_message():
+    # CP-090
+    node = RecursiveFuture(_raise_process_value_error, process=True)
+    with pytest.raises(ValueError, match="process boom"):
+        node.run()
+    assert isinstance(node.exception(), ValueError)
+
+
+def test_process_rejects_unpicklable_result_and_exception():
+    # CP-090
+    result_node = RecursiveFuture(_return_unpicklable, process=True)
+    with pytest.raises(pickle.PicklingError, match="process boundary"):
+        result_node.run()
+    error_node = RecursiveFuture(_raise_unpicklable_exception, process=True)
+    with pytest.raises(pickle.PicklingError, match="process boundary"):
+        error_node.run()
+
+
+def test_process_child_exit_without_result_raises_child_process_error(tmp_path):
+    # CP-090
+    marker = tmp_path / "child-ran"
+    node = RecursiveFuture(_mark_and_exit_child, str(marker), process=True)
+    with pytest.raises(ChildProcessError, match="child exited with code"):
+        node.run()
+    assert marker.exists()

@@ -188,20 +188,26 @@ def run_attempts(node, execution, raw, generation, args, kwargs) -> None:
                 execution.finish_lifecycle(None)
                 return
             if status == "ok":
-                raw.set_result(value)
-                node._record_result(raw, generation, value)
-                execution.finish_lifecycle(None)
+                try:
+                    node._settle_result(raw, generation, value)
+                finally:
+                    execution.finish_lifecycle(None)
                 return
             if attempt == total:
-                raw.set_exception(error)
-                node._record_failure(raw, generation, raw.exception())
-                execution.finish_lifecycle(raw.exception())
+                error = normalise_exception(error)
+                try:
+                    node._settle_failure(raw, generation, error)
+                finally:
+                    execution.finish_lifecycle(error)
                 return
             if policy.retry_delay and execution.cancel_event.wait(policy.retry_delay):
                 execution.finish_lifecycle(None)
                 return
     except BaseException as exc:
+        if raw.done():
+            raise
         exc = normalise_exception(exc)
-        raw.set_exception(exc)
-        node._record_failure(raw, generation, exc)
-        execution.finish_lifecycle(exc)
+        try:
+            node._settle_failure(raw, generation, exc)
+        finally:
+            execution.finish_lifecycle(exc)

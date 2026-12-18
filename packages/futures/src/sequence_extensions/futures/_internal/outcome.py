@@ -30,6 +30,7 @@ class Outcome:
         self._value = None
         self._exception = None
         self._callbacks = []
+        self._handlers = []
 
     # ------------------------------------------------------------ #
     # Introspection / waiting
@@ -51,6 +52,14 @@ class Outcome:
         with self._condition:
             if self._state not in (DONE, CANCELLED):
                 self._callbacks.append(callback)
+                return
+        callback(self)
+
+    def _add_internal_callback(self, callback):
+        """Register an internal handler; its failure is surfaced, not swallowed."""
+        with self._condition:
+            if self._state not in (DONE, CANCELLED):
+                self._handlers.append(callback)
                 return
         callback(self)
 
@@ -92,53 +101,90 @@ class Outcome:
             return True
 
     def _finish_locked(self, state, value, exception):
+        handlers = self._handlers
         callbacks = self._callbacks
+        self._handlers = []
         self._callbacks = []
         self._state = state
         self._value = value
         self._exception = exception
         self._condition.notify_all()
-        return callbacks
+        return handlers, callbacks
 
-    @staticmethod
-    def _invoke(callbacks, outcome):
+    def _deliver(self, delivery) -> None:
+        handlers, callbacks = delivery
+        error = None
+        for handler in handlers:
+            try:
+                handler(self)
+            except BaseException as exc:
+                if error is None:
+                    error = exc
         for callback in callbacks:
             try:
-                callback(outcome)
+                callback(self)
             except BaseException:
-                pass
+                pass  # user callback failures are isolated
+        if error is not None:
+            raise error
 
-    def set_result(self, value) -> bool:
+    def _commit_result(self, value, on_commit=None):
         with self._condition:
             if self._state in (DONE, CANCELLED):
-                return False
-            callbacks = self._finish_locked(DONE, value, None)
-        self._invoke(callbacks, self)
-        return True
+                return None
+            if on_commit is not None:
+                on_commit()
+            return self._finish_locked(DONE, value, None)
 
-    def set_exception(self, exc) -> bool:
+    def _commit_exception(self, exc, on_commit=None):
         exc = normalise_exception(exc)
         with self._condition:
             if self._state in (DONE, CANCELLED):
-                return False
-            callbacks = self._finish_locked(DONE, None, exc)
-        self._invoke(callbacks, self)
+                return None
+            if on_commit is not None:
+                on_commit()
+            return self._finish_locked(DONE, None, exc)
+
+    def _commit_cancel(self, *, only_pending, on_commit=None):
+        with self._condition:
+            if self._state in (DONE, CANCELLED):
+                return None
+            if only_pending and self._state != PENDING:
+                return None
+            was_running = self._state == RUNNING
+            if on_commit is not None:
+                on_commit()
+            delivery = self._finish_locked(CANCELLED, None, None)
+        return was_running, delivery
+
+    def set_result(self, value) -> bool:
+        delivery = self._commit_result(value)
+        if delivery is None:
+            return False
+        self._deliver(delivery)
+        return True
+
+    def set_exception(self, exc) -> bool:
+        delivery = self._commit_exception(exc)
+        if delivery is None:
+            return False
+        self._deliver(delivery)
         return True
 
     def cancel(self) -> bool:
         """Cancel a pending outcome (not one already running)."""
-        return self._cancel(only_pending=True)
+        result = self._commit_cancel(only_pending=True)
+        if result is None:
+            return False
+        _was_running, delivery = result
+        self._deliver(delivery)
+        return True
 
     def force_cancel(self) -> bool:
         """Cancel a pending or running outcome; settled outcomes are untouched."""
-        return self._cancel(only_pending=False)
-
-    def _cancel(self, *, only_pending) -> bool:
-        with self._condition:
-            if self._state in (DONE, CANCELLED):
-                return False
-            if only_pending and self._state != PENDING:
-                return False
-            callbacks = self._finish_locked(CANCELLED, None, None)
-        self._invoke(callbacks, self)
+        result = self._commit_cancel(only_pending=False)
+        if result is None:
+            return False
+        _was_running, delivery = result
+        self._deliver(delivery)
         return True
