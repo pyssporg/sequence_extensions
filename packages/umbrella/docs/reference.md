@@ -15,7 +15,7 @@ The component decomposition and file-by-file map are owned by
 [components](/packages/umbrella/docs/breakdown/02-architecture/components.md) and the
 [implementation asset map](/packages/umbrella/docs/breakdown/03-implementation/assets.md).
 
-`ext` names and three futures names (`RecursiveFuture`, `RecursivePool`, `AttemptPolicy`) are re-exported from the package root; the rest of the futures surface is imported from `sequence_extensions.futures` or its module paths (`node`, `policy`, `pool`, `mechanics`, `shape`). `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, FlowExecutor`).
+`ext` names and three futures names (`RecursiveFuture`, `RecursivePool`, `AttemptPolicy`) are re-exported from the package root; the rest of the futures surface is imported from `sequence_extensions.futures`: `RecursiveGraph`, `GraphShape`, `Edge`, `FailureOrigin`, `Evaluation`, `CycleError`, `BusyStepError`, `UnavailableInputError`, and the graph helpers `dependency_graph`, `iter_postorder`, `snapshot`, and `validate`. `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, FlowExecutor`).
 
 ## Package exports
 
@@ -34,13 +34,21 @@ from sequence_extensions.ext import KeyValueTuple, dict_ext, gen_ext, list_ext
 
 from sequence_extensions.futures import (
     AttemptPolicy,
+    BusyStepError,
     CycleError,
+    Edge,
+    Evaluation,
+    FailureOrigin,
+    GraphShape,
     RecursiveFuture,
+    RecursiveGraph,
     RecursivePool,
+    UnavailableInputError,
+    dependency_graph,
+    iter_postorder,
+    snapshot,
+    validate,
 )
-
-from sequence_extensions.futures import mechanics
-from sequence_extensions.futures.shape import snapshot
 
 from sequence_extensions.flow import (
     node,
@@ -71,14 +79,18 @@ __version__ = "4.0.0"
 | `dict_ext` | Extended `dict` class with functional helpers |
 | `gen_ext` | Static helper functions for generators/iterables |
 | `KeyValueTuple` | `NamedTuple` with `.key` and `.value` attributes |
-| `node`, `policy`, `pool` | Futures module paths for `RecursiveFuture`, `AttemptPolicy`, `RecursivePool` (also re-exported from `sequence_extensions.futures`) |
-| `RecursiveFuture` | Dependency-graph future node; override/reset change stored arguments and revision lazily |
-| `RecursivePool` | Thread pool that evaluates a `RecursiveFuture` graph through `result` and `submit`; nodes are not claimed |
-| `AttemptPolicy` | Frozen value object bundling a node's attempt options (`timeout`/`retries`/`retry_delay`/`on_attempt`) |
-| `CycleError` | `ValueError`: the declared graph is cyclic |
-| `RecursiveFuture.is_dependency`, `RecursiveFuture.iter_postorder`, `RecursiveFuture.dependency_graph`, `RecursiveFuture.validate` | Static methods on the node: the dependency predicate, the deterministic graph walks, and declared-graph validation that raises `CycleError` on a cycle |
-| `RecursiveFuture.execute`, `RecursiveFuture.settle_exception`, `RecursiveFuture.settle_result`, `RecursiveFuture.cancellation_cause` | Public node execution, settlement, and cause seams: execute the current evaluation inline once with epoch guard, settle at most once (optional epoch guard), and return the nearest failed dependency exception behind a cancelled chain |
-| `mechanics.normalise_exception` / `mechanics.settle_exception` | The settlement rule on the `mechanics` module path: wrap a `BaseException` as an ordinary `Exception`; settle a future at most once, swallowing the cancellation race |
+| `RecursiveFuture` | One step: definition, inputs and overrides, attempt policy, hooks, direct `run()`, raw outcome, inspection and cancellation; `is_dependency` is the static dependency predicate |
+| `RecursiveGraph` | Read-only graph view over one root or an iterable of roots: deterministic post-order iteration, `dependency_graph`, `validate`, `shape`/`render`/`to_dict`, and `failure_origin` |
+| `RecursivePool` | Bounded evaluation pool: `submit` returns an `Evaluation` and `result` waits for the final resolved value; evaluations claim steps as they reach them |
+| `AttemptPolicy` | Frozen value object bundling a step's attempt options (`timeout`/`retries`/`retry_delay`/`on_attempt`) |
+| `CycleError` | `ValueError`: the declared graph or returned work is cyclic |
+| `GraphShape` | Read-only shape snapshot: `roots`, `nodes`, `edges`, `dependents`, `render()`, and `to_dict()` |
+| `Edge` | One scheduler-direction edge (`source` depends on or returns `target`; `kind` is `"declared"` or `"returned"`) |
+| `FailureOrigin` | `(step, error)` behind a currently cancelled step; `None` for direct cancellation or no current outcome |
+| `Evaluation` | One pool evaluation handle: `result`, `exception`, `done`, `cancelled`, `add_done_callback`, and `cancel` |
+| `BusyStepError` | `RuntimeError`: a pool evaluation reached a step owned by another pool evaluation, so the later whole evaluation is rejected |
+| `UnavailableInputError` | `RuntimeError`: a direct `run()` received a pending, failed, or cancelled future input, and the body does not run |
+| `dependency_graph`, `iter_postorder`, `snapshot`, `validate` | Module helpers for the declared dependency mapping, deterministic post-order walk, shape snapshot, and declared-cycle validation |
 | `node` | Decorator: retry, backoff, timeout, and `auto_resolve` policy around a function; callable inline and `.submit()` |
 | `gather` | Resolve a container of node/future dependencies into one value, preserving container shape |
 | `FlowGraph` | Mutable graph value: `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes` |

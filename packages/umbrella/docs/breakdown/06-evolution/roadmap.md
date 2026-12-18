@@ -21,6 +21,6 @@ Direction: the `INFO-001` goal — parallel, deterministic, audited. This file p
 
 - Parallelism: local bounded concurrency is available; worker processes for CPU-bound tasks shipped in 1.1.0; concurrent flows in one process shipped in 1.1.0; HPC runs through recipes in the runner operation layer, with no open candidate until recipe limits bite.
 - Determinism and audit: retry, timeout, and verdict are set; the run log covers the record, and a payload tier for non-JSON values is `IMP-018`.
-- Engine hygiene: the package split is a direction pointer; the substrate reopen pair shipped in 1.1.0 (public graph submission, pool-scoped cancellation); the flow graph/executor split and cooperative run cancellation are `IMP-040`; the futures library reframe — rename, the public surface, and generic mechanics — is `IMP-042`; phase sub-packages and dedup remain a direction pointer.
+- Engine hygiene: the package split is a direction pointer; the substrate reopen pair shipped in 1.1.0 (public graph submission, pool-scoped cancellation); the flow graph/executor split and cooperative run cancellation are implemented as `IMP-040`; the futures library reframe — rename, the public surface, and generic mechanics — is implemented as `IMP-042`; phase sub-packages and dedup remain a direction pointer.
 
 This leaf owns the direction pointers and their grouping. The goal text belongs to intent (`INFO-001`); improvement status belongs to each improvement header; current state belongs to the owning layer leaves.

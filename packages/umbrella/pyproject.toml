@@ -22,7 +22,7 @@ classifiers = [
 ]
 dependencies = [
   "sequence-extensions-ext==4.0.0",
-  "sequence-extensions-futures==4.0.0",
+  "sequence-extensions-futures==5.0.0",
   "sequence-extensions-engine==4.0.0",
   "sequence-extensions-runner==4.0.0",
 ]

@@ -9,8 +9,10 @@ summary: Completed improvement records that explain shipped changes while leavin
 
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with `bdf registers`. -->
+- **IMP-026** [Reject unknown node parameter names](reject-unknown-node-parameter-names.md) — A parameter name the node signature does not accept fails at plan binding or override time instead of reaching the body or being swallowed by **kwargs
 - **IMP-040** [Separate the flow graph from the executor](separate-the-flow-graph-from-the-executor.md) — A flow graph value, a flow executor service, seven public names, a graph-only plan, cooperative run cancellation, and external comparison
-- **IMP-042** [Reframe graph as a futures library](reframe-graph-as-a-futures-library.md) — Rename the second distribution to futures, publish eleven names, and move the generic future mechanics down from flow
+- **IMP-041** [Attest the graph acceptance claims](attest-the-graph-acceptance-claims.md) — Graph-level overlap and bound, deterministic traversal, cycle rejection, exception identity and wrapping, the dependency predicate, and busy-step ownership, each attested in the futures suite
+- **IMP-042** [Reframe graph as a futures library](reframe-graph-as-a-futures-library.md) — Rename the second distribution to futures and move generic future mechanics down from flow; the later overhaul settles it on three public Recursive* surfaces with RecursivePool
 - **IMP-043** [Flow executor operations and cancellation](flow-executor-operations-and-cancellation.md) — The seven FlowExecutor operations, their contracts, and cooperative run cancellation
 - **IMP-044** [Flow plans, exports, and retired entry points](flow-plans-exports-and-retired-entry-points.md) — The flow-plan/3 document shape, exports, executor precedence, external comparison, and retired entry points
 - **IMP-045** [Shared flow campaign graph definitions](flow-campaign-example-definitions.md) — The shared prepare and expand node definitions used by the flow examples

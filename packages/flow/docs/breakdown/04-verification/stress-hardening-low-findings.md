@@ -18,8 +18,14 @@ regression evidence; without it, a documented limit or small edge case has no re
 
 These findings belong to (Stress-hardening findings and dispositions) `INFO-014`.
 
-- O1 (low): two pools may submit the same graph; nodes are not owned, single-flight joins the
-  current evaluation, and one pool's exit leaves the other pool's work to finish.
+- O1 (low): pool evaluations claim steps as they reach them; an evaluation that reaches a step
+  owned by another pool evaluation is rejected whole with `BusyStepError`, cancels its own pending
+  work, leaves running work to finish, and keeps already-settled results; a direct `run()` claims
+  nothing and may overlap a pool evaluation. Evidence (`packages/futures/tests/test_pool.py:207`,
+  `:228`, `:261`, `:340`): `test_busy_step_rejects_second_pool_evaluation_when_reached`,
+  `test_busy_rejection_keeps_settled_results_and_cancels_pending`,
+  `test_busy_rejection_cleans_pending_keeps_settled_and_releases_claims`, and
+  `test_direct_run_is_not_claimed_by_pool_evaluation`.
 - O2 (low): a node parameter named `options` cannot pass through a plan and reports a call-time `TypeError`;
   positional prefix up to `options`, keyword-only a usage error. Evidence: `test_runner_passes_an_options_parameter_positionally`,
   `test_runner_passes_options_after_other_positional_inputs`, `test_runner_rejects_keyword_only_options_as_usage_error`.
