@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import time
 
 import pytest
 
-from sequence_extensions.flow import FlowExecutor, RunLog, node
+from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 from sequence_extensions.futures import RecursivePool
 
 
@@ -145,3 +146,47 @@ def test_returned_future_timeout_settles_pending_node(tmp_path):
     )
     assert root_rec["status"] == "timeout"
     assert root_rec["error"]["type"] == "TimeoutError"
+
+
+def test_returned_plain_future_timeout_logs_timeout_error(tmp_path):
+    @node(timeout=0.05)
+    def root():
+        return concurrent.futures.Future()
+
+    with FlowExecutor(log=tmp_path) as flow:
+        with pytest.raises(TimeoutError):
+            flow.run(flow.construct(root))
+    records = RunLog.records(next(tmp_path.glob("*.jsonl")))
+    root_rec = next(r for r in records if r.get("record") == "node" and r.get("node") == "root")
+    assert root_rec["status"] == "timeout"
+    assert root_rec["attempt"] == 1
+    assert root_rec["error"] == {
+        "type": "TimeoutError",
+        "message": "attempt 1 exceeded 0.05 s",
+    }
+    assert records[-1]["record"] == "run_end" and records[-1]["status"] == "error"
+    assert records[-1]["error"]["type"] == "TimeoutError"
+
+
+def test_returned_gather_timeout_logs_timeout_error(tmp_path):
+    @node
+    def slow():
+        time.sleep(0.3)
+        return 1
+
+    @node(timeout=0.05)
+    def root():
+        return gather([slow.submit()])
+
+    with FlowExecutor(max_workers=1, log=tmp_path) as flow:
+        with pytest.raises(TimeoutError):
+            flow.run(flow.construct(root))
+    records = RunLog.records(next(tmp_path.glob("*.jsonl")))
+    node_records = [r for r in records if r.get("record") == "node"]
+    root_rec = next(r for r in node_records if r["node"] == "root")
+    slow_rec = next(r for r in node_records if r["node"] == "slow")
+    assert root_rec["status"] == "timeout"
+    assert root_rec["error"]["type"] == "TimeoutError"
+    assert slow_rec["status"] == "cancelled"
+    assert records[-1]["record"] == "run_end" and records[-1]["status"] == "error"
+    assert records[-1]["error"]["type"] == "TimeoutError"

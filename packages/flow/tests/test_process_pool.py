@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
+from sequence_extensions.futures import RecursivePool
 
 
 def _read_log(log_dir):
@@ -239,3 +240,37 @@ def test_process_worker_returning_a_live_future_fails(tmp_path):
     )
     assert record["status"] == "error"
     assert record["error"]["type"] == "RuntimeError"
+
+
+def test_process_dispatch_failure_is_logged_as_skipped_dispatch_failed(tmp_path, monkeypatch):
+    @node
+    def campaign():
+        return _plain.submit(1)
+
+    original = RecursivePool.submit
+
+    def failing_submit(pool, graph_future, *, force=False):
+        if graph_future.name == "_plain":
+            raise RuntimeError("process dispatch broke")
+        return original(pool, graph_future, force=force)
+
+    monkeypatch.setattr(RecursivePool, "submit", failing_submit)
+    with FlowExecutor(process_workers=1, log=tmp_path) as flow:
+        with pytest.raises(RuntimeError, match="process dispatch broke"):
+            flow.run(flow.construct(campaign))
+    records = _read_log(tmp_path)
+    nodes = _node_records(records)
+    plain = next(r for r in nodes if r["node"] == "_plain")
+    assert plain["status"] == "skipped"
+    assert plain["reason"] == "dispatch failed"
+    assert plain["error"] == {
+        "type": "RuntimeError",
+        "message": "process dispatch broke",
+    }
+    campaign = next(r for r in nodes if r["node"] == "campaign")
+    assert campaign["status"] == "error"
+    assert campaign["error"] == {
+        "type": "RuntimeError",
+        "message": "process dispatch broke",
+    }
+    assert records[-1]["record"] == "run_end" and records[-1]["status"] == "error"

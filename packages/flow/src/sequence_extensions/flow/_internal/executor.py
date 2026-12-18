@@ -138,11 +138,10 @@ class FlowExecutor:
             return
         pass_ = ctx.pass_obj
         future = pass_.ensure_future(node)
-        if ctx.cancelled.is_set():
+        if ctx.cancelled.is_set() or future.cancelled():
             pass_.cancel_node(node)
             return
-        if not future.cancelled():
-            pass_.submit(node, self.ensure_pool())
+        pass_.submit(node, self.ensure_pool())
 
     # ------------------------------------------------------------ #
     # construct
@@ -260,7 +259,18 @@ class FlowExecutor:
             attempted.add(candidate)
             self.resolve_one(candidate, pass_, pool)
 
-    def resolve_one(self, node, pass_, pool):
+    def resolve_one(self, node, pass_, pool, _resolving=None):
+        if _resolving is None:
+            _resolving = set()
+        if node in _resolving:
+            return
+        _resolving.add(node)
+        try:
+            for dep in node.argument_deps():
+                if not dep._has_value or dep._needs_rebuild:
+                    self.resolve_one(dep, pass_, pool, _resolving)
+        finally:
+            _resolving.discard(node)
         future = pass_.ensure_future(node)
         if pass_.ctx.cancelled.is_set():
             future.cancel()
@@ -440,8 +450,14 @@ class FlowExecutor:
                     pass_.cancel_all()
                 for node in list(pass_.futures):
                     pass_.submit(node, pool)
+                seen_version = pass_.completion_version()
                 active = []
-                for node in list(graph.nodes):
+                seen_nodes = set()
+                for node in (*graph.nodes, *pass_.futures):
+                    marker = id(node)
+                    if marker in seen_nodes:
+                        continue
+                    seen_nodes.add(marker)
                     completion = pass_.completion_for(node)
                     if completion is not None and not completion.done():
                         active.append(completion)
@@ -454,12 +470,10 @@ class FlowExecutor:
                                 if not future.cancelled():
                                     pass_.submit(node, pool)
                             continue
+                    if pass_.completion_version() != seen_version:
+                        continue
                     break
-                done = [completion for completion in active if completion.done()]
-                if not done:
-                    time.sleep(0.01)
-                    done = [completion for completion in active if completion.done()]
-                if not run_failed and graph._root in pass_.futures:
+                if not run_failed:
                     root_completion = pass_.completion_for(graph._root)
                     if root_completion is not None and root_completion.done():
                         root_failed = (
@@ -467,11 +481,12 @@ class FlowExecutor:
                             or root_completion.exception() is not None
                         )
                         if root_failed and not cancelled and not ctx.cancelled.is_set():
-                            if self._owned_pool is not None or pool is self._owned_pool:
+                            if self._owned_pool is not None:
                                 pass_.cancel_all(exclude=graph._root, mark_cancelled=False)
                             run_failed = True
-                if done:
-                    time.sleep(0)
+                if all(completion.done() for completion in active):
+                    continue
+                pass_.wait_for_completion_change(seen_version)
             cancelled = bool(ctx.cancelled.is_set())
             result_value, error = Finalize.finalize_run(graph, pass_, run_failed=run_failed)
             if cancel is not None and cancel.is_set():
@@ -540,5 +555,8 @@ class FlowExecutor:
     def cancel_watcher(cancel, pass_, stop_event):
         while not stop_event.is_set():
             if cancel.wait(0.01):
+                if stop_event.is_set():
+                    return
                 pass_.cancel_all()
+                pass_.notify_completion_change()
                 return

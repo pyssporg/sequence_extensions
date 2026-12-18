@@ -372,7 +372,9 @@ def test_caller_owned_pool_is_reused_not_closed():
         with FlowExecutor(pool=shared, log=None) as flow:
             run = flow.run(flow.construct(campaign))
         assert run.result == [0, 2, 4]
-        assert shared._executor is not None
+        from sequence_extensions.futures import RecursiveFuture
+
+        assert shared.result(RecursiveFuture(lambda: 1), timeout=5) == 1
         with FlowExecutor(pool=shared, log=None) as flow:
             run2 = flow.run(flow.construct(campaign))
         assert run2.result == [0, 2, 4]
@@ -460,3 +462,84 @@ def test_fixed_clock_rejects_concurrent_same_path(tmp_path):
     gate.set()
     t.join(5)
     assert not errors
+
+
+def test_dynamic_submission_during_condition_wait_is_drained(tmp_path):
+    gated_started = threading.Event()
+    late_gate = threading.Event()
+    late_submitted = threading.Event()
+    late_done = threading.Event()
+
+    @node
+    def late():
+        late_done.set()
+        return 99
+
+    @node
+    def gated():
+        gated_started.set()
+        assert late_gate.wait(5)
+        late.submit()
+        late_submitted.set()
+        return "gated"
+
+    @node
+    def root():
+        return gated.submit()
+
+    result = {}
+
+    def target():
+        with FlowExecutor(max_workers=2, log=tmp_path) as flow:
+            result["run"] = flow.run(flow.construct(root))
+
+    thread = threading.Thread(target=target)
+    thread.start()
+    try:
+        assert gated_started.wait(2)
+        late_gate.set()
+        assert late_submitted.wait(2)
+    finally:
+        late_gate.set()
+        thread.join(3)
+    assert not thread.is_alive()
+    run = result["run"]
+    assert run.status == "ok" and run.result == "gated"
+    assert late_done.is_set()
+    records = _read_log(tmp_path)
+    statuses = {r["node"]: r["status"] for r in _node_records(records)}
+    assert statuses == {"root": "ok", "gated": "ok", "late": "ok"}
+    assert records[-1]["record"] == "run_end" and records[-1]["status"] == "ok"
+
+
+def test_caller_owned_pool_is_usable_after_failed_run(tmp_path):
+    @node
+    def boom():
+        raise ValueError("boom")
+
+    @node
+    def fine():
+        return 3
+
+    @node
+    def campaign():
+        boom.submit()
+        fine.submit()
+        raise ValueError("root failed")
+
+    shared = RecursivePool(max_workers=2)
+    try:
+        with FlowExecutor(pool=shared, log=tmp_path) as flow:
+            with pytest.raises(ValueError, match="root failed"):
+                flow.run(flow.construct(campaign))
+        from sequence_extensions.futures import RecursiveFuture
+
+        assert shared.result(RecursiveFuture(lambda: 7), timeout=5) == 7
+        with FlowExecutor(pool=shared, log=None) as flow:
+            run = flow.run(flow.construct(fine))
+        assert run.result == 3
+    finally:
+        shared.close()
+    records = _read_log(tmp_path)
+    assert records[-1]["record"] == "run_end" and records[-1]["status"] == "error"
+    assert records[-1]["error"] == {"type": "ValueError", "message": "root failed"}

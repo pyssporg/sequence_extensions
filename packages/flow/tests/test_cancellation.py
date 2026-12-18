@@ -144,3 +144,50 @@ def test_direct_cancellation_has_no_failure_origin():
     node = RecursiveFuture(lambda: 1)
     node.cancel()
     assert RecursiveGraph(node).failure_origin(node) is None
+
+
+def test_cancel_during_condition_wait_completes_run_before_gated_body_releases(tmp_path):
+    started = threading.Event()
+    release = threading.Event()
+
+    @node
+    def gated():
+        started.set()
+        release.wait(5)
+        return 1
+
+    @node
+    def root():
+        gated.submit()
+        return "root"
+
+    stop = threading.Event()
+    flow = FlowExecutor(max_workers=2, log=tmp_path)
+    result = {}
+    done = threading.Event()
+
+    def target():
+        try:
+            result["run"] = flow.run(flow.construct(root), cancel=stop)
+        finally:
+            done.set()
+
+    thread = threading.Thread(target=target)
+    thread.start()
+    try:
+        assert started.wait(2)
+        stop.set()
+        assert done.wait(2), "cancelled run did not wake from condition wait"
+        assert not release.is_set()
+    finally:
+        release.set()
+        thread.join(3)
+        flow.close_owned_pool()
+    assert not thread.is_alive()
+    run = result["run"]
+    assert run.status == "cancelled" and run.error is None
+    recs = _records(run.log)
+    assert recs[0]["record"] == "run_start"
+    assert recs[-1]["record"] == "run_end" and recs[-1]["status"] == "cancelled"
+    node_recs = [r for r in recs if r["record"] == "node"]
+    assert any(r["node"] == "gated" and r["status"] == "cancelled" for r in node_recs)

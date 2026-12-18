@@ -49,18 +49,17 @@ with FlowExecutor(max_workers=8, log="runs") as flow:
 ```
 
 `construct` runs the root body to build the graph and validates its declared
-graph with `RecursiveFuture.validate`, raising `CycleError` on a cycle before any
+graph with the public `validate` helper, raising `CycleError` on a cycle before any
 node executes; `resolve` and `run` also validate the graph at entry. `resolve`
 opens declared cheap steps for inspection; `run` executes everything, clears
 provisional values, and writes a complete JSON-lines log. Futures passed as
 arguments are dependency edges; `gather(value)` resolves the node handles inside
 a container and preserves its shape. A node may return a value, a node handle,
 a `RecursiveFuture` or plain `Future`, or a container of handles. During `run` and
-`resolve`, flow submits each node's `RecursiveFuture` through `RecursivePool.submit` and
-consumes the returned pool-resolved completion future (distinct from
-`RecursiveFuture.future`, which holds exactly the body result): returned handles and
-futures resolve recursively to the final value, so `Run.result` is the actual
-final value.
+`resolve`, flow submits each node's `RecursiveFuture` through `RecursivePool.submit`
+and tracks it through a flow-private completion bridge that mirrors the pool's
+public `Evaluation` via `add_done_callback`: returned handles and futures resolve
+recursively to the final value, so `Run.result` is the actual final value.
 
 ## Public surface
 
@@ -91,15 +90,14 @@ execution uses `RecursiveFuture(..., process=..., timeout=..., retries=...,
 retry_delay=..., on_attempt=..., guard=...)`, with `process=True` dispatching
 through the child-process attempt engine (`process=True`). Graph evaluation
 (`run`/`resolve`) submits each node's `RecursiveFuture` to `RecursivePool.submit` and
-consumes the returned pool-resolved completion future (distinct from
-`RecursiveFuture.future`) for values, errors, cancellation, and `Run.result`; returned
-work resolves there. Direct plain calls use public `RecursiveFuture.execute()` and
-`.result()`, then resolve returned `RecursiveFuture`/plain `Future` chains inline to
-their final values (a cyclic chain raises `RuntimeError`). Returned-timeout and
-dispatch-failure paths use public `RecursiveFuture.settle_exception()`; returned-work
-timeout watches the pool completion when present and otherwise settles the
-pending future, and a returned future's chain cause comes from public
-`RecursiveFuture.cancellation_cause()`. A blocking `.result()` on an incomplete node inside a
+observes the returned public `Evaluation` through a flow-private completion bridge
+(mirrored with `add_done_callback`) for values, errors, cancellation, and
+`Run.result`; returned work resolves there. Direct plain calls use public
+`RecursiveFuture.run()` and `.result()`, then resolve returned `RecursiveFuture`/plain
+`Future` chains inline to their final values (a cyclic chain raises `RuntimeError`).
+Returned-work timeout watches the node's bridge completion and cancels the returned
+future and completion on expiry, and a returned future's failure cause comes from
+public `RecursiveFuture.failure_origin`. A blocking `.result()` on an incomplete node inside a
 node body raises with guidance instead of deadlocking.
 
 ### `FlowExecutor`
@@ -125,18 +123,18 @@ instance: `pool`, `max_workers`, `process_workers`, `log`, `summary`,
 
 The executor is a context manager. It owns its default pool; a caller-supplied
 `pool=` is never settled by the executor. Graph evaluation goes through the
-pool's `submit` API: flow submits each node's `RecursiveFuture` and keeps the
-returned pool-resolved completion future (distinct from `RecursiveFuture.future`,
-which holds exactly the body result) for values, errors, cancellation, and cause
-resolution, so returned handles and futures resolve to the final value. Nodes are
+pool's `submit` API: flow submits each node's `RecursiveFuture` and registers a
+flow-private completion bridge over the returned public `Evaluation` for values,
+errors, cancellation, and `failure_origin` cause resolution, so returned handles
+and futures resolve to the final value. Nodes are
 not claimed or bound, so a caller-owned pool can serve several runs and pools may
 submit the same graph without ownership errors. The graph is mutable state passed
 in; the executor never stores it.
 
 | Operation | Contract |
 | --- | --- |
-| `construct(node, *args, plan=None, **kwargs)` | Run the root body and return a `FlowGraph`; validate its declared graph via `RecursiveFuture.validate` and raise `CycleError` on a cycle. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, and apply its scope and settings. |
-| `resolve(graph, node=None)` | Validate the graph, then run the `auto_resolve` frontier or one node's prerequisite closure. Updates `value`/`provisional` in place, recomputes after fan-out, writes no run log. |
+| `construct(node, *args, plan=None, **kwargs)` | Run the root body and return a `FlowGraph`; validate its declared graph via the public `validate` helper and raise `CycleError` on a cycle. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, and apply its scope and settings. |
+| `resolve(graph, node=None)` | Validate the graph, then run the `auto_resolve` frontier or one node's prerequisite closure (recursively resolving unvalued or stale argument dependencies before the target). Updates `value`/`provisional` in place, recomputes after fan-out, writes no run log. |
 | `enable_auto_resolve(graph, node)` | Mark only that node for inspection resolution. |
 | `override(graph, node, *, params=None, policy=None)` | Target one node by identity (or the root with `node=None`); refuse a bare name and any read-only parameter with its reason; invalidate that node and its descendants. Policy keys are `retries`, `retry_delay_seconds`, `timeout`. |
 | `reset_overrides(graph, node)` | Restore declared/base parameters and policy, invalidating the same subtree. |
@@ -162,7 +160,7 @@ node lacks a value.
 `auto_resolve`, `value`, `provisional`, `result()`, `dependents`. `dependents`
 returns direct dependents whose arguments or returned references depend on this
 node. `params` and `policy` expose current effective values. `result()` returns
-the node's pool-resolved completion value during a run (returned work resolved to
+the node's bridge completion value during a run (returned work resolved to
 its final value), otherwise its settled value; outside a graph with no value it
 raises `RuntimeError`, and inside a node body an incomplete future raises the
 guard error with guidance. `auto_resolve` is a writable boolean property.
@@ -180,7 +178,7 @@ A bare future resolves to a one-element list, any other iterable to a list.
 `Run` is frozen with fields `result`, `run_id`, `node`, `status` (`ok` /
 `error` / `cancelled` from `run()`), `log`, `duration_ms`, `attempt`, `started`,
 `ended`, `error`, `failed_nodes`. `result` is the root's actual final value after
-returned handles and futures resolve through the pool completion (`None` on error
+returned handles and futures resolve through the completion bridge (`None` on error
 or cancellation). A failed run raises the node's exception with `.run` attached;
 `failed_nodes` lists non-root error/skipped paths, including fire-and-forget
 failures.

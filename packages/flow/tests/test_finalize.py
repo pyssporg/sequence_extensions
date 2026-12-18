@@ -87,7 +87,7 @@ def test_dependency_error_for_node_reads_future_states_and_node_errors():
             return SimpleNamespace(
                 final_errors={},
                 futures={boom_node: object()},
-                completions={boom_node: completion},
+                completion_for=lambda node: completion if node is boom_node else None,
             )
 
         cancelled = concurrent.futures.Future()
@@ -172,3 +172,60 @@ def test_finalize_pending_without_state_accepts_only_child_results():
     )
     Finalize.finalize_pending(node_leaf, None, inner_child, group3)
     assert [entry["attempt"] for entry in group3.entries] == [1, 2]
+
+
+def test_returned_node_failure_cause_reaches_parent_record(tmp_path):
+    @node
+    def boom():
+        raise ValueError("returned failed")
+
+    @node
+    def composite():
+        return boom.submit()
+
+    with FlowExecutor(log=tmp_path) as flow:
+        with pytest.raises(ValueError, match="returned failed"):
+            flow.run(flow.construct(composite))
+    records = RunLog.records(next(tmp_path.glob("*.jsonl")))
+    by_name = {r["node"]: r for r in records if r.get("record") == "node"}
+    expected = {"type": "ValueError", "message": "returned failed"}
+    assert by_name["boom"]["status"] == "error"
+    assert by_name["boom"]["error"] == expected
+    assert by_name["composite"]["status"] == "error"
+    assert by_name["composite"]["error"] == expected
+    assert records[-1]["record"] == "run_end" and records[-1]["status"] == "error"
+    assert records[-1]["error"] == expected
+    assert records[-1]["failed_nodes"] == [["composite", "boom"]]
+
+
+def test_returned_dependency_error_reads_ref_completion_exception():
+    @node
+    def leaf():
+        return 1
+
+    @node
+    def root():
+        return leaf.submit()
+
+    with FlowExecutor(log=None) as flow:
+        leaf_node = flow.construct(root).find("leaf")
+    holder = SimpleNamespace(_return_refs=[leaf_node])
+    error = ValueError("returned completion")
+
+    completed = concurrent.futures.Future()
+    completed.set_exception(error)
+    pass_ = SimpleNamespace(
+        final_errors={},
+        futures={leaf_node: object()},
+        completion_for=lambda node: completed if node is leaf_node else None,
+    )
+    assert Finalize.returned_dependency_error(holder, pass_) is error
+
+    cancelled = concurrent.futures.Future()
+    assert cancelled.cancel()
+    pass_ = SimpleNamespace(
+        final_errors={},
+        futures={leaf_node: object()},
+        completion_for=lambda node: cancelled if node is leaf_node else None,
+    )
+    assert Finalize.returned_dependency_error(holder, pass_) is None

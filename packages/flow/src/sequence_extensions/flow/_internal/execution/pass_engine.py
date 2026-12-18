@@ -11,6 +11,7 @@ from sequence_extensions.futures import RecursiveFuture
 from ..config.context import Context
 from ..graph import FlowNode, GraphNodes
 from .attempt import AttemptExecution, AttemptRecords, AttemptState
+from .bridge import _CompletionTracker
 from .gather import Gather
 from .process import ChildFailure, ProcessChild
 
@@ -41,14 +42,11 @@ class Pass:
         self.process_mode = bool(process_mode)
         ctx.pass_obj = self
         self.futures = {}  # node -> RecursiveFuture
-        # node -> (RecursiveFuture, Evaluation or Future) where the second is
-        # the pool-resolved completion handle returned by RecursivePool.submit.
-        self.completions = {}
         self.states = {}  # node -> list of AttemptState
         self.groups = {}  # node -> RecordGroup
         self.final_errors = {}
         self.node_call_args = {}
-        self.bridges = {}  # FlowNode -> plain completion Future for pool isolation
+        self._tracker = _CompletionTracker()
         self._lock = threading.RLock()
 
     def record_group(self, node):
@@ -66,11 +64,17 @@ class Pass:
 
     def future_bridge(self, node):
         with self._lock:
-            bridge = self.bridges.get(node)
-            if bridge is None:
-                bridge = concurrent.futures.Future()
-                self.bridges[node] = bridge
-            return bridge
+            future = self.futures.get(node)
+            return self._tracker.register(node, future).completion
+
+    def completion_version(self):
+        return self._tracker.version
+
+    def wait_for_completion_change(self, version, timeout=None):
+        return self._tracker.wait_for_change(version, timeout)
+
+    def notify_completion_change(self):
+        self._tracker.notify()
 
     def resolve_dependency(self, dep):
         if not isinstance(dep, FlowNode):
@@ -88,58 +92,22 @@ class Pass:
             node._pass_obj = self
             node._pass_future = future
             self.futures[node] = future
+            self._tracker.register(node, future)
             return future
 
     def completion_for(self, node):
         with self._lock:
-            return self.bridges.get(node)
-
-    @staticmethod
-    def _mirror_evaluation(evaluation, bridge):
-        if bridge.done():
-            return
-        if evaluation.cancelled():
-            bridge.cancel()
-            return
-        try:
-            exc = evaluation.exception()
-        except BaseException as err:
-            bridge.set_exception(err)
-            return
-        if exc is not None:
-            bridge.set_exception(exc)
-            return
-        try:
-            value = evaluation.result()
-        except BaseException as err:
-            bridge.set_exception(err)
-        else:
-            bridge.set_result(value)
+            return self._tracker.completion_for(node)
 
     def submit(self, node, pool):
-        """Submit ``node`` to ``pool`` and return its bridge completion Future."""
+        """Submit ``node`` to ``pool`` and return its completion Future."""
         with self._lock:
             future = self.ensure_future(node)
-            bridge = self.future_bridge(node)
-            entry = self.completions.get(node)
-            if entry is not None and entry[0] is future:
-                return entry[1]
-            if future.cancelled():
-                if not bridge.done():
-                    bridge.cancel()
-            else:
-                try:
-                    evaluation = pool.submit(future)
-                except Exception as exc:
-                    future.cancel()
-                    if not bridge.done():
-                        bridge.set_exception(exc)
-                else:
-                    evaluation.add_done_callback(
-                        lambda settled: self._mirror_evaluation(settled, bridge)
-                    )
-            self.completions[node] = (future, bridge)
-            return bridge
+            bridge = self._tracker.register(node, future)
+            if self.ctx.cancelled.is_set():
+                self.cancel_node(node)
+                return bridge.completion
+            return bridge.submit(pool)
 
     def cancel_node(self, node):
         future = self.futures.get(node)
@@ -157,12 +125,7 @@ class Pass:
                     returned.cancel()
                 except Exception:
                     pass
-        if completion is None:
-            synthetic = concurrent.futures.Future()
-            synthetic.cancel()
-            self.completions[node] = (future, synthetic)
-        elif not completion.done():
-            completion.cancel()
+        self._tracker.register(node, future).cancel()
 
     def cancel_all(self, *, exclude=None, mark_cancelled=True):
         if mark_cancelled:
@@ -171,6 +134,7 @@ class Pass:
             if exclude is not None and node is exclude:
                 continue
             self.cancel_node(node)
+        self._tracker.notify()
 
     def make_future(self, node, fn, args, kwargs, *, process, timeout, retries, delay):
         future = RecursiveFuture(
@@ -319,13 +283,7 @@ class Pass:
             return
         timeout = float(timeout)
         remaining = timeout - (time.perf_counter() - state.clock)
-        pending = node._pass_future
         completion = self.completion_for(node)
-        if completion is None and pending is not None:
-            try:
-                completion = self.ctx.executor.ensure_pool().submit(pending)
-            except Exception:
-                completion = None
         observed = completion if completion is not None else future
 
         def done(_settled_future):
@@ -339,12 +297,13 @@ class Pass:
             state.timed_out = True
             state.timeout_value = timeout
             state.mark_ended()
+            changed = False
             if not future.done():
-                future.cancel()
+                changed = bool(future.cancel()) or changed
             if completion is not None and not completion.done():
-                completion.cancel()
-            if pending is not None and completion is None and not pending.done():
-                pending.cancel()
+                changed = bool(completion.cancel()) or changed
+            if changed:
+                self._tracker.notify()
 
         if remaining <= 0:
             fire()

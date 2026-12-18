@@ -18,14 +18,7 @@ class Finalize:
 
     @staticmethod
     def _completion(pass_, node):
-        completion_for = getattr(pass_, "completion_for", None)
-        if callable(completion_for):
-            return completion_for(node)
-        completions = getattr(pass_, "completions", None)
-        if completions is None:
-            return None
-        entry = completions.get(node)
-        return entry[1] if isinstance(entry, tuple) else entry
+        return pass_.completion_for(node)
 
     @staticmethod
     def dependency_error_for_node(node, pass_):
@@ -67,13 +60,22 @@ class Finalize:
     @staticmethod
     def returned_dependency_error(node, pass_):
         """Failure behind a returned flow-node bridge, when it was cancelled."""
-        for ref in getattr(node, "_return_refs", ()):
+        refs = getattr(node, "_return_refs", ())
+        for ref in refs:
             error = pass_.final_errors.get(ref)
             if error is not None:
                 return error
             error = Finalize.dependency_error_for_node(ref, pass_)
             if error is not None:
                 return error
+        for ref in refs:
+            if pass_.futures.get(ref) is None:
+                continue
+            inner = Finalize._completion(pass_, ref)
+            if inner is not None and inner.done() and not inner.cancelled():
+                error = inner.exception()
+                if error is not None:
+                    return error
         return None
 
     @staticmethod
@@ -150,23 +152,6 @@ class Finalize:
                 cause = Finalize.dependency_error_for_node(node, pass_)
             if cause is None and isinstance(exc, concurrent.futures.CancelledError):
                 cause = Finalize.returned_dependency_error(node, pass_)
-            if cause is None and isinstance(exc, concurrent.futures.CancelledError):
-                for ref in node._return_refs:
-                    if ref in pass_.final_errors:
-                        cause = pass_.final_errors[ref]
-                        break
-                    fut = pass_.futures.get(ref)
-                    if fut is not None:
-                        inner_ref = Finalize._completion(pass_, ref)
-                        if (
-                            inner_ref is not None
-                            and inner_ref.done()
-                            and not inner_ref.cancelled()
-                        ):
-                            error = inner_ref.exception()
-                            if error is not None:
-                                cause = error
-                                break
             if (
                 cause is None
                 and isinstance(exc, concurrent.futures.CancelledError)
@@ -227,10 +212,8 @@ class Finalize:
             group = pass_.groups.get(node)
             if group is not None and group.pending is not None:
                 Finalize.finalize_pending(node, pass_, inner, group)
-            if inner.done():
-                if inner.cancelled():
-                    pass
-                elif inner.exception() is not None:
+            if inner.done() and not inner.cancelled():
+                if inner.exception() is not None:
                     exc = inner.exception()
                     if isinstance(exc, ChildFailure):
                         exc = exc.error

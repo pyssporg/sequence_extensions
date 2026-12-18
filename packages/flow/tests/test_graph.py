@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections import namedtuple
 
 import pytest
@@ -11,6 +12,24 @@ from sequence_extensions.flow._internal.config.context import Context
 from sequence_extensions.flow._internal.graph import GraphNodes
 from sequence_extensions.flow._internal.params import ParamSpec
 from sequence_extensions.futures import CycleError
+
+
+def _run_bounded(fn, timeout=3):
+    outcome = {}
+
+    def target():
+        try:
+            outcome["value"] = fn()
+        except BaseException as exc:
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    thread.join(timeout)
+    assert not thread.is_alive(), "operation did not finish within the bound"
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("value")
 
 
 def test_cyclic_list_result_does_not_hang_graph_construction():
@@ -392,3 +411,114 @@ def test_override_invalidates_diamond_dependents_once():
         flow.override(graph, graph.find("leaf"), params={"x": 5})
         assert graph.find("leaf").params == {"x": 5}
         assert flow.run(graph).result == 12
+
+
+def test_resolve_explicit_target_closes_prerequisite_chain_without_hang(tmp_path):
+    calls = []
+
+    @node
+    def leaf(x):
+        calls.append("leaf")
+        return x * 2
+
+    @node
+    def middle(value):
+        calls.append("middle")
+        return value + 1
+
+    @node
+    def root(value):
+        calls.append("root")
+        return value + 10
+
+    @node
+    def campaign():
+        return root.submit(middle.submit(leaf.submit(2)))
+
+    with FlowExecutor(log=tmp_path) as flow:
+        graph = flow.construct(campaign)
+        _run_bounded(lambda: flow.resolve(graph, graph.find("root")))
+        assert calls == ["leaf", "middle", "root"]
+        leaf_node = graph.find("leaf")
+        middle_node = graph.find("middle")
+        root_node = graph.find("root")
+        assert (leaf_node.value, leaf_node.provisional) == (4, True)
+        assert (middle_node.value, middle_node.provisional) == (5, True)
+        assert (root_node.value, root_node.provisional) == (15, True)
+        assert graph.find("campaign").value is None
+        assert graph.has_unresolved_nodes is True
+        assert graph.records == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_resolve_auto_resolve_root_closes_prerequisite_chain(tmp_path):
+    calls = []
+
+    @node
+    def leaf(x):
+        calls.append("leaf")
+        return x + 1
+
+    @node
+    def middle(value):
+        calls.append("middle")
+        return value * 2
+
+    @node
+    def root(value):
+        calls.append("root")
+        return value + 3
+
+    @node
+    def campaign():
+        return root.submit(middle.submit(leaf.submit(1)))
+
+    with FlowExecutor(log=tmp_path) as flow:
+        graph = flow.construct(campaign)
+        flow.enable_auto_resolve(graph, graph.find("root"))
+        _run_bounded(lambda: flow.resolve(graph))
+        assert calls == ["leaf", "middle", "root"]
+        assert graph.find("leaf").value == 2
+        assert graph.find("middle").value == 4
+        root_node = graph.find("root")
+        assert (root_node.value, root_node.provisional) == (7, True)
+        assert graph.records == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_resolve_explicit_prerequisite_leaves_dependent_unresolved_then_resolves_it(tmp_path):
+    calls = []
+
+    @node
+    def leaf(x):
+        calls.append("leaf")
+        return x * 2
+
+    @node
+    def middle(value):
+        calls.append("middle")
+        return value + 1
+
+    @node
+    def root(value):
+        calls.append("root")
+        return value + 10
+
+    @node
+    def campaign():
+        return root.submit(middle.submit(leaf.submit(2)))
+
+    with FlowExecutor(log=tmp_path) as flow:
+        graph = flow.construct(campaign)
+        _run_bounded(lambda: flow.resolve(graph, graph.find("middle")))
+        assert calls == ["leaf", "middle"]
+        assert graph.find("leaf").value == 4
+        assert graph.find("middle").value == 5
+        root_node = graph.find("root")
+        assert root_node.value is None and root_node.provisional is False
+        assert graph.has_unresolved_nodes is True
+        _run_bounded(lambda: flow.resolve(graph, root_node))
+        assert calls == ["leaf", "middle", "root"]
+        assert (root_node.value, root_node.provisional) == (15, True)
+        assert graph.records == []
+    assert list(tmp_path.iterdir()) == []

@@ -156,7 +156,7 @@ No open design decisions remain.
 
 ## Post-Implementation Evaluation
 
-Status: initial overhaul and follow-up internal restructure complete and verified; optional flow bridge extraction remains deferred.
+Status: initial overhaul, follow-up internal restructure, and flow bridge cleanup complete and verified.
 
 Evidence:
 - Full workspace suite: `612 passed`; engine coverage `91.45%` (target 90%); `ruff check packages tests` clean; `git diff --check` clean.
@@ -172,7 +172,7 @@ Verdict: public surface overhaul succeeded; no further public redesign needed. T
 - [x] **Tighten callback and lock behavior.** `Outcome` now separates public callbacks (exception-isolated) from internal handlers (failures surfaced). Evaluation defers outcome delivery and worker submission until after releasing its `RLock`; cancellation/rejection/failure share one pending-entry cleanup path, and pool locking no longer wraps force-cancel/record operations. Priority: high/medium.
 - [x] **Harden the public surface.** Removed unused `Evaluation.outcome_for()`; `RecursiveFuture.arguments`/`.dependencies` are read-only snapshots backed by `StepState`; `AttemptPolicy` validation helpers are private (`resolve` remains public for the step surface). Priority: medium.
 - [x] **Break the `_internal` ↔ public import cycle.** Added `_internal/core.py` (`FutureBase`, shared `FailureOrigin`) inherited by `RecursiveFuture`; `_internal/child.py` checks the internal base plus `concurrent.futures.Future`. No `_internal` module imports a public futures module. Priority: medium.
-- [ ] **Keep flow's bridge boundary, optionally extract it.** Flow's per-node bridge + mirror layer (`pass_engine.py:67-139`) preserves the boundary and works; extracting a flow-private `_NodeBridge` helper is optional. Do not merge flow scheduling/run-log/verdict semantics into futures or leak futures internals into flow. Priority: low; deferred (optional).
+- [x] **Extract flow's private node bridge and completion-driven wait.** Flow now owns `_internal/execution/bridge.py` (`_CompletionTracker`/`_NodeBridge`) over public `RecursivePool.submit` and `Evaluation.add_done_callback`; the duplicate `bridges`/`completions` maps are gone, and the executor waits on condition/version notifications instead of sleeps. Cancellation, returned-work timeout, process records, run-log order, and verdict remain flow-owned; `flow.resolve()` prerequisite closure is fixed. Priority: low completed as flow cleanup.
 - [x] **Strengthen edge/internal tests before moving internals.** Added `test_arguments.py` argument-matrix coverage, `test_boundaries.py` AST import-direction/facade checks, pool busy/cancel/cycle/callback cleanup tests, and future stale-settlement/metadata/process/ordering/public-snapshot tests. Priority: high prerequisite for the restructures above.
 
 ### Recommended Sequence
@@ -185,13 +185,13 @@ Verdict: public surface overhaul succeeded; no further public redesign needed. T
 
 ### Batch Status (2026-12-18)
 
-Steps 1-4 are complete. Step 5 (optional flow bridge extraction) remains deferred. The new edge tests exposed and fixed two cleanup bugs during the batch: returned-work busy rejection leaked the triggering step claim, and plain-future dependency cycles were cancelled instead of surfacing `CycleError`.
+Steps 1-4 are complete; step 5 (flow bridge extraction) was completed in the Flow Bridge Cleanup section below. The new edge tests exposed and fixed two cleanup bugs during the batch: returned-work busy rejection leaked the triggering step claim, and plain-future dependency cycles were cancelled instead of surfacing `CycleError`.
 
 Verification: `.venv/bin/python -m pytest -q --disable-warnings --maxfail=5` -> `642 passed, 3 warnings`; coverage run (workspace except GUI) -> `529 passed`, total coverage `92.99%` (target 90%); `.venv/bin/ruff check packages tests` -> `All checks passed!`; `git diff --check` clean; import-direction AST tests pass. Primary docs updated (`packages/futures/docs/reference.md`, `CHANGELOG.md`).
 
 ### Solution-Critique Follow-up (2026-12-18)
 
-Accepted recommendations: repair the open contract failures, then re-partition the evaluation internals and align graph/docs evidence. Flow bridge extraction remains deferred; flow scheduler/run-log/verdict ownership stays unchanged.
+Accepted recommendations: repair the open contract failures, then re-partition the evaluation internals and align graph/docs evidence. Flow scheduler/run-log/verdict ownership stays unchanged; its private bridge cleanup is recorded below.
 
 - [x] **Mixed returned/declared cycles fixed.** Added combined `WaitGraph` edges for declared dependencies and returned-work waits; a mixed cycle now raises `CycleError` before waiting instead of timing out (`_internal/wait_graph.py`, `_internal/resolution.py`).
 - [x] **Deferred force implemented.** A `force=True` submission whose root is owned by another evaluation now waits race-safely for release and runs next, leaving the current run unaffected; non-force busy-step rejection is unchanged (`_internal/claims.py`, `_internal/evaluation.py`, `recursive_pool.py`).
@@ -202,6 +202,16 @@ Accepted recommendations: repair the open contract failures, then re-partition t
 - [x] **Regression/evidence tests expanded.** Futures tests now cover deferred/cancelled/repeated force, mixed cycles, arbitrary-node graph views, deep traversal, input invalidation/selective rerun, returned-work failure/origin/input resolution, observer lifecycle, retry timeout/delay edges, cross-evaluation cancellation, deterministic concurrency, and real failure-origin cancellation clearing.
 
 Verification after follow-up: `.venv/bin/python -m pytest -q --disable-warnings --maxfail=5` -> `662 passed, 3 warnings`; coverage run (workspace except GUI) -> `549 passed`, total coverage `93.49%` (target 90%); `.venv/bin/ruff check packages tests` -> `All checks passed!`; `git diff --check` clean.
+
+### Flow Bridge Cleanup (2026-12-18)
+
+- [x] **Flow-private bridge/tracker.** Added `packages/flow/src/sequence_extensions/flow/_internal/execution/bridge.py` (`_CompletionTracker`, `_NodeBridge`): one completion future per node, idempotent submit, public `Evaluation.add_done_callback` mirroring, dispatch-failure settlement, cancellation/synthetic settlement, and race-safe version/condition notifications. Removed the duplicate `bridges`/`completions` maps and fallback completion lookup.
+- [x] **Completion-driven executor.** Replaced `sleep(0.01)`/`sleep(0)` polling in `executor.py` with condition/version waits; cancellation watcher notifies the condition; dynamic submissions, missing-node discovery, owned-pool failure cancellation, caller-owned pool preservation, and final drain semantics preserved.
+- [x] **Returned timeout and finalize cleanup.** Returned-work timeout observes the node bridge and no longer re-submits `pending`; `Finalize` uses the single completion accessor and consolidated returned-cause logic while preserving log order and record bytes.
+- [x] **Resolve prerequisite closure.** `FlowExecutor.resolve()` now resolves needed argument dependencies before the target; explicit-node and auto-resolve frontier paths no longer hang on unresolved dependencies.
+- [x] **Flow docs and tests updated.** Flow docs aligned to public futures API (`run()`, `failure_origin`, public `validate`/`Evaluation` callbacks) and bridge/condition internals; added flow tests for bridge/tracker semantics, dynamic submit during wait, cancellation wakeup, resolve closure, returned plain/gather timeouts, finalize causes, and process dispatch failure.
+
+Verification after flow cleanup: `.venv/bin/python -m pytest -q --disable-warnings --maxfail=5` -> `679 passed, 3 warnings`; coverage run (workspace except GUI) -> `566 passed`, total coverage `93.74%` (target 90%); `.venv/bin/ruff check packages tests` -> `All checks passed!`; `git diff --check` clean.
 
 ### Non-Goals
 
