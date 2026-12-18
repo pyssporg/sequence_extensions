@@ -189,7 +189,7 @@ suite, so they cannot drift from the code.
 | [`packages/futures/examples/`](packages/futures/examples/) | `RecursiveFuture` / `RecursiveGraph` / `RecursivePool` and attempt-policy functions |
 | [`packages/flow/examples/`](packages/flow/examples/) | ordered public-interface tour: `overview.py` (IMP-040), `inspection.py`, `planning.py`, `graph_members.py`, `gather_shapes.py`, `policies.py`, `run_log.py`, `process_nodes.py`, `shared_pool.py`, `cancel.py`, `campaign.py` |
 | [`packages/runner/examples/`](packages/runner/examples/) | the plan-file `flow-runner` setup and the headless run API in small `headless_demo.py` functions |
-| [`packages/gui/examples/imaginary_flow/`](packages/gui/examples/imaginary_flow) | the GUI sample project, with a branching `simulations` root input |
+| [`packages/gui/examples/imaginary_flow/`](packages/gui/examples/imaginary_flow) | the GUI sample project, with a branching `simulations` root input and the selective-resolution inspection demo (`inspect_pipeline`, `inspect_cli.py`) |
 
 ```bash
 .venv/bin/python packages/ext/examples/cli.py

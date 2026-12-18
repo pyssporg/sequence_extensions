@@ -21,6 +21,6 @@ The GUI is one import package at `packages/gui/src/seq_ext_gui`, with its tests 
 - For the server, `app` defines the endpoints, `jobs` supervises workers, `files` confines browsing, and `cli` starts uvicorn.
 - The static files are `index.html`, `app.js`, `graph.js`, and `styles.css`, with no build output.
 - `packages/gui/tests` holds one module per concern — API, engine, files, jobs, schema, static, worker — plus `conftest.py` fixtures.
-- `packages/gui/examples/imaginary_flow` ships a browsable flow and plan for the GUI.
+- `packages/gui/examples/imaginary_flow` ships a browsable flow and plan for the GUI, plus `inspection.py` and `inspect_cli.py` for the selective-resolution and argument-override demo.
 - The docs are `packages/gui/docs/gui.md:1` for users and `packages/gui/docs/gui-architecture.md:1` for the wire contract.
 - `packages/gui/pyproject.toml:1` declares the GUI distribution, its static data, and the `seq-ext-gui` script; the root `pyproject.toml` holds only workspace-wide pytest, coverage, and ruff configuration.

@@ -2,7 +2,10 @@
 
 The stages are plain ``@node`` functions.  ``pipeline`` prepares the data once,
 submits one simulate/post-process branch per simulation, and gathers the branch
-reports into a list.  Run it from the GUI with this file and ``plan.json``, or::
+reports into a list.  ``inspect_pipeline`` is an inspectable root that only
+submits the auto-resolving ``expand_branches`` frontier, so a caller can resolve
+it selectively or override branch parameters before expansion.  Run it from the
+GUI with this file and ``plan.json``, or::
 
     PYTHONPATH=. flow-runner plan.json --module flows --flow pipeline --log _out/runs
 
@@ -104,6 +107,14 @@ def postprocess(sim_path: Path, threshold: float = 0.1) -> dict:
     return {**report, "report": str(out_path)}
 
 
+def _submit_branches(prepare, simulate_node, postprocess_node, raw_path, out_dir, simulations):
+    """Submit the prepare -> simulate/postprocess branches -> gather graph."""
+    prepared = prepare.submit(Path(raw_path), Path(out_dir))
+    simulated = [simulate_node.submit(prepared, run=run) for run in range(simulations)]
+    reports = [postprocess_node.submit(sim_path) for sim_path in simulated]
+    return gather(reports)
+
+
 @node
 def pipeline(
     raw_path: Path = "data/raw_measurements.csv",
@@ -111,7 +122,28 @@ def pipeline(
     simulations: int = 2,
 ) -> list[dict]:
     """Prepare once, fan out ``simulations`` branches, and gather their reports."""
-    prepared = prepare_data.submit(Path(raw_path), Path(out_dir))
-    simulated = [simulate.submit(prepared, run=run) for run in range(simulations)]
-    reports = [postprocess.submit(sim_path) for sim_path in simulated]
-    return gather(reports)
+    return _submit_branches(
+        prepare_data, simulate, postprocess, raw_path, out_dir, simulations
+    )
+
+
+@node(auto_resolve=True)
+def expand_branches(
+    raw_path: Path,
+    out_dir: Path,
+    simulations: int = 2,
+) -> list[dict]:
+    """Expand the branch fan-out when selectively or automatically resolved."""
+    return _submit_branches(
+        prepare_data, simulate, postprocess, raw_path, out_dir, simulations
+    )
+
+
+@node
+def inspect_pipeline(
+    raw_path: Path = "data/raw_measurements.csv",
+    out_dir: Path = "_out",
+    simulations: int = 2,
+) -> list[dict]:
+    """Expose the auto-resolving branch frontier without expanding it yet."""
+    return expand_branches.submit(raw_path, out_dir, simulations)

@@ -131,6 +131,8 @@ def test_gui_sample_discovers_the_nodes_and_plans_pipeline(tmp_path):
         assert body["ok"] is True, body
         assert {node["name"] for node in body["nodes"]} == {
             "pipeline",
+            "inspect_pipeline",
+            "expand_branches",
             "prepare_data",
             "simulate",
             "postprocess",
@@ -215,3 +217,36 @@ def test_gui_sample_branch_count_follows_simulations_and_executes(tmp_path):
             "simulation_2",
         ]
         assert all((run_dir / entry["report"]).is_file() for entry in run_result)
+
+@pytest.mark.integration
+def test_gui_sample_inspection_cli_selects_and_overrides_branches(tmp_path):
+    run_dir = _copy_sample(tmp_path)
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join([str(run_dir), *(str(path) for path in PACKAGE_SRC)]),
+    }
+    result = subprocess.run(
+        [sys.executable, str(run_dir / "inspect_cli.py")],
+        cwd=run_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+
+    selective = data["selective_expansion"]
+    assert selective["initial_nodes"] == ["expand_branches"]
+    assert selective["auto_resolve"] is True
+    assert selective["expanded_branches"] == 2
+    assert selective["prepare_value"] is None
+
+    override = data["override_and_resolve"]
+    assert override["initial_branches"] == 2
+    assert override["override_branches"] == 3
+    assert override["branch_gain"] == 0.5
+    assert override["branch_provisional"] is True
+    assert override["unresolved_branch_value"] is None
+    assert (run_dir / "_out" / "simulation_0" / "simulation.json").is_file()
+    assert not (run_dir / "_out" / "simulation_1" / "simulation.json").exists()

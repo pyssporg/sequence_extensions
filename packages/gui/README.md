@@ -22,7 +22,9 @@ seq-ext-gui --project-root packages/gui/examples/imaginary_flow
 
 Pick `flows.py`, select the `pipeline` node, press **Evaluate**, or import
 `plan.json` for the committed defaults. Change the root `simulations` input and
-press **Evaluate** to rebuild the fan-out before **Execute**. The [sample README](examples/imaginary_flow/README.md)
+press **Evaluate** to rebuild the fan-out before **Execute**. The sample also
+ships the `inspect_pipeline` flow with `inspect_cli.py`, which demonstrates
+selective resolution and argument override; the [sample README](examples/imaginary_flow/README.md)
 lists the branching stages, per-run outputs, and the `flow-runner` fallback.
 
 ## Boundaries

@@ -42,6 +42,12 @@ root `simulations` parameter controls its branch count: change it and press
 imported first; Evaluate alone cannot invent those values. Use **Export plan**
 (in the graph toolbar) to download the current document as `plan.json`.
 
+The sample also contains the `inspect_pipeline` flow and `inspect_cli.py` for
+selective resolution and argument override. The GUI preview stops at the
+constructed plan: it only constructs and executes plans and does not resolve
+nodes, so `inspect_pipeline` previews only its `expand_branches` frontier while
+the inspection CLI resolves it.
+
 Options: `--host`, `--port`, `--project-root`; `SEQ_EXT_GUI_PROJECT_ROOT` is the
 environment fallback. The **Project root** field switches directories without a
 restart; a running job must finish first.

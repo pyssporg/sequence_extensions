@@ -23,3 +23,4 @@ Activate the repo-root `.venv`, run `seq-ext-gui --project-root packages/gui/exa
 - The **Project root** field opens another directory; a running job must finish first.
 - Expand directories in the project file tree, then pick `flows.py`; clicking `plan.json` imports the committed defaults and selects `pipeline`.
 - Change the root `simulations` input and press **Evaluate** to rebuild the fan-out, click a node to edit an unbound parameter, press **Execute**, and read the streamed log.
+- From the repo root, run `.venv/bin/python packages/gui/examples/imaginary_flow/inspect_cli.py --out-dir /tmp/imp` to print the selective-resolution and argument-override facts; the default out dir is the sample `_out`.

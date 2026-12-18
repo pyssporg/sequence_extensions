@@ -14,10 +14,22 @@ branch per simulation, and returns `gather(...)` as a list of branch reports.
 The default GUI graph is `root → prepare_data → two {simulate → postprocess}
 pairs → gather`.
 
+`inspect_pipeline` is the inspectable root: it submits only the
+`@node(auto_resolve=True)` `expand_branches` frontier, so a caller can resolve
+it selectively or override branch parameters before expansion. The GUI itself
+only constructs and executes plans and does not resolve nodes, so previewing
+`inspect_pipeline` shows only that frontier; the inspection CLI resolves it.
+
 ## What is here
 
-- `flows.py` — the four `@node` functions (`prepare_data`, `simulate`,
-  `postprocess`, and the `pipeline` root).
+- `flows.py` — the `@node` functions (`prepare_data`, `simulate`,
+  `postprocess`, `expand_branches`, and the `pipeline` and `inspect_pipeline`
+  roots).
+- `inspection.py` — `selective_expansion` (resolve the frontier and report the
+  expanded graph) and `override_and_resolve` (override the expander and one
+  branch occurrence, then resolve).
+- `inspect_cli.py` — CLI that prints the selective-resolution and
+  argument-override facts as JSON.
 - `plan.json` — committed `flow-plan/3` defaults for the `pipeline` root,
   including the two default branches and the `simulations` root parameter.
 - `data/raw_measurements.csv` — the input rows `prepare_data` reads.
@@ -32,7 +44,9 @@ seq-ext-gui --project-root packages/gui/examples/imaginary_flow
 Pick `flows.py`, click the `pipeline` node card, then press **Evaluate** to build
 the default two-branch plan. To change the branch count, edit the root
 `simulations` parameter and press **Evaluate** again to rebuild the plan before
-pressing **Execute**. Edit `gain`, `damping`, or `threshold` on the node
+pressing **Execute**. The GUI lets you edit root `simulations` and the node
+occurrence parameters `gain`, `damping`, and `threshold`; `run` and path
+parameters are bound by the flow and shown read-only. Edit those node
 occurrences and press **Execute**; each branch writes its own
 `_out/simulation_<run>/` directory. `_out/` is gitignored scratch output.
 
@@ -47,3 +61,23 @@ PYTHONPATH=. flow-runner plan.json --module flows --flow pipeline --log _out/run
 `python -m sequence_extensions.flow_runner ...` is equivalent. Import
 `plan.json` in the GUI when you want the committed defaults as a starting
 point; the CLI result is a list of the branch reports.
+
+## Selective resolution and argument override
+
+From the repo root, run the inspection CLI (default out dir is the sample
+`_out`):
+
+```bash
+.venv/bin/python packages/gui/examples/imaginary_flow/inspect_cli.py --out-dir /tmp/imp
+```
+
+It prints JSON with two facts blocks:
+
+- `selective_expansion`: `initial_nodes` is `["expand_branches"]`,
+  `auto_resolve` is `true`, resolving adds 7 nodes and 2 branches, and
+  `prepare_value` is `null`.
+- `override_and_resolve`: `initial_branches` is 2, overriding
+  `expand_branches.simulations` from 2 to 3 yields `override_branches` 3, and
+  overriding `simulate#1.gain` to 0.5 resolves only that occurrence
+  (`branch_gain` 0.5, `branch_provisional` true) while `simulate#2` stays
+  unresolved (`unresolved_branch_value` null).
