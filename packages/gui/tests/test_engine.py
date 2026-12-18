@@ -7,8 +7,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from seq_ext_gui.contracts import WorkerRequest, encode_value, to_engine_plan
-from seq_ext_gui.engine import _override_from_plan, discover, execute, plan
+from seq_ext_gui.contracts import ResolveTarget, WorkerRequest, encode_value, to_engine_plan
+from seq_ext_gui.engine import _override_from_plan, discover, execute, plan, resolve
 
 RELATIVE_FLOW = '''\
 """Flow that reads a sibling file through a relative path at run time."""
@@ -24,6 +24,39 @@ from sequence_extensions.flow import node
 def relative() -> str:
     return Path("data.txt").read_text(encoding="utf-8").strip()
 '''
+
+
+RESOLVE_FLOW = '''\
+"""Flow with an auto_resolve expander that submits child nodes."""
+
+from __future__ import annotations
+
+from sequence_extensions.flow import node
+
+
+@node(auto_resolve=True)
+def child(case: str) -> dict:
+    return {"case": case}
+
+
+@node(auto_resolve=True)
+def expand(limit: int) -> list:
+    return [child.submit(f"c{i}") for i in range(limit)]
+
+
+@node
+def campaign(limit: int = 2) -> list:
+    return expand.submit(limit)
+'''
+
+
+def _resolve_setup(tmp_path: Path) -> tuple[Path, dict]:
+    flow = tmp_path / "resolve_flow.py"
+    flow.write_text(RESOLVE_FLOW, encoding="utf-8")
+    planned = plan(WorkerRequest(mode="plan", flow_file=str(flow), flow_name="campaign"))
+    assert planned.ok, planned.error
+    assert planned.plan is not None
+    return flow, to_engine_plan(planned.plan)
 
 
 def _request(sample_project, **kwargs) -> WorkerRequest:
@@ -338,6 +371,121 @@ def test_plan_round_trips_a_path_parameter(sample_project) -> None:
     assert result.ok, result.error
     assert result.run is not None
     assert result.run.result == "cases"
+
+
+def test_resolve_expands_the_auto_resolve_frontier(tmp_path: Path) -> None:
+    flow, document = _resolve_setup(tmp_path)
+
+    result = resolve(
+        WorkerRequest(
+            mode="resolve",
+            flow_file=str(flow),
+            flow_name="campaign",
+            plan=document,
+        )
+    )
+
+    assert result.ok, result.error
+    assert result.mode == "resolve"
+    assert result.flow_name == "campaign"
+    assert result.plan is not None
+    plan_nodes = {(node["name"], node["instance"]) for node in to_engine_plan(result.plan)["nodes"]}
+    assert plan_nodes == {("expand", 1), ("child", 1), ("child", 2)}
+    resolved = {(node.name, node.instance): node for node in result.resolved}
+    assert resolved[("child", 1)].path == ["campaign", "expand", "child"]
+    assert resolved[("child", 1)].provisional is True
+    assert resolved[("child", 1)].value == {"case": "c0"}
+    assert resolved[("child", 2)].provisional is True
+    assert resolved[("child", 2)].value == {"case": "c1"}
+    assert list(tmp_path.rglob("*.jsonl")) == []
+    assert not (tmp_path / "logs").exists()
+
+
+def test_resolve_targets_one_node_occurrence(tmp_path: Path) -> None:
+    flow, document = _resolve_setup(tmp_path)
+    frontier = resolve(
+        WorkerRequest(
+            mode="resolve",
+            flow_file=str(flow),
+            flow_name="campaign",
+            plan=document,
+        )
+    )
+    assert frontier.ok, frontier.error
+    assert frontier.plan is not None
+
+    result = resolve(
+        WorkerRequest(
+            mode="resolve",
+            flow_file=str(flow),
+            flow_name="campaign",
+            plan=frontier.plan,
+            target=ResolveTarget(
+                name="child",
+                path=["campaign", "expand", "child"],
+                instance=2,
+            ),
+        )
+    )
+
+    assert result.ok, result.error
+    assert result.plan is not None
+    plan_nodes = {(node["name"], node["instance"]) for node in to_engine_plan(result.plan)["nodes"]}
+    assert plan_nodes == {("expand", 1), ("child", 1), ("child", 2)}
+    resolved = {(node.name, node.instance): node for node in result.resolved}
+    assert resolved[("child", 1)].provisional is False
+    assert resolved[("child", 1)].value is None
+    assert resolved[("child", 2)].provisional is True
+    assert resolved[("child", 2)].value == {"case": "c1"}
+    assert resolved[("expand", 1)].provisional is False
+    assert list(tmp_path.rglob("*.jsonl")) == []
+
+
+def test_resolve_requires_a_plan(tmp_path: Path) -> None:
+    flow, _document = _resolve_setup(tmp_path)
+
+    result = resolve(WorkerRequest(mode="resolve", flow_file=str(flow), flow_name="campaign"))
+
+    assert result.ok is False
+    assert result.error == "resolve requires a plan"
+
+
+def test_resolve_rejects_an_unknown_target(tmp_path: Path) -> None:
+    flow, document = _resolve_setup(tmp_path)
+
+    result = resolve(
+        WorkerRequest(
+            mode="resolve",
+            flow_file=str(flow),
+            flow_name="campaign",
+            plan=document,
+            target=ResolveTarget(name="missing"),
+        )
+    )
+
+    assert result.ok is False
+    assert "unknown node 'missing'" in (result.error or "")
+
+
+def test_to_engine_plan_strips_gui_node_keys() -> None:
+    plan_dict = {
+        "nodes": [
+            {
+                "name": "x",
+                "path": [],
+                "instance": 1,
+                "provisional": True,
+                "resolved_value": 3,
+                "params": [{"name": "p", "value": 1, "editable": False, "note": "n"}],
+            }
+        ]
+    }
+
+    node = to_engine_plan(plan_dict)["nodes"][0]
+
+    assert "provisional" not in node
+    assert "resolved_value" not in node
+    assert node["params"] == [{"name": "p", "value": 1}]
 
 
 def test_flow_file_cwd_resolves_relative_paths(tmp_path: Path) -> None:

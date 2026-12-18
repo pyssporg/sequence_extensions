@@ -219,6 +219,114 @@ def test_gui_sample_branch_count_follows_simulations_and_executes(tmp_path):
         assert all((run_dir / entry["report"]).is_file() for entry in run_result)
 
 @pytest.mark.integration
+def test_gui_sample_resolve_expands_and_resolves_one_branch(tmp_path):
+    run_dir = _copy_sample(tmp_path)
+    with TestClient(create_app(run_dir)) as client:
+        planned = client.post(
+            "/api/evaluate",
+            json={"flow_file": "flows.py", "flow_name": "inspect_pipeline"},
+        )
+        assert planned.status_code == 200
+        initial = planned.json()
+        assert initial["ok"] is True, initial
+        initial_nodes = initial["plan"]["nodes"]
+        assert [node["name"] for node in initial_nodes] == ["expand_branches"]
+        assert {param["name"] for param in initial["plan"]["parameters"]} == {
+            "raw_path",
+            "out_dir",
+            "simulations",
+        }
+
+        expand = initial_nodes[0]
+        expanded_response = client.post(
+            "/api/resolve",
+            json={
+                "flow_file": "flows.py",
+                "flow_name": "inspect_pipeline",
+                "plan": to_engine_plan(initial["plan"]),
+                "target": {
+                    "name": expand["name"],
+                    "path": expand["path"],
+                    "instance": expand["instance"],
+                },
+            },
+        )
+        assert expanded_response.status_code == 200
+        expanded = expanded_response.json()
+        assert expanded["ok"] is True, expanded
+        assert expanded["mode"] == "resolve"
+        expanded_nodes = expanded["plan"]["nodes"]
+        assert len(expanded_nodes) == 7
+        counts = {}
+        for node in expanded_nodes:
+            counts[node["name"]] = counts.get(node["name"], 0) + 1
+        assert counts == {
+            "expand_branches": 1,
+            "prepare_data": 1,
+            "simulate": 2,
+            "postprocess": 2,
+            "gather": 1,
+        }
+        assert not (run_dir / "_out" / "runs").exists()
+
+        edited = to_engine_plan(expanded["plan"])
+        simulate_one = next(
+            node
+            for node in edited["nodes"]
+            if node["name"] == "simulate" and node["instance"] == 1
+        )
+        gain = next(param for param in simulate_one["params"] if param["name"] == "gain")
+        gain["value"] = 0.5
+        target = {
+            "name": simulate_one["name"],
+            "path": simulate_one["path"],
+            "instance": simulate_one["instance"],
+        }
+        resolved_response = client.post(
+            "/api/resolve",
+            json={
+                "flow_file": "flows.py",
+                "flow_name": "inspect_pipeline",
+                "plan": edited,
+                "target": target,
+            },
+        )
+        assert resolved_response.status_code == 200
+        resolved = resolved_response.json()
+        assert resolved["ok"] is True, resolved
+        assert resolved["mode"] == "resolve"
+        assert len(resolved["plan"]["nodes"]) == 7
+        resolved_sim_one = next(
+            node
+            for node in resolved["plan"]["nodes"]
+            if node["name"] == "simulate" and node["instance"] == 1
+        )
+        resolved_gain = next(
+            param for param in resolved_sim_one["params"] if param["name"] == "gain"
+        )
+        assert resolved_gain["value"] == 0.5
+
+        snapshots = {
+            (entry["name"], entry["instance"]): entry for entry in resolved["resolved"]
+        }
+        sim_one = snapshots[("simulate", 1)]
+        assert sim_one["provisional"] is True
+        assert isinstance(sim_one["value"], str)
+        assert sim_one["value"].endswith("simulation_0/simulation.json")
+        prepare = snapshots[("prepare_data", 1)]
+        assert prepare["provisional"] is True
+        sim_two = snapshots[("simulate", 2)]
+        assert sim_two["provisional"] is False
+        assert sim_two["value"] is None
+
+        model = json.loads(
+            (run_dir / "_out" / "simulation_0" / "simulation.json").read_text(encoding="utf-8")
+        )
+        assert model["model"]["gain"] == 0.5
+        assert not (run_dir / "_out" / "simulation_1" / "simulation.json").exists()
+
+
+@pytest.mark.integration
 def test_gui_sample_inspection_cli_selects_and_overrides_branches(tmp_path):
     run_dir = _copy_sample(tmp_path)
     env = {

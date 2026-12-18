@@ -54,7 +54,13 @@ def test_no_innerhtml_assignment() -> None:
 
 def test_app_js_references_http_api() -> None:
     source = read("app.js")
-    for endpoint in ("/api/evaluate", "/api/execute", "/api/jobs/", "/api/file?path="):
+    for endpoint in (
+        "/api/evaluate",
+        "/api/resolve",
+        "/api/execute",
+        "/api/jobs/",
+        "/api/file?path=",
+    ):
         assert endpoint in source, f"app.js does not call {endpoint}"
 
 
@@ -107,6 +113,8 @@ def test_plan_emits_only_the_engine_fields() -> None:
     assert "auto_resolve" in body, "planDocument drops auto_resolve"
     assert "delete out.editable" in body, "planDocument keeps editable"
     assert "delete out.note" in body, "planDocument keeps note"
+    assert "delete out.provisional" in body, "planDocument keeps provisional"
+    assert "delete out.resolved_value" in body, "planDocument keeps resolved_value"
     assert re.search(r"\bpath:\s*Array\.isArray\(node\.path\)", body), "path identity lost"
     assert re.search(r"\binstance:\s*node\.instance\s*\?\?\s*1", body), "instance identity lost"
     assert re.search(r"\bfrom:\s*edge\.from\s*\?\?\s*edge\.source", body)
@@ -208,6 +216,190 @@ check(planFlowName(gather_plan), "campaign", "path fallback when two flows are u
     )
     proc = subprocess.run([node, str(script)], capture_output=True, text=True)
     assert proc.returncode == 0, f"plan root recovery test failed:\n{proc.stderr}"
+
+
+def test_resolve_ui_controls_and_target_identity(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    html = read("index.html")
+    source = read("app.js")
+
+    assert 'id="resolve-node"' in html
+    assert 'id="resolve-node" class="small" disabled' in html
+    assert "Resolve node" in html
+    assert 'resolveNode: $("resolve-node")' in source
+    assert "state.resolving = false" in source
+    assert "function selectedPlanNode" in source
+    assert "function syncResolveButton" in source
+    assert "function resolveSelectedNode" in source
+    assert "function handleResolveResult" in source
+    assert 'ui.resolveNode.addEventListener("click", resolveSelectedNode)' in source
+    resolve = function_body(source, "resolveSelectedNode")
+    assert '"/api/resolve"' in resolve
+    assert re.search(r"\bname:\s*node\.name\b", resolve)
+    assert re.search(r"\bpath:\s*Array\.isArray\(node\.path\)", resolve)
+    assert re.search(r"\binstance:\s*node\.instance\s*\?\?\s*1", resolve)
+    assert "syncResolveButton()" in function_body(source, "clearPlan")
+    assert "syncResolveButton()" in function_body(source, "resetForRoot")
+    assert "syncResolveButton()" in function_body(source, "renderNodeEditor")
+    assert "syncResolveButton()" in function_body(source, "showPlanView")
+
+    script = tmp_path / "resolve_target.mjs"
+    script.write_text(
+        "const ROOT_NODE_ID = 'root';\n"
+        "const state = {\n"
+        "  flowFile: 'flows.py',\n"
+        "  flowName: 'pipeline',\n"
+        "  plan: { nodes: [\n"
+        "    {\n"
+        "      id: 7,\n"
+        "      name: 'simulate',\n"
+        "      path: ['pipeline', 'simulate'],\n"
+        "      instance: 2,\n"
+        "      params: [],\n"
+        "    },\n"
+        "  ] },\n"
+        "  preview: false,\n"
+        "  selectedId: 7,\n"
+        "  resolving: false,\n"
+        "  nodes: [],\n"
+        "};\n"
+        "let posted = null;\n"
+        "let received = null;\n"
+        "function flowSelectionError() { return null; }\n"
+        "function hideEvalError() {}\n"
+        "function showEvalError(text) { throw new Error(text); }\n"
+        "function buildPayload() {\n"
+        "  return {\n"
+        "    flow_file: state.flowFile,\n"
+        "    flow_name: state.flowName,\n"
+        "    plan: { checked: true },\n"
+        "  };\n"
+        "}\n"
+        "function postJson(path, payload) {\n"
+        "  posted = { path, payload };\n"
+        "  return Promise.resolve({ ok: true });\n"
+        "}\n"
+        "function handleResolveResult(result) { received = result; }\n"
+        "function syncResolveButton() {}\n"
+        "function selectedPlanNode() {\n"
+        + function_body(source, "selectedPlanNode")
+        + "\n}\n"
+        "async function resolveSelectedNode() {\n"
+        + function_body(source, "resolveSelectedNode")
+        + "\n}\n"
+        + """
+function check(value, message) {
+  if (!value) throw new Error(message);
+}
+await resolveSelectedNode();
+check(posted && posted.path === "/api/resolve", "resolve endpoint not called");
+check(posted.payload.flow_file === "flows.py", "flow file missing");
+check(posted.payload.plan.checked === true, "plan payload missing");
+check(posted.payload.target.name === "simulate", "target name missing");
+check(
+  Array.isArray(posted.payload.target.path) &&
+    posted.payload.target.path.join("/") === "pipeline/simulate",
+  "target path missing",
+);
+check(posted.payload.target.instance === 2, "target instance missing");
+check(state.resolving === false, "busy state not cleared");
+check(received && received.ok === true, "resolve result not handled");
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, f"resolve target identity test failed:\n{proc.stderr}"
+
+
+def test_resolve_merges_snapshots_and_preserves_selection(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    source = read("app.js")
+    script = tmp_path / "resolve_merge.mjs"
+    script.write_text(
+        "const ROOT_NODE_ID = 'root';\n"
+        "const state = {\n"
+        "  flowName: 'pipeline',\n"
+        "  nodes: [],\n"
+        "  preview: false,\n"
+        "  selectedId: 7,\n"
+        "  plan: { nodes: [\n"
+        "    { id: 7, name: 'simulate', path: ['inspect_pipeline', 'simulate'], instance: 1 },\n"
+        "  ] },\n"
+        "};\n"
+        "let applied = null;\n"
+        "let warnings = null;\n"
+        "function showEvalError(text) { throw new Error(text); }\n"
+        "function renderWarnings(list) { warnings = list; }\n"
+        "function markDirty() {}\n"
+        "function hideEvalError() {}\n"
+        "function syncNodeSelection() {}\n"
+        "function applyPlan(plan, options) { applied = { plan, options }; }\n"
+        "function nodeIdentity(node) {\n"
+        + function_body(source, "nodeIdentity")
+        + "\n}\n"
+        "function selectedPlanNode() {\n"
+        + function_body(source, "selectedPlanNode")
+        + "\n}\n"
+        "function handleResolveResult(result) {\n"
+        + function_body(source, "handleResolveResult")
+        + "\n}\n"
+        + """
+function check(value, message) {
+  if (!value) throw new Error(message);
+}
+const result = {
+  ok: true,
+  flow_name: "pipeline",
+  warnings: ["warn"],
+  plan: {
+    nodes: [
+      {
+        id: 1,
+        name: "expand_branches",
+        path: ["inspect_pipeline", "expand_branches"],
+        instance: 1,
+      },
+      { id: 2, name: "simulate", path: ["inspect_pipeline", "simulate"], instance: 1 },
+      { id: 3, name: "simulate", path: ["inspect_pipeline", "simulate"], instance: 2 },
+    ],
+  },
+  resolved: [
+    {
+      name: "simulate",
+      path: ["inspect_pipeline", "simulate"],
+      instance: 1,
+      provisional: true,
+      value: "a.json",
+    },
+    {
+      name: "simulate",
+      path: ["inspect_pipeline", "simulate"],
+      instance: 2,
+      provisional: false,
+      value: null,
+    },
+  ],
+};
+handleResolveResult(result);
+check(warnings && warnings[0] === "warn", "warnings not rendered");
+check(applied && applied.options.selectedId === 2, "selected occurrence not preserved");
+check(applied.options.status.includes("resolved"), "resolved status missing");
+const sim1 = result.plan.nodes[1];
+const sim2 = result.plan.nodes[2];
+check(
+  sim1.provisional === true && sim1.resolved_value === "a.json",
+  "resolved snapshot not merged",
+);
+check(!sim2.provisional && sim2.resolved_value === undefined, "unresolved node annotated");
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, f"resolve merge test failed:\n{proc.stderr}"
 
 
 def test_execute_requires_a_selected_flow(tmp_path: Path) -> None:

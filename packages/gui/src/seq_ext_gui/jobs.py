@@ -16,7 +16,7 @@ from typing import Any, BinaryIO
 
 from pydantic import ValidationError
 
-from .contracts import JobRequest, JobStatus, WorkerRequest, WorkerResult
+from .contracts import JobRequest, JobStatus, ResolveRequest, WorkerRequest, WorkerResult
 
 TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
 
@@ -98,6 +98,17 @@ class JobManager:
         """Run one discover-mode worker to completion and return its result."""
         return await self._run_worker_once(
             request, mode="discover", activity="discovery", timeout=timeout, prefix="discover"
+        )
+
+    async def resolve(
+        self,
+        request: ResolveRequest,
+        *,
+        timeout: float | None = None,
+    ) -> WorkerResult:
+        """Run one resolve-mode worker to completion and return its result."""
+        return await self._run_worker_once(
+            request, mode="resolve", activity="resolution", timeout=timeout, prefix="resolve"
         )
 
     async def _run_worker_once(

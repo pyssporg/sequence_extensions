@@ -189,6 +189,59 @@ def test_discover_paths_outside_root_are_400(client: TestClient) -> None:
     assert response.status_code == 400
 
 
+def test_resolve_returns_mode_plan_and_forwards_target(client: TestClient, sample_project) -> None:
+    target = {"name": "scale", "path": ["root", "scale"], "instance": 1}
+    response = client.post(
+        "/api/resolve",
+        json={
+            "flow_file": "flow.py",
+            "flow_name": "root",
+            "plan": MINIMAL_PLAN,
+            "target": target,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ok"] is True
+    assert body["mode"] == "resolve"
+    assert body["plan"]["schema"] == "flow-plan/3"
+
+    jobs_dir = sample_project.root / ".seq_ext_gui" / "jobs"
+    request_path = next(jobs_dir.glob("resolve-*/request.json"))
+    request = json.loads(request_path.read_text(encoding="utf-8"))
+    assert request["mode"] == "resolve"
+    assert request["target"] == target
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        {"name": "scale", "bogus": 1},
+        {"name": "scale", "path": ["root", "scale"], "instance": 1, "extra": True},
+    ],
+)
+def test_resolve_rejects_unknown_target_keys(client: TestClient, target: dict) -> None:
+    response = client.post(
+        "/api/resolve",
+        json={"flow_file": "flow.py", "plan": MINIMAL_PLAN, "target": target},
+    )
+
+    assert response.status_code == 422
+
+
+def test_resolve_paths_outside_root_are_400(client: TestClient) -> None:
+    response = client.post(
+        "/api/resolve",
+        json={
+            "flow_file": "../outside.py",
+            "plan": MINIMAL_PLAN,
+            "target": {"name": "scale"},
+        },
+    )
+    assert response.status_code == 400
+
+
 @pytest.mark.integration
 def test_discover_rejects_a_non_python_file(sample_project) -> None:
     (sample_project.root / "notes.txt").write_text("not a flow\n", encoding="utf-8")

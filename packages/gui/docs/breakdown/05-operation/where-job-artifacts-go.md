@@ -19,6 +19,6 @@ Each job writes one directory under `<project_root>/.seq_ext_gui/jobs/<id>/` and
 
 - `request.json`, `result.json`, `stderr.log`, and `logs/` sit in that directory.
 - `logs/` holds the single `*.jsonl` run log that SSE tails (How the browser learns about a running job) `INFO-032`.
-- Plan-mode jobs use `eval-<hex>` ids, and execute jobs use a plain hex id.
+- Plan-mode jobs use `eval-<hex>` ids, discover jobs use `discover-<hex>`, resolve jobs use `resolve-<hex>`, and execute jobs use a plain hex id.
 - `.seq_ext_gui/` is gitignored.
 - Node files such as `_out/` go where the flow writes them, not into the job directory.

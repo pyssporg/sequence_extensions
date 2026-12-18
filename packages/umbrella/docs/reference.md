@@ -61,11 +61,13 @@ from sequence_extensions.flow import (
 )
 
 from sequence_extensions.flow_runner import (
+    HeadlessInspection,
     HeadlessRun,
     find_nodes,
     load_flow_module,
     main,
     require_plan_document,
+    resolve_flow,
     run_flow,
     select_flow,
 )
@@ -99,10 +101,12 @@ __version__ = "4.0.0"
 | `Run` | One run's account: `result`, `run_id`, `node`, `status`, `log`, `duration_ms`, `attempt`, `started`, `ended`, `error`, `failed_nodes` |
 | `RunLog` | JSON-lines run-log writer and reader (`records`, `filter`, `summarize`) |
 | `HeadlessRun` | One headless outcome: `flow_name`, `plan`, `run` (`None` for plan-only), `to_dict()` |
+| `HeadlessInspection` | One resolved inspection: `flow_name`, `plan`, `nodes` snapshots (`name`, `path`, `instance`, `provisional`, `value`), `to_dict()` |
 | `find_nodes` | Scan a module for `@node` callables, keyed by node name |
 | `load_flow_module` | Import a flow module from a dotted name, a `.py` file, or a directory |
 | `main` | The `flow-runner` CLI entry point |
 | `require_plan_document` | Return `document` unchanged when its `schema` is `flow-plan/3`; raise `ValueError` otherwise |
+| `resolve_flow` | Load, select, gate, plan/override, and resolve the frontier or one target occurrence without a run log; return a `HeadlessInspection` |
 | `run_flow` | Load, select, gate, plan/override, and optionally execute a flow; return a `HeadlessRun` |
 | `select_flow` | Choose the root flow by exact `flow_name` or the module's only node |
 | `__version__` | `"4.0.0"` |

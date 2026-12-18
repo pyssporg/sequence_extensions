@@ -78,17 +78,18 @@ distribution.
   and its sample project in `packages/gui/examples/imaginary_flow/`.
 - The dependency is one-way: the GUI imports the engine, the engine never
   imports `seq_ext_gui`. Engine changes are their own work, not a GUI feature.
-- **Engine API only.** Call the headless run API — `run_flow`,
-  `load_flow_module`, `select_flow`, `require_plan_document`, `HeadlessRun` —
-  plus `find_nodes` from `sequence_extensions.flow_runner`, and the flow public
+- **Engine API only.** Call the headless run API — `run_flow`, `resolve_flow`,
+  `load_flow_module`, `select_flow`, `require_plan_document`, `HeadlessRun`,
+  `HeadlessInspection` — plus `find_nodes` from `sequence_extensions.flow_runner`,
+  and the flow public
   surface as exported by `sequence_extensions.flow`: `node`, `gather`,
   `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, and `RunLog`. Never copy
   engine logic into the GUI. The `flow-plan/3` shape belongs to the engine:
   validate against its published JSON Schema (`schema.py` loads
   `sequence_extensions/schemas/flow-plan-3.schema.json`), never re-declare the
   document model locally.
-- **Isolation.** Every evaluate/execute runs in a fresh subprocess. The web
-  process never imports user flow modules.
+- **Isolation.** Every evaluate, discover, resolve, or execute runs in a fresh
+  subprocess. The web process never imports user flow modules.
 - **Code wins.** Values a flow binds explicitly cannot be overridden. Mark such
   parameters read-only in the UI; do not pretend an edit took effect.
 - **Per-node policy goes through the plan.** Edits live in

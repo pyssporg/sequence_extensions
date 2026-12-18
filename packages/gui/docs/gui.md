@@ -43,10 +43,11 @@ imported first; Evaluate alone cannot invent those values. Use **Export plan**
 (in the graph toolbar) to download the current document as `plan.json`.
 
 The sample also contains the `inspect_pipeline` flow and `inspect_cli.py` for
-selective resolution and argument override. The GUI preview stops at the
-constructed plan: it only constructs and executes plans and does not resolve
-nodes, so `inspect_pipeline` previews only its `expand_branches` frontier while
-the inspection CLI resolves it.
+selective resolution and argument override. Select `inspect_pipeline` and press
+**Evaluate** to show only the `expand_branches` frontier; select `expand_branches`
+and press **Resolve node** to expand the branch graph. Select a child node and
+press **Resolve node** to show its provisional resolved value; the inspection
+CLI demonstrates the same resolution from the command line. Resolve writes no run log; only **Execute** writes one.
 
 Options: `--host`, `--port`, `--project-root`; `SEQ_EXT_GUI_PROJECT_ROOT` is the
 environment fallback. The **Project root** field switches directories without a
@@ -59,6 +60,13 @@ flow binds explicitly are marked `read_only` by the engine and shown read-only.
 Per-node policy edits go into `plan.nodes[].policy` and reach the engine through
 the plan document (`construct(..., plan=...)`) and `FlowExecutor.override`
 semantics; edits target one occurrence by identity (`name #instance`). The
+**Resolve node** button (`#resolve-node`) is enabled for a selected non-root
+plan node after **Evaluate**; it posts the selected target identity
+`{name, path, instance}` to `/api/resolve`, expands the node's inner work, merges
+provisional snapshots into the plan, preserves the selection, and shows a
+"Provisional resolved value" block in the editor. Resolve writes no run log;
+only **Execute** writes one. The GUI-only node keys `provisional` and
+`resolved_value` are stripped before export or execution. The
 override semantics are owned by
 [how overrides reach the engine](/packages/gui/docs/breakdown/02-architecture/how-overrides-reach-the-engine.md)
 and [override an input for one node occurrence](/packages/flow/docs/breakdown/01-product/use-cases/planning/override-an-input-for-one-node-occurrence.md).

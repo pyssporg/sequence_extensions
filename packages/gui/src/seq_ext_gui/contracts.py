@@ -22,6 +22,9 @@ from .schema import policy_defaults, schema_marker
 #: Keys the GUI adds to engine parameters for presentation only.
 GUI_PARAM_KEYS = frozenset({"editable", "note"})
 
+#: Keys the GUI adds to engine plan nodes for presentation only.
+GUI_NODE_KEYS = frozenset({"provisional", "resolved_value"})
+
 
 def annotate_param(
     param: dict[str, Any], *, editable: bool = True, note: str | None = None
@@ -38,7 +41,10 @@ def to_engine_plan(plan_dict: dict[str, Any]) -> dict[str, Any]:
     document = copy.deepcopy(plan_dict)
     document["parameters"] = [_strip_param(param) for param in document.get("parameters", ())]
     document["nodes"] = [
-        {**node, "params": [_strip_param(param) for param in node.get("params", ())]}
+        {
+            **_strip_node(node),
+            "params": [_strip_param(param) for param in node.get("params", ())],
+        }
         for node in document.get("nodes", ())
     ]
     return document
@@ -46,6 +52,10 @@ def to_engine_plan(plan_dict: dict[str, Any]) -> dict[str, Any]:
 
 def _strip_param(param: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in param.items() if key not in GUI_PARAM_KEYS}
+
+
+def _strip_node(node: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in node.items() if key not in GUI_NODE_KEYS}
 
 
 def _normalise_plan(plan: dict[str, Any]) -> dict[str, Any]:
@@ -105,8 +115,20 @@ class JobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class WorkerRequest(JobRequest):
-    mode: Literal["plan", "execute", "discover"]
+class ResolveTarget(BaseModel):
+    name: str
+    path: list[str] | None = None
+    instance: int | None = None
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ResolveRequest(JobRequest):
+    target: ResolveTarget | None = None
+
+
+class WorkerRequest(ResolveRequest):
+    mode: Literal["plan", "execute", "discover", "resolve"]
     log_dir: str | None = None
 
 
@@ -134,12 +156,21 @@ class NodeCard(BaseModel):
     params: list[ParamSpec] = Field(default_factory=list)
 
 
+class ResolvedNode(BaseModel):
+    name: str
+    path: list[str] = Field(default_factory=list)
+    instance: int = 1
+    provisional: bool = False
+    value: Any = None
+
+
 class WorkerResult(BaseModel):
     ok: bool
     mode: str = "plan"
     flow_name: str | None = None
     available_flows: list[str] = Field(default_factory=list)
     nodes: list[NodeCard] = Field(default_factory=list)
+    resolved: list[ResolvedNode] = Field(default_factory=list)
     plan: dict[str, Any] | None = None
     run: RunResult | None = None
     warnings: list[str] = Field(default_factory=list)

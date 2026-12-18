@@ -17,8 +17,9 @@ The reader changing the API-worker handoff uses this leaf to see which models cr
 
 `contracts.py` defines every pydantic model that crosses between API and worker; the wire data is JSON files.
 
-- `JobRequest`, `WorkerRequest`, `WorkerResult`, `JobStatus`, and the file payloads live in one module.
+- `JobRequest`, `ResolveRequest`, `WorkerRequest`, `WorkerResult`, `JobStatus`, and the file payloads live in one module.
 - The plan crosses as a plain JSON object whose shape is the engine's `flow-plan/3` schema, checked by `schema.py`; no pydantic plan mirror exists.
-- `JobRequest` carries `flow_file`, optional `flow_name`, and the optional `plan` document; `WorkerRequest` adds `mode` and `log_dir`. Absent fields stay absent, and the plan, when present, is authoritative.
-- `WorkerResult` carries the plan, the run account, warnings, and any error; `WorkerResult.plan` preserves the engine document and fills only GUI annotations.
+- `JobRequest` carries `flow_file`, optional `flow_name`, and the optional `plan` document; `ResolveRequest` adds optional `target` (`name` and optional `path`/`instance`); `WorkerRequest` adds `mode` (`plan`, `execute`, `discover`, or `resolve`) and `log_dir`. Absent fields stay absent, and the plan, when present, is authoritative.
+- `WorkerResult` carries the plan, `resolved` node snapshots (`name`, `path`, `instance`, `provisional`, `value`), the run account, warnings, and any error; `WorkerResult.plan` preserves the engine document and fills only GUI annotations, including node display keys `provisional` and `resolved_value`.
+- `to_engine_plan()` strips GUI parameter keys `editable`/`note` and node keys `provisional`/`resolved_value` (`GUI_PARAM_KEYS`, `GUI_NODE_KEYS`).
 - The API writes a request and the worker writes a result; neither shares memory with the other.

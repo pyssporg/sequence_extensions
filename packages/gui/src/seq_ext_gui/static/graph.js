@@ -226,6 +226,7 @@ export function renderGraph(svg, plan, options = {}) {
     const kind = String(node.kind ?? "node");
     const instance = node.instance ?? 1;
     const isRoot = kind === "root";
+    const provisional = !isRoot && node.provisional === true;
     const params = (node.params || []).map((param) => {
       return `${param.name}=${short(param.value ?? param.default, 14)}`;
     });
@@ -233,7 +234,7 @@ export function renderGraph(svg, plan, options = {}) {
     const fullParams = params.length ? params.join(", ") : "no parameters";
 
     const group = el("g", {
-      class: `graph-node${isRoot ? " root" : ""}${nodeId === selected ? " selected" : ""}`,
+      class: `graph-node${isRoot ? " root" : ""}${provisional ? " provisional" : ""}${nodeId === selected ? " selected" : ""}`,
       transform: `translate(${pos.x} ${pos.y})`,
       "data-node-id": nodeId,
       tabindex: "0",
@@ -247,7 +248,9 @@ export function renderGraph(svg, plan, options = {}) {
     group.append(nameText);
 
     const meta = el("text", { class: "node-meta", x: 12, y: 42 });
-    meta.textContent = isRoot ? `root · ${params.length} inputs` : `#${instance} · ${kind}`;
+    meta.textContent = isRoot
+      ? `root · ${params.length} inputs`
+      : `#${instance} · ${kind}${provisional ? " · provisional" : ""}`;
     group.append(meta);
 
     const paramLine = el("text", { class: "node-params", x: 12, y: 62 });
@@ -267,7 +270,7 @@ export function renderGraph(svg, plan, options = {}) {
     const title = el("title");
     title.textContent = isRoot
       ? `${name} (root)\n${fullParams}`
-      : `${name} (#${instance}, ${kind})\n${fullParams}`;
+      : `${name} (#${instance}, ${kind})\n${fullParams}${provisional ? "\nprovisional resolved value" : ""}`;
     group.append(title);
 
     group.addEventListener("keydown", (event) => {

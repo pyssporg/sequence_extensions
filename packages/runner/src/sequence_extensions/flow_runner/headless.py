@@ -33,9 +33,11 @@ from sequence_extensions.flow import FlowExecutor
 from ._internal.discovery import Discovery
 
 __all__ = [
+    "HeadlessInspection",
     "HeadlessRun",
     "load_flow_module",
     "require_plan_document",
+    "resolve_flow",
     "run_flow",
     "select_flow",
 ]
@@ -45,6 +47,7 @@ SCHEMA_MARKER = "flow-plan/3"
 
 OVERRIDE_KEYS = frozenset({"parameters", "nodes"})
 NODE_OVERRIDE_KEYS = frozenset({"name", "path", "instance", "params", "policy"})
+TARGET_KEYS = frozenset({"name", "path", "instance"})
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,23 @@ class HeadlessRun:
             "log": str(run.log) if run.log is not None else None,
             "error": str(error) if error is not None else None,
             "failed_nodes": [list(path) for path in run.failed_nodes],
+        }
+
+
+@dataclass(frozen=True)
+class HeadlessInspection:
+    """One resolved graph's expansion: flow name, plan, and node snapshots."""
+
+    flow_name: str
+    plan: dict
+    nodes: list[dict]
+
+    def to_dict(self) -> dict:
+        """Plain-data projection: ``{"flow_name", "plan", "nodes"}``."""
+        return {
+            "flow_name": self.flow_name,
+            "plan": self.plan,
+            "nodes": self.nodes,
         }
 
 
@@ -299,6 +319,156 @@ class PlanRunner:
             return HeadlessRun(flow_name=selected, plan=document, run=run)
 
     @staticmethod
+    def resolve_flow(
+        source: ModuleType | str | Path,
+        *,
+        flow_name: str | None = None,
+        document: dict | None = None,
+        root_inputs: Mapping[str, Any] | None = None,
+        overrides: Iterable[dict] = (),
+        target: Mapping[str, Any] | None = None,
+        cwd: str | Path | None = None,
+        executor_options: Mapping[str, Any] | None = None,
+    ) -> HeadlessInspection:
+        """Expand a chosen node occurrence or the auto_resolve frontier.
+
+        Resolving runs only the needed nodes and writes no run log; the result
+        carries the expanded plan and provisional snapshots of its nodes.
+        """
+        overrides = list(overrides)
+        with PlanRunner.chdir(cwd):
+            module = source if isinstance(source, ModuleType) else load_flow_module(source)
+            selected, node = FlowSelection.select_flow(module, flow_name)
+            try:
+                executor_kwargs = dict(executor_options or {})
+                executor_kwargs.setdefault("log", None)
+                with FlowExecutor(**executor_kwargs) as flow:
+                    target_spec = PlanRunner.parse_target(target)
+                    if document is not None:
+                        document = PlanRunner.require_plan_document(document)
+                        graph = flow.construct(node, plan=document)
+                    else:
+                        graph = PlanRunner.construct_from_root_inputs(
+                            flow, node, dict(root_inputs or {})
+                        )
+                    try:
+                        graph = PlanRunner.override_graph(flow, graph, node, overrides)
+                    except ValueError as exc:
+                        if (
+                            target_spec is None
+                            or target_spec[1] is None
+                            or document is None
+                            or not str(exc).startswith("unknown node ")
+                        ):
+                            raise
+                        PlanRunner.locate_target(flow, graph, document, target_spec)
+                        graph = PlanRunner.override_graph(flow, graph, node, overrides)
+                    if target_spec is None:
+                        flow.resolve(graph)
+                    else:
+                        target_node = PlanRunner.locate_target(
+                            flow, graph, document, target_spec
+                        )
+                        flow.resolve(graph, target_node)
+                    plan = flow.export_plan(graph, values=True)
+                    snapshots = []
+                    for entry in plan["nodes"]:
+                        found = graph.find(
+                            entry["name"], path=entry["path"], instance=entry["instance"]
+                        )
+                        snapshots.append(
+                            {
+                                "name": found.name,
+                                "path": list(found.path),
+                                "instance": found.instance,
+                                "provisional": bool(found.provisional),
+                                "value": (
+                                    HeadlessRun._json_safe(found.value)
+                                    if found.provisional
+                                    else None
+                                ),
+                            }
+                        )
+                    inspection = HeadlessInspection(
+                        flow_name=selected, plan=plan, nodes=snapshots
+                    )
+            except Exception as exc:
+                if getattr(exc, "flow_name", None) is None:
+                    exc.flow_name = selected
+                raise
+            return inspection
+
+    @staticmethod
+    def parse_target(target: Mapping[str, Any] | None):
+        """Validate a resolve target mapping; return ``(name, path, instance)``."""
+        if target is None:
+            return None
+        if not isinstance(target, Mapping):
+            raise ValueError(f"target must be a mapping, got {target!r}")
+        unknown = set(target) - TARGET_KEYS
+        if unknown:
+            raise ValueError(f"unknown target key(s) {sorted(unknown)}")
+        name = target.get("name")
+        if not isinstance(name, str) or not name:
+            raise ValueError("target needs a node name")
+        has_path = "path" in target
+        has_instance = "instance" in target
+        if has_path != has_instance:
+            raise ValueError(
+                f"target {name!r} must provide both 'path' and 'instance' or neither"
+            )
+        if has_path:
+            return name, target["path"], target["instance"]
+        return name, None, None
+
+    @staticmethod
+    def locate_target(flow: FlowExecutor, graph, document, target_spec):
+        """Find the target, reconstructing ancestors from the plan when needed."""
+        name, path, instance = target_spec
+        if path is None:
+            return graph.find(name)
+        try:
+            return graph.find(name, path=path, instance=instance)
+        except ValueError:
+            if document is None:
+                raise
+        target_path = tuple(path)
+        entries = []
+        for entry in document.get("nodes", ()):
+            entry_path = entry.get("path")
+            if not isinstance(entry_path, list):
+                continue
+            entry_path_tuple = tuple(entry_path)
+            if (
+                len(entry_path_tuple) < len(target_path)
+                and target_path[: len(entry_path_tuple)] == entry_path_tuple
+            ):
+                entries.append((entry_path_tuple, entry))
+        entries.sort(key=lambda item: len(item[0]))
+        seen = set()
+        for _entry_path, entry in entries:
+            key = (
+                entry.get("name"),
+                tuple(entry.get("path", ())),
+                entry.get("instance"),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                ancestor = graph.find(
+                    entry["name"], path=entry["path"], instance=entry["instance"]
+                )
+            except ValueError:
+                continue
+            flow.resolve(graph, ancestor)
+            try:
+                return graph.find(name, path=path, instance=instance)
+            except ValueError:
+                continue
+        return graph.find(name, path=path, instance=instance)
+
+    @staticmethod
     def require_plan_document(document: Any) -> dict:
         """Return ``document`` unchanged when it carries the ``flow-plan/3`` marker."""
         schema = document.get("schema") if isinstance(document, dict) else None
@@ -438,5 +608,6 @@ class PlanRunner:
 load_flow_module = ModuleLoader.load_flow_module
 select_flow = FlowSelection.select_flow
 require_plan_document = PlanRunner.require_plan_document
+resolve_flow = PlanRunner.resolve_flow
 run_flow = PlanRunner.run_flow
 root_inputs_document = PlanRunner.root_inputs_document

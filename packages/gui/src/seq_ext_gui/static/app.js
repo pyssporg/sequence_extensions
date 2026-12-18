@@ -33,6 +33,7 @@ const ui = {
   cancel: $("cancel"),
   dirtyHint: $("dirty-hint"),
   selectedNode: $("selected-node"),
+  resolveNode: $("resolve-node"),
   nodeEditor: $("node-editor"),
   jobStatus: $("job-status"),
   resultBanner: $("result-banner"),
@@ -56,6 +57,7 @@ const state = {
   plan: null,
   preview: false,
   selectedId: null,
+  resolving: false,
   dirty: false,
   jobId: null,
   source: null,
@@ -378,11 +380,14 @@ function resetForRoot() {
   state.flowFile = null;
   state.flowName = null;
   state.selectedId = null;
+  state.resolving = false;
   state.nodes = [];
   nodeInventoryToken += 1;
   renderNodeCards("Select a .py file to list nodes.");
   ui.planFile.value = "";
   clearPlan();
+  ui.resolveNode.disabled = true;
+  syncResolveButton();
   ui.log.replaceChildren();
   ui.resultBanner.classList.add("hidden");
   ui.resultBanner.replaceChildren();
@@ -431,6 +436,7 @@ function clearPlan() {
   state.dirty = false;
   ui.execute.disabled = true;
   ui.exportPlan.disabled = true;
+  ui.resolveNode.disabled = true;
   ui.dirtyHint.classList.add("hidden");
   ui.graphEmpty.classList.remove("hidden");
   ui.graphEmpty.textContent = "Evaluate a flow to see its graph";
@@ -438,6 +444,7 @@ function clearPlan() {
   ui.nodeEditor.replaceChildren(message("Select a node in the graph.", "muted"));
   ui.planStatus.textContent = "none";
   renderGraph(ui.graph, null);
+  syncResolveButton();
 }
 
 function selectFlow(name) {
@@ -601,10 +608,31 @@ function buildRootPreview(card) {
   };
 }
 
-function showPlanView(plan, { preview, status, emptyText }) {
+function selectedPlanNode() {
+  if (!state.plan || !state.selectedId || state.selectedId === ROOT_NODE_ID) return null;
+  const node = (state.plan.nodes || []).find(
+    (candidate) => String(candidate.id) === String(state.selectedId),
+  );
+  return node || null;
+}
+
+function syncResolveButton() {
+  const node = selectedPlanNode();
+  const enabled = Boolean(state.plan && !state.preview && !state.resolving && node);
+  ui.resolveNode.disabled = !enabled;
+  ui.resolveNode.textContent = state.resolving ? "Resolving…" : "Resolve node";
+}
+
+function nodeIdentity(node) {
+  const path = Array.isArray(node?.path) ? node.path.map((part) => String(part)) : [];
+  return JSON.stringify([String(node?.name ?? ""), path, Number(node?.instance ?? 1)]);
+}
+
+function showPlanView(plan, { preview, status, emptyText, selectedId }) {
   state.plan = plan;
   state.preview = preview;
-  state.selectedId = ROOT_NODE_ID;
+  if (selectedId === undefined || selectedId === null) state.selectedId = ROOT_NODE_ID;
+  else state.selectedId = selectedId;
   state.dirty = false;
   ui.dirtyHint.classList.add("hidden");
   ui.execute.disabled = preview;
@@ -613,11 +641,12 @@ function showPlanView(plan, { preview, status, emptyText }) {
   ui.graphEmpty.classList.add("hidden");
   renderGraph(ui.graph, plan, {
     onSelect: selectNode,
-    selectedId: ROOT_NODE_ID,
+    selectedId: state.selectedId,
     rootLabel: state.flowName || "",
     emptyText,
   });
   renderNodeEditor();
+  syncResolveButton();
 }
 
 function applyPreviewPlan(card) {
@@ -629,8 +658,9 @@ function applyPreviewPlan(card) {
 }
 
 // Convert a wire/imported plan into the pure engine document. Only the
-// GUI-only display fields (`editable`, `note`) are stripped; engine fields
-// such as `read_only`, `reason`, and `auto_resolve` stay intact.
+// GUI-only display fields (`editable`, `note`, `provisional`,
+// `resolved_value`) are stripped; engine fields such as `read_only`,
+// `reason`, and `auto_resolve` stay intact.
 function planDocument(plan) {
   if (!plan) return null;
   const cleanParam = (param) => {
@@ -642,17 +672,22 @@ function planDocument(plan) {
   const cleanParams = (params) =>
     (Array.isArray(params) ? params : []).map(cleanParam);
   const parameters = cleanParams(plan.parameters);
-  const nodes = (Array.isArray(plan.nodes) ? plan.nodes : []).map((node) => ({
-    ...node,
-    id: node.id,
-    name: node.name,
-    kind: node.kind ?? "node",
-    path: Array.isArray(node.path) ? node.path : [],
-    instance: node.instance ?? 1,
-    auto_resolve: node.auto_resolve ?? false,
-    policy: { ...(node.policy || {}) },
-    params: cleanParams(node.params),
-  }));
+  const nodes = (Array.isArray(plan.nodes) ? plan.nodes : []).map((node) => {
+    const out = {
+      ...node,
+      id: node.id,
+      name: node.name,
+      kind: node.kind ?? "node",
+      path: Array.isArray(node.path) ? node.path : [],
+      instance: node.instance ?? 1,
+      auto_resolve: node.auto_resolve ?? false,
+      policy: { ...(node.policy || {}) },
+      params: cleanParams(node.params),
+    };
+    delete out.provisional;
+    delete out.resolved_value;
+    return out;
+  });
   const edges = (Array.isArray(plan.edges) ? plan.edges : []).map((edge) => {
     const out = {
       from: edge.from ?? edge.source,
@@ -672,10 +707,11 @@ function buildPayload() {
   };
 }
 
-function applyPlan(plan) {
+function applyPlan(plan, options = {}) {
   showPlanView(plan, {
     preview: false,
-    status: SCHEMA_MARKER,
+    status: options.status || SCHEMA_MARKER,
+    selectedId: options.selectedId,
     emptyText: "Root flow — no child nodes.",
   });
 }
@@ -806,6 +842,95 @@ function handleEvaluateResult(result) {
     syncNodeSelection();
   }
   applyPlan(result.plan);
+}
+
+async function resolveSelectedNode() {
+  if (!state.flowFile) {
+    showEvalError("Select a .py flow file first.");
+    return;
+  }
+  if (!state.plan) {
+    showEvalError("Evaluate the flow before resolving.");
+    return;
+  }
+  const selectionError = flowSelectionError();
+  if (selectionError) {
+    showEvalError(selectionError);
+    return;
+  }
+  const node = selectedPlanNode();
+  if (!node) {
+    showEvalError("Select a node in the graph to resolve.");
+    return;
+  }
+  if (state.resolving) return;
+  hideEvalError();
+  state.resolving = true;
+  syncResolveButton();
+  try {
+    const result = await postJson("/api/resolve", {
+      ...buildPayload(),
+      target: {
+        name: node.name,
+        path: Array.isArray(node.path) ? node.path : [],
+        instance: node.instance ?? 1,
+      },
+    });
+    handleResolveResult(result);
+  } catch (error) {
+    showEvalError(`Resolve failed: ${error.message}`);
+  } finally {
+    state.resolving = false;
+    syncResolveButton();
+  }
+}
+
+function handleResolveResult(result) {
+  if (!result || typeof result !== "object") {
+    showEvalError("Resolve returned an unexpected response.");
+    return;
+  }
+  renderWarnings(result.warnings);
+
+  if (!result.ok) {
+    showEvalError(result.error || "Resolve failed.", result.traceback);
+    markDirty();
+    return;
+  }
+  if (!result.plan) {
+    showEvalError("Resolve succeeded but returned no plan.");
+    markDirty();
+    return;
+  }
+
+  hideEvalError();
+  if (result.flow_name && result.flow_name !== state.flowName) {
+    state.flowName = result.flow_name;
+    syncNodeSelection();
+  }
+
+  const previous = selectedPlanNode();
+  const preservedKey = previous ? nodeIdentity(previous) : null;
+  const snapshots = new Map();
+  for (const entry of Array.isArray(result.resolved) ? result.resolved : []) {
+    if (!entry || typeof entry !== "object") continue;
+    snapshots.set(nodeIdentity(entry), entry);
+  }
+  const planNodes = Array.isArray(result.plan.nodes) ? result.plan.nodes : [];
+  for (const node of planNodes) {
+    const entry = snapshots.get(nodeIdentity(node));
+    if (entry && entry.provisional === true) {
+      node.provisional = true;
+      node.resolved_value = entry.value;
+    }
+  }
+
+  let selectedId = ROOT_NODE_ID;
+  if (preservedKey !== null) {
+    const match = planNodes.find((node) => nodeIdentity(node) === preservedKey);
+    if (match) selectedId = match.id;
+  }
+  applyPlan(result.plan, { selectedId, status: "flow-plan/3 · resolved" });
 }
 
 function selectNode(id) {
@@ -976,8 +1101,20 @@ function setPolicyValue(node, key, value) {
   node.policy = { ...(node.policy || {}), [key]: value };
 }
 
+function formatResolvedValue(value) {
+  if (value === undefined) return "undefined";
+  if (value === null) return "null";
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
 function renderNodeEditor() {
   ui.nodeEditor.replaceChildren();
+  syncResolveButton();
   if (!state.plan) {
     ui.selectedNode.textContent = "none";
     ui.nodeEditor.append(message("Select a node in the graph.", "muted"));
@@ -1010,6 +1147,17 @@ function renderNodeEditor() {
   }
 
   ui.selectedNode.textContent = `${node.name} #${node.instance}`;
+
+  if (node.provisional === true) {
+    const block = document.createElement("div");
+    block.className = "resolved-value";
+    const heading = document.createElement("h3");
+    heading.textContent = "Provisional resolved value";
+    const pre = document.createElement("pre");
+    pre.textContent = formatResolvedValue(node.resolved_value);
+    block.append(heading, pre);
+    ui.nodeEditor.append(block);
+  }
 
   const params = node.params || [];
   if (!params.length) {
@@ -1555,6 +1703,7 @@ ui.projectRoot.addEventListener("keydown", (event) => {
   }
 });
 ui.evaluate.addEventListener("click", evaluate);
+ui.resolveNode.addEventListener("click", resolveSelectedNode);
 ui.execute.addEventListener("click", execute);
 ui.cancel.addEventListener("click", cancelRun);
 ui.fitGraph.addEventListener("click", () => fitGraph(ui.graph));

@@ -2,7 +2,9 @@
 
 The headless way to drive the [flow engine](../flow/README.md) from outside
 Python: run a `flow-plan/3` plan against a module and return a `HeadlessRun`,
-list a module's nodes, or embed the headless API in a host program. It consumes
+resolve a selected node occurrence or the `auto_resolve` frontier into a
+`HeadlessInspection` without a run log, list a module's nodes, or embed the
+headless API in a host program. It consumes
 the `flow-plan/3` document and does not re-implement the engine.
 
 - Import path: `sequence_extensions.flow_runner`; entry point `flow-runner`.

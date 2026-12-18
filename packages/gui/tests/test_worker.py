@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from seq_ext_gui.contracts import WorkerRequest, WorkerResult, to_engine_plan
+from seq_ext_gui.contracts import ResolveTarget, WorkerRequest, WorkerResult, to_engine_plan
 from seq_ext_gui.worker import _dispatch
 
 
@@ -76,6 +76,49 @@ def test_worker_cli_dispatches_discovery(tmp_path: Path, sample_project) -> None
     cards = {card.name: card for card in result.nodes}
     assert set(cards) == {"double", "root", "scale"}
     assert cards["scale"].signature == "(value: int, factor: int = 1) -> int"
+
+
+def test_worker_cli_dispatches_resolve(tmp_path: Path, sample_project, sample_plan) -> None:
+    request = WorkerRequest(
+        mode="resolve",
+        flow_file=str(sample_project.flow),
+        flow_name="root",
+        plan=sample_plan,
+        target=ResolveTarget(name="scale", path=["root", "scale"], instance=1),
+    )
+
+    result = _run_worker(request, tmp_path)
+
+    assert result.ok, result.error
+    assert result.mode == "resolve"
+    assert result.plan is not None
+    assert "provisional" not in result.plan["nodes"][0]
+    by_identity = {(node.name, node.instance): node for node in result.resolved}
+    assert by_identity[("scale", 1)].provisional is True
+    assert by_identity[("scale", 1)].value == 0
+    assert by_identity[("scale", 2)].provisional is False
+    assert by_identity[("scale", 2)].value is None
+
+
+def test_worker_dispatch_routes_resolve(sample_project, sample_plan) -> None:
+    request = WorkerRequest(
+        mode="resolve",
+        flow_file=str(sample_project.flow),
+        flow_name="root",
+        plan=sample_plan,
+    )
+
+    result = _dispatch(request)
+
+    assert result.ok, result.error
+    assert result.mode == "resolve"
+    assert result.plan is not None
+    assert {(node.name, node.instance) for node in result.resolved} >= {
+        ("double", 1),
+        ("double", 2),
+        ("scale", 1),
+        ("scale", 2),
+    }
 
 
 def test_worker_dispatch_rejects_an_unknown_mode(sample_project) -> None:

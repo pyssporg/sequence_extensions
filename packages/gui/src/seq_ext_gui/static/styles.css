@@ -462,10 +462,21 @@ input:disabled, select:disabled, textarea:disabled {
 .graph-node { cursor: pointer; outline: none; }
 .graph-node:hover .node-box { stroke: #5c7a9e; }
 
+.graph-node.provisional .node-box {
+  stroke: var(--warn);
+  stroke-dasharray: 4 3;
+  fill: #2a2412;
+}
+
 .graph-node.selected .node-box {
   stroke: var(--accent);
   stroke-width: 2;
   fill: #17303f;
+}
+
+.graph-node.provisional.selected .node-box {
+  stroke: var(--accent);
+  stroke-dasharray: none;
 }
 
 .graph-node:focus-visible .node-box {
@@ -606,19 +617,34 @@ input:disabled, select:disabled, textarea:disabled {
   font-size: 10px;
 }
 
-.policy {
+.policy,
+.resolved-value {
   margin-top: 10px;
   border-top: 1px dashed var(--border);
   padding-top: 8px;
 }
 
-.policy h3 {
+.policy h3,
+.resolved-value h3 {
   margin: 0 0 5px;
   font-size: 10px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-dim);
   font-weight: 600;
+}
+
+.resolved-value pre {
+  margin: 0;
+  padding: 5px 7px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--warn);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .policy-grid {

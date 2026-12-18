@@ -20,7 +20,8 @@ A UI or engine change is accepted when the shipped `imaginary_flow` sample plans
 - Evaluate returns schema `flow-plan/3` with no `root` key, no options block, 6 nodes (each with `auto_resolve`), 6 edges, and 3 root parameters (`simulations` is int with default 2).
 - The shipped sample returns a list of 2 reports, each with count 10, max error `0.053742`, and `passed: true`, with status ok.
 - The same plan renders `root → prepare_data → two simulate/postprocess pairs → gather`, the log streams to done, and the console has no JS errors.
-- `test_examples.py` plans, runs, and re-plans the shipped sample, including changing `simulations` to 3, and the integration API tests check a real-worker evaluate.
+- `test_examples.py` plans, resolves, runs, and re-plans the shipped sample, including changing `simulations` to 3, and the integration API tests check a real-worker evaluate and resolve.
+- The GUI resolve integration test evaluates `inspect_pipeline`, resolves `expand_branches` to 7 nodes (`expand_branches`, `prepare_data`, 2 `simulate`, 2 `postprocess`, `gather`) with no `_out/runs` log, edits `simulate` #1 `gain` to 0.5, and resolves `simulate` #1: the `simulate` #1 and `prepare_data` snapshots are provisional, the `simulation_0` output has model gain 0.5, the `simulation_1` output is absent, and `simulate` #2 stays unresolved.
 - The sample inspection CLI resolves only `expand_branches` initially, expands 2 branches to 3, overrides `simulate#1.gain` to 0.5, and leaves the other branch unresolved.
 - The browser side is a hand walkthrough, so this bar is only as repeatable as that check.
 - A UI or engine change that breaks one of these numbers is not accepted.

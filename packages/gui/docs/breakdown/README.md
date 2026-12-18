@@ -1,6 +1,6 @@
 # GUI breakdown — seq_ext_gui
 
-Current-state record for the local, offline web GUI that previews, edits, and executes a `flow-plan/3` document. The GUI ships as its own distribution, `sequence-extensions-gui`, and depends one way on the engine: it imports the public headless run API, and the engine never imports `seq_ext_gui`. For GUI authors and agents.
+Current-state record for the local, offline web GUI that previews, resolves, edits, and executes a `flow-plan/3` document. The GUI ships as its own distribution, `sequence-extensions-gui`, and depends one way on the engine: it imports the public headless run API, and the engine never imports `seq_ext_gui`. For GUI authors and agents.
 
 ## Scope
 
@@ -9,7 +9,7 @@ One user runs the GUI on one machine. It previews a flow's plan as a graph, edit
 ## Public interface
 
 - The import package is `seq_ext_gui`, and the `seq-ext-gui` console script starts the server on `127.0.0.1:8765` by default.
-- The HTTP API is a same-origin JSON surface for health, tree, file, evaluate, execute, and jobs, plus one SSE stream; the static front end is `index.html`, `app.js`, `graph.js`, and `styles.css`.
+- The HTTP API is a same-origin JSON surface for health, tree, file, schema, evaluate, discover, resolve, execute, and jobs, plus one SSE stream; the static front end is `index.html`, `app.js`, `graph.js`, and `styles.css`.
 - The wire contract is the engine's published `flow-plan/3` JSON Schema; the GUI keeps no document model of its own and derives parameter and policy form fields from that artifact.
 - The user and wire guides are in `packages/gui/docs/gui.md` and `packages/gui/docs/gui-architecture.md`.
 

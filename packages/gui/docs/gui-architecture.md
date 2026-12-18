@@ -28,14 +28,21 @@ artifact.
 - `Param` — `name`, `type`, `required`, `default`, optional `value`,
   `read_only`, and `reason`, plus the GUI-only annotations `editable` and
   `note`. Node — `id`, `name`, `kind`, `path`, `instance`, `auto_resolve`,
-  `policy`, `params`; edge — `from`/`to` and optional `param`; policy —
+  `policy`, `params`, plus the GUI-only node annotations `provisional` and
+  `resolved_value`; edge — `from`/`to` and optional `param`; policy —
   `retries`, `retry_delay_seconds`, `timeout`, and optional `save_payloads`.
-- `to_engine_plan()` strips `editable`/`note` and returns the pure engine document
-  for export/execute. Annotations are never schema-validated.
+- `to_engine_plan()` strips `editable`/`note` from parameters
+  (`GUI_PARAM_KEYS`) and `provisional`/`resolved_value` from nodes
+  (`GUI_NODE_KEYS`) and returns the pure engine document for export/execute.
+  Annotations are never schema-validated.
 - `JobRequest` — `flow_file`, optional `flow_name`, optional `plan` (a raw
-  imported or edited `flow-plan/3` document). `WorkerRequest` adds `mode` and
-  `log_dir`; `WorkerResult` carries `flow_name`, `available_flows`, `plan`,
-  `run`, `warnings`, `error`, and timings.
+  imported or edited `flow-plan/3` document). `ResolveRequest` adds optional
+  `target` (`ResolveTarget` with `name`, optional `path` list, and optional
+  `instance`). `WorkerRequest` adds `mode` (`plan`, `execute`, `discover`, or
+  `resolve`) and `log_dir`; `WorkerResult` carries `flow_name`,
+  `available_flows`, `plan`, `resolved` (`ResolvedNode` snapshots with `name`,
+  `path`, `instance`, `provisional`, `value`), `run`, `warnings`, `error`, and
+  timings.
 
 ## Worker protocol
 
@@ -53,20 +60,22 @@ Nothing else is written to stdout/stderr except a short traceback on crash.
 
 `log_dir` is an absolute per-job directory chosen by `jobs.py`. `engine.execute`
 passes it as `log=` to `run_flow`; `jobs.py` tails the single `*.jsonl` file for
-SSE.
+SSE. Resolve jobs write no run log.
 
 ## engine.py
 
 `seq_ext_gui.engine` is a thin adapter over the public headless API
 `sequence_extensions.flow_runner.headless` (`load_flow_module`, `select_flow`,
-`require_plan_document`, `run_flow`, `HeadlessRun`). It keeps only GUI policy:
-worker request/result shapes, root-seed decode, seed-edit override detection,
-wire-plan annotation, JSON-Schema validation, and error/timing mapping.
+`require_plan_document`, `run_flow`, `HeadlessRun`, `resolve_flow`,
+`HeadlessInspection`). It keeps only GUI policy: worker request/result shapes,
+root-seed decode, seed-edit override detection, wire-plan annotation,
+JSON-Schema validation, and error/timing mapping.
 
 ```python
 def plan(request: WorkerRequest) -> WorkerResult
 def discover(request: WorkerRequest) -> WorkerResult
 def execute(request: WorkerRequest) -> WorkerResult
+def resolve(request: WorkerRequest) -> WorkerResult
 ```
 
 `discover` loads the flow module with `load_flow_module` and returns node cards
@@ -106,8 +115,22 @@ from `find_nodes`; it executes no node body.
     traceback are reported. Never swallow. `run.result` passes through the
     headless projection's deterministic JSON-safe conversion.
 
-`run_flow`'s `cwd` is process-global and restored on exit. The GUI always uses
-the flow file's parent, so the request has no separate `cwd`.
+`resolve`:
+
+11. Require `request.plan`; otherwise `EngineError("resolve requires a plan")`.
+12. `to_engine_plan` strips the GUI parameter and node annotations, then
+    `require_plan_document` and `validate_plan` gate the document.
+13. A `target` becomes a mapping carrying `name` and whichever of `path` and
+    `instance` were given. `resolve_flow(..., document=document, target=target,
+    cwd=flow_parent)` builds the graph from the document, resolves the target
+    occurrence or the `auto_resolve` frontier, and returns a
+    `HeadlessInspection`; no run log is written.
+14. Success returns `mode="resolve"`, the annotated `inspection.plan`, and
+    `resolved` snapshots from `inspection.nodes`; errors use the same projection
+    as the other modes.
+
+`run_flow` and `resolve_flow` `cwd` is process-global and restored on exit. The
+GUI always uses the flow file's parent, so the request has no separate `cwd`.
 
 ### Parameter editability
 
@@ -131,6 +154,7 @@ the flow file's parent, so the request has no separate `cwd`.
 | GET | `/api/file?path=` | `FileContent`; read `.py`/`.json` under the project root |
 | POST | `/api/evaluate` | `JobRequest` -> `WorkerResult` (synchronous, spawned worker) |
 | POST | `/api/discover` | `JobRequest` -> `WorkerResult`; node cards, no plan and no execution |
+| POST | `/api/resolve` | `ResolveRequest` -> `WorkerResult` (synchronous, spawned worker; provisional snapshots, no run log) |
 | POST | `/api/execute` | `JobRequest` -> `{"job_id": str}` |
 | GET | `/api/jobs/{id}` | `JobStatus` |
 | GET | `/api/jobs/{id}/events` | SSE: `status` | `log` | `done` events |
@@ -171,6 +195,13 @@ The GUI-only payload is `{flow_file, flow_name, plan}`: Evaluate sends the
 current plan (if any) as the seed, Execute sends it and requires one, and Export
 downloads `planDocument(state.plan)` as `plan.json`. Import requires
 `schema === "flow-plan/3"` and re-runs Evaluate so the engine validates and
-refreshes the document against the selected workflow. Export and execution
-strip the GUI-only `editable`/`note` annotations (`planDocument()` in the
-browser; `to_engine_plan()` in the Python worker).
+refreshes the document against the selected workflow. The **Resolve node**
+button (`#resolve-node`) is enabled for a selected non-root plan node after
+Evaluate; it posts `/api/resolve` with the same payload plus
+`target: {name, path, instance}` for the selected node, merges returned
+provisional snapshots into plan nodes, preserves selection, and shows a
+"Provisional resolved value" block in the editor. Provisional nodes carry the
+`provisional` class and a ` · provisional` meta suffix. Export and execution
+strip the GUI-only `editable`, `note`, `provisional`, and `resolved_value`
+annotations (`planDocument()` in the browser; `to_engine_plan()` in the Python
+worker).

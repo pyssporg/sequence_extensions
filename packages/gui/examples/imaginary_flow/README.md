@@ -16,9 +16,11 @@ pairs → gather`.
 
 `inspect_pipeline` is the inspectable root: it submits only the
 `@node(auto_resolve=True)` `expand_branches` frontier, so a caller can resolve
-it selectively or override branch parameters before expansion. The GUI itself
-only constructs and executes plans and does not resolve nodes, so previewing
-`inspect_pipeline` shows only that frontier; the inspection CLI resolves it.
+it selectively or override branch parameters before expansion. Previewing
+`inspect_pipeline` shows only that frontier; selecting `expand_branches` and
+pressing **Resolve node** expands it into the 7-node branch graph without writing
+a run log, and selecting a child and pressing **Resolve node** shows its
+provisional resolved value.
 
 ## What is here
 
@@ -49,6 +51,16 @@ occurrence parameters `gain`, `damping`, and `threshold`; `run` and path
 parameters are bound by the flow and shown read-only. Edit those node
 occurrences and press **Execute**; each branch writes its own
 `_out/simulation_<run>/` directory. `_out/` is gitignored scratch output.
+
+To inspect and resolve selectively, select the `inspect_pipeline` node card and
+press **Evaluate**; the graph shows only `expand_branches`. Select
+`expand_branches` and press **Resolve node** to expand the plan to 7 nodes:
+`expand_branches`, `prepare_data`, two `simulate`, two `postprocess`, and
+`gather`. Select a child node, optionally edit its parameters (for example
+`simulate` #1 `gain` to 0.5), and press **Resolve node** to show its provisional
+resolved value in the editor and graph; the resolved branch writes its
+`simulation_0` file while the other branch stays unresolved. Resolve writes no
+run log; only **Execute** writes one.
 
 ## Run it from the CLI
 

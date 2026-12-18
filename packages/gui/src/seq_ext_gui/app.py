@@ -18,6 +18,7 @@ from .contracts import (
     HealthResponse,
     JobRequest,
     JobStatus,
+    ResolveRequest,
     RootRequest,
     TreeResponse,
     WorkerResult,
@@ -132,6 +133,10 @@ def create_app(
     @app.post("/api/discover", response_model=WorkerResult)
     async def discover(payload: JobRequest) -> WorkerResult:
         return await jobs.discover(_resolve_job_flow_file(files, payload))
+
+    @app.post("/api/resolve", response_model=WorkerResult)
+    async def resolve(payload: ResolveRequest) -> WorkerResult:
+        return await jobs.resolve(_resolve_job_flow_file(files, payload))
 
     @app.post("/api/execute")
     async def execute(payload: JobRequest) -> dict[str, str]:

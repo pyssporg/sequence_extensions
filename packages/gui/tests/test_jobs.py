@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from seq_ext_gui.contracts import JobRequest
+from seq_ext_gui.contracts import JobRequest, ResolveRequest, ResolveTarget
 from seq_ext_gui.jobs import TERMINAL_STATES, JobManager
 
 
@@ -183,6 +183,36 @@ def test_discover_uses_discover_mode(tmp_path: Path, fake_worker: Path) -> None:
         request_path = next(jobs_dir.glob("*/request.json"))
         request = json.loads(request_path.read_text(encoding="utf-8"))
         assert request["mode"] == "discover"
+
+    asyncio.run(run())
+
+
+def test_resolve_uses_resolve_mode_and_forwards_target(
+    tmp_path: Path, fake_worker: Path
+) -> None:
+    async def run() -> None:
+        manager = make_manager(tmp_path, fake_worker)
+        target = ResolveTarget(name="scale", path=["root", "scale"], instance=1)
+        result = await manager.resolve(
+            ResolveRequest(
+                flow_file="flow.py",
+                flow_name="root",
+                plan={"schema": "flow-plan/3", "parameters": [], "nodes": [], "edges": []},
+                target=target,
+            )
+        )
+        assert result.ok is True
+        assert result.mode == "resolve"
+
+        jobs_dir = tmp_path / "project" / ".seq_ext_gui" / "jobs"
+        request_path = next(jobs_dir.glob("resolve-*/request.json"))
+        request = json.loads(request_path.read_text(encoding="utf-8"))
+        assert request["mode"] == "resolve"
+        assert request["target"] == {
+            "name": "scale",
+            "path": ["root", "scale"],
+            "instance": 1,
+        }
 
     asyncio.run(run())
 

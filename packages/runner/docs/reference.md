@@ -25,8 +25,9 @@ The runner loads the JSON document and checks `schema == "flow-plan/3"` (invalid
 ### Headless run API
 
 `sequence_extensions.flow_runner.headless` is the one importable run unit: it
-loads a module, selects a flow, gates the plan, and runs it, returning a
-`HeadlessRun`; the `flow-runner` CLI is a thin adapter over it. The
+loads a module, selects a flow, gates the plan, runs or resolves it, and returns
+a `HeadlessRun` or a `HeadlessInspection`; the `flow-runner` CLI is a thin adapter
+over it. The
 `flow-plan/3` document shape itself is owned by
 [flow-plan/3 is the graph contract](/packages/flow/docs/breakdown/02-architecture/flow-plan-3-is-the-wire-contract.md).
 
@@ -35,6 +36,8 @@ loads a module, selects a flow, gates the plan, and runs it, returning a
 - `require_plan_document(document)` — return `document` unchanged when its `schema` is `flow-plan/3`; raises `ValueError` otherwise.
 - `run_flow(source, *, flow_name=None, document=None, root_inputs=None, overrides=(), log=None, cwd=None, plan_only=False, executor_options=None)` — load, select, build the graph with `FlowExecutor.construct` from the root inputs or a supplied document (`construct(..., plan=...)`), apply overrides through `FlowExecutor.override`, export the `flow-plan/3` document with `FlowExecutor.export_plan`, and (unless `plan_only`) run it. `executor_options` are `FlowExecutor` keywords (`max_workers`, `process_workers`, `summary`, `fixed_clock`, `name`); `log` sets the log directory. `cwd` is process-global and restored on exit. Returns a `HeadlessRun`.
 - `HeadlessRun` — frozen dataclass with `flow_name`, `plan`, and `run` (`None` for plan-only); `to_dict()` returns `{"flow_name", "plan", "run"}` with the run's `result` projected to deterministic plain data.
+- `resolve_flow(source, *, flow_name=None, document=None, root_inputs=None, overrides=(), target=None, cwd=None, executor_options=None)` — load, select, build the graph from the root inputs or a supplied document (`construct(..., plan=...)`), apply overrides, and resolve the `auto_resolve` frontier or the `target` occurrence's prerequisite closure; `target` is `{name}` or `{name, path, instance}` (both `path` and `instance` or neither), and an unknown target node raises `ValueError`. Export the plan with values and return a `HeadlessInspection`; no run log is written. `cwd` is process-global and restored on exit.
+- `HeadlessInspection` — frozen dataclass with `flow_name`, `plan`, and `nodes` snapshots (`name`, `path`, `instance`, `provisional`, `value`, where `value` is `None` when not provisional); `to_dict()` returns `{"flow_name", "plan", "nodes"}`.
 
 ```python
 from sequence_extensions.flow_runner.headless import run_flow

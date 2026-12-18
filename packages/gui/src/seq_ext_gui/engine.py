@@ -22,6 +22,7 @@ from sequence_extensions.flow_runner.headless import (
     HeadlessRun,
     load_flow_module,
     require_plan_document,
+    resolve_flow,
     run_flow,
     select_flow,
 )
@@ -29,6 +30,7 @@ from sequence_extensions.flow_runner.headless import (
 from .contracts import (
     NodeCard,
     ParamSpec,
+    ResolvedNode,
     RunResult,
     WorkerRequest,
     WorkerResult,
@@ -165,6 +167,42 @@ def execute(request: WorkerRequest) -> WorkerResult:
         )
     except Exception as exc:
         return _error_result(request, exc, started, "execute")
+
+
+def resolve(request: WorkerRequest) -> WorkerResult:
+    """Resolve a node occurrence or the auto_resolve frontier without a run log."""
+    started = time.monotonic()
+    try:
+        if request.plan is None:
+            raise EngineError("resolve requires a plan")
+        document = to_engine_plan(request.plan)
+        require_plan_document(document)
+        validate_plan(document)
+        flow_file = Path(request.flow_file).expanduser().resolve()
+        target: dict[str, Any] | None = None
+        if request.target is not None:
+            target = {"name": request.target.name}
+            if request.target.path is not None:
+                target["path"] = list(request.target.path)
+            if request.target.instance is not None:
+                target["instance"] = request.target.instance
+        inspection = resolve_flow(
+            flow_file,
+            flow_name=request.flow_name,
+            document=document,
+            target=target,
+            cwd=flow_file.parent,
+        )
+        return WorkerResult(
+            ok=True,
+            mode="resolve",
+            flow_name=inspection.flow_name,
+            plan=_wire_plan(inspection.plan),
+            resolved=[ResolvedNode(**node) for node in inspection.nodes],
+            duration_ms=_elapsed_ms(started),
+        )
+    except Exception as exc:
+        return _error_result(request, exc, started, "resolve")
 
 
 # ---------------------------------------------------------------- #

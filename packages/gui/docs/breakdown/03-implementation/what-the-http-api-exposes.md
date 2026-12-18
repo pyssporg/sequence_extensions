@@ -15,12 +15,14 @@ The reader calling or changing the local server uses this leaf to see the HTTP e
 
 ---
 
-The API is a same-origin JSON surface plus one SSE stream; evaluate is synchronous and execute is a background job.
+The API is a same-origin JSON surface plus one SSE stream; evaluate, discover, and resolve are synchronous and execute is a background job.
 
 - `GET /api/health` returns version and project root.
 - `GET /api/tree` and `GET /api/file` list and read `.py` and `.json` files; there is no write endpoint.
 - `POST /api/evaluate` runs a plan-mode worker and returns its `WorkerResult` directly.
-- `POST /api/execute` returns `{"job_id": ...}` immediately.
+- `POST /api/discover` runs a discover-mode worker and returns its `WorkerResult` directly.
+- `POST /api/resolve` runs a resolve-mode worker and returns its `WorkerResult` directly; it resolves the selected target or frontier, writes no run log, and returns provisional snapshots.
+- `POST /api/execute` returns `{"job_id": ...}` immediately and is the only endpoint that writes a run log.
 - The job endpoints are `GET /api/jobs/{id}`, `GET /api/jobs/{id}/events`, and `POST /api/jobs/{id}/cancel`.
 - `ValueError` maps to 400, and an unknown job id maps to 404.
 - `/` serves `index.html` and `/static` serves the assets, both no-cache.

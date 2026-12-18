@@ -10,9 +10,11 @@ import pytest
 
 from sequence_extensions.flow_runner import headless as headless_api
 from sequence_extensions.flow_runner.headless import (
+    HeadlessInspection,
     HeadlessRun,
     load_flow_module,
     require_plan_document,
+    resolve_flow,
     run_flow,
     select_flow,
 )
@@ -503,6 +505,168 @@ def test_override_validation_refusals(overrides, match):
             overrides=overrides,
             plan_only=True,
         )
+
+
+AUTO_FLOW = """\
+from sequence_extensions.flow import node
+
+@node(auto_resolve=True)
+def prepare(case):
+    return {"case": case}
+
+@node(auto_resolve=True)
+def expand(limit):
+    return [prepare.submit(f"c{i}") for i in range(limit)]
+
+@node
+def campaign(limit):
+    return expand.submit(limit)
+"""
+
+CHOSEN_FLOW = """\
+from sequence_extensions.flow import node
+
+@node
+def leaf(value):
+    return value * 2
+
+@node
+def campaign():
+    return [leaf.submit(1), leaf.submit(2)]
+"""
+
+DESCENDANT_FLOW = """\
+from sequence_extensions.flow import node
+
+@node
+def leaf(value, factor=1):
+    return value * factor
+
+@node
+def expand():
+    return [leaf.submit(1), leaf.submit(2)]
+
+@node
+def campaign():
+    return expand.submit()
+"""
+
+
+# ---------------------------------------------------------------- #
+# resolve_flow: frontier, chosen occurrence, descendants, validation
+# ---------------------------------------------------------------- #
+def test_resolve_flow_resolves_auto_resolve_frontier_with_snapshots(tmp_path):
+    module = write_module(tmp_path, "auto_flow.py", AUTO_FLOW)
+
+    inspection = resolve_flow(
+        module, flow_name="campaign", root_inputs={"limit": 2}
+    )
+
+    assert isinstance(inspection, HeadlessInspection)
+    assert dataclasses.is_dataclass(inspection)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        inspection.flow_name = "other"
+    assert inspection.flow_name == "campaign"
+    assert inspection.plan["schema"] == "flow-plan/3"
+    by_identity = {(node["name"], node["instance"]): node for node in inspection.nodes}
+    assert set(by_identity) == {("expand", 1), ("prepare", 1), ("prepare", 2)}
+    assert by_identity[("expand", 1)]["provisional"] is False
+    assert by_identity[("expand", 1)]["value"] is None
+    assert by_identity[("prepare", 1)]["provisional"] is True
+    assert by_identity[("prepare", 1)]["value"] == {"case": "c0"}
+    assert by_identity[("prepare", 2)]["provisional"] is True
+    assert by_identity[("prepare", 2)]["value"] == {"case": "c1"}
+    assert by_identity[("prepare", 1)]["path"] == ["campaign", "expand", "prepare"]
+    assert inspection.to_dict() == {
+        "flow_name": "campaign",
+        "plan": inspection.plan,
+        "nodes": inspection.nodes,
+    }
+
+
+def test_resolve_flow_resolves_one_occurrence_and_leaves_siblings_unresolved(tmp_path):
+    module = write_module(tmp_path, "chosen_flow.py", CHOSEN_FLOW)
+
+    inspection = resolve_flow(
+        module,
+        flow_name="campaign",
+        target={"name": "leaf", "path": ["campaign", "leaf"], "instance": 2},
+    )
+
+    by_identity = {(node["name"], node["instance"]): node for node in inspection.nodes}
+    assert set(by_identity) == {("leaf", 1), ("leaf", 2)}
+    assert by_identity[("leaf", 1)]["provisional"] is False
+    assert by_identity[("leaf", 1)]["value"] is None
+    assert by_identity[("leaf", 2)]["provisional"] is True
+    assert by_identity[("leaf", 2)]["value"] == 4
+    assert by_identity[("leaf", 2)]["path"] == ["campaign", "leaf"]
+
+
+def test_resolve_flow_reconstructs_ancestor_and_applies_descendant_override(tmp_path):
+    module = write_module(tmp_path, "descendant_flow.py", DESCENDANT_FLOW)
+    leaf_path = ["campaign", "expand", "leaf"]
+
+    first = resolve_flow(
+        module,
+        flow_name="campaign",
+        target={"name": "expand", "path": ["campaign", "expand"], "instance": 1},
+    )
+    assert ("leaf", 1) in {(node["name"], node["instance"]) for node in first.nodes}
+
+    second = resolve_flow(
+        module,
+        flow_name="campaign",
+        document=first.plan,
+        overrides=[
+            {
+                "nodes": [
+                    {
+                        "name": "leaf",
+                        "path": leaf_path,
+                        "instance": 1,
+                        "params": [{"name": "factor", "value": 10}],
+                    }
+                ]
+            }
+        ],
+        target={"name": "leaf", "path": leaf_path, "instance": 1},
+    )
+
+    by_identity = {(node["name"], node["instance"]): node for node in second.nodes}
+    assert by_identity[("leaf", 1)]["provisional"] is True
+    assert by_identity[("leaf", 1)]["value"] == 10
+    assert by_identity[("leaf", 2)]["provisional"] is False
+    assert by_identity[("leaf", 2)]["value"] is None
+    plan_leaf = next(
+        entry
+        for entry in second.plan["nodes"]
+        if entry["name"] == "leaf" and entry["instance"] == 1
+    )
+    factor = next(param for param in plan_leaf["params"] if param["name"] == "factor")
+    assert factor["value"] == 10
+
+
+@pytest.mark.parametrize(
+    ("target", "match"),
+    [
+        ({"name": "leaf", "bogus": 1}, "unknown target key"),
+        ({"name": "leaf", "path": ["campaign", "leaf"]}, "must provide both 'path' and 'instance'"),
+        ({"name": "leaf", "instance": 1}, "must provide both 'path' and 'instance'"),
+        ({"name": ""}, "target needs a node name"),
+        ({"name": "missing"}, "unknown node 'missing'"),
+        (
+            {"name": "missing", "path": ["campaign", "missing"], "instance": 1},
+            "unknown node 'missing'",
+        ),
+    ],
+)
+def test_resolve_flow_target_validation_refusals(tmp_path, target, match):
+    module = write_module(tmp_path, "chosen_flow.py", CHOSEN_FLOW)
+
+    with pytest.raises(ValueError, match=match) as excinfo:
+        resolve_flow(module, flow_name="campaign", target=target)
+
+    assert excinfo.value.flow_name == "campaign"
 
 
 def test_json_projection_handles_special_values_and_cycles(tmp_path):

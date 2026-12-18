@@ -39,19 +39,23 @@ from pathlib import Path
 
 from ._internal.discovery import Discovery, find_nodes
 from .headless import (
+    HeadlessInspection,
     HeadlessRun,
     load_flow_module,
     require_plan_document,
+    resolve_flow,
     run_flow,
     select_flow,
 )
 
 __all__ = [
+    "HeadlessInspection",
     "HeadlessRun",
     "find_nodes",
     "load_flow_module",
     "main",
     "require_plan_document",
+    "resolve_flow",
     "run_flow",
     "select_flow",
 ]

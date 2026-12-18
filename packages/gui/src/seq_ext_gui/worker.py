@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 
 from .contracts import WorkerRequest, WorkerResult
-from .engine import discover, execute, plan
+from .engine import discover, execute, plan, resolve
 
 
 def _dispatch(request: WorkerRequest) -> WorkerResult:
@@ -20,6 +20,8 @@ def _dispatch(request: WorkerRequest) -> WorkerResult:
         return execute(request)
     if request.mode == "discover":
         return discover(request)
+    if request.mode == "resolve":
+        return resolve(request)
     if request.mode == "plan":
         return plan(request)
     raise ValueError(f"unknown worker mode: {request.mode!r}")
