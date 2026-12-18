@@ -2,8 +2,9 @@
 
 This folder holds capabilities for working with one step as a future: running
 it on its own, returning exactly what it produced, waiting for and inspecting
-its own result, observing its lifecycle, bounding attempts, and changing or
-resetting one input. A step's own result is exact, including a pending result;
+its own result, observing its lifecycle, bounding attempts, changing or
+resetting one input, and clearing a step's stored run state to discard its
+outcome. A step's own result is exact, including a pending result;
 resolving returned work belongs to `pool/`.
 
 ## How to read this folder

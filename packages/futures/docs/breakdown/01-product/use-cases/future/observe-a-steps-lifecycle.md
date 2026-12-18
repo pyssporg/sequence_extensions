@@ -15,7 +15,7 @@ The engineer embedding a graph uses this capability to observe each step's start
 
 ---
 
-Embedding tools want per-step signals, such as a heartbeat for long steps, a metric per step, or a failure marker, but step bodies belong to the caller. Observations report one step execution: when it starts and when it settles, carrying the failure when the step fails. A step cancelled after it starts still reports start and settlement, with no failure; a step cancelled before it starts or because a dependency failed reports nothing. A step that runs again reports observations again. Per-attempt outcomes and durations belong to (Set retry and time limits on a step) `CP-090`. A broken observer must not hurt the run.
+Embedding tools want per-step signals, such as a heartbeat for long steps, a metric per step, or a failure marker, but step bodies belong to the caller. Observations report one step execution: when it starts and when it settles, carrying the failure when the step fails. A step cancelled after it starts still reports start and settlement, with no failure; a step cancelled before it starts or because a dependency failed reports nothing. Every fresh execution, including another standalone run, reports observations again. Per-attempt outcomes and durations belong to (Set retry and time limits on a step) `CP-090`. A broken observer must not hurt the run.
 
 **The request** is "tell me when each step starts, settles, and fails, without changing the steps."
 
@@ -27,7 +27,7 @@ Embedding tools want per-step signals, such as a heartbeat for long steps, a met
 2. On failure, the failure observation carries the failure before settlement.
 3. A step cancelled before it starts, or because a dependency failed, reports nothing.
 4. A step cancelled after it starts reports start then settlement, with no failure.
-5. A step that runs again reports start and settlement again; observations need no wrapping of the body, and an observer that raises does not break the run or change the step's outcome.
+5. Every fresh execution, including another standalone run or re-execution after a change, reports start and settlement again; observations need no wrapping of the body, and an observer that raises does not break the run or change the step's outcome.
 
 **Where it fits.** What a failure observation means is (Cancel only work that depends on a failure) `CP-076`; per-attempt reports are (Set retry and time limits on a step) `CP-090`; running one step alone is (Run one step on its own) `CP-093`; re-execution after a change is (Re-evaluate only changed steps and dependents) `CP-092`.
 

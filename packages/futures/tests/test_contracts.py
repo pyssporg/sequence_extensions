@@ -564,8 +564,8 @@ def test_graph_future_execute_does_not_invoke_guard():  # CP-093
     assert guard_calls == []
 
 
-def test_graph_future_execute_leaves_caching_and_reset_to_run():  # CP-093
-    """execute() does not reset stale state or use the cached-result path."""
+def test_graph_future_execute_leaves_fresh_reset_to_run():  # CP-093
+    """execute() does not reset the current evaluation; run() starts a fresh one."""
     calls = []
     node = GraphFuture(lambda x: calls.append(x) or x, 1)
     assert node.run() == 1

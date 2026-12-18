@@ -2,7 +2,7 @@
 id: CP-093
 type: capability
 title: Run one step on its own
-summary: Run one step directly without evaluating its graph, using only inputs already available and reusing the settled result on an unchanged rerun.
+summary: Run one step directly without evaluating its graph, using only inputs already available and executing the step fresh on every run.
 date: 2026-12-18
 status: current
 ---
@@ -15,20 +15,20 @@ The caller running a single step without an evaluation uses this capability to e
 
 ---
 
-A caller may want to execute one step by itself, to check the step, rehearse an input change, or use it outside a graph evaluation. Running it on its own executes that step directly without scheduling or evaluating the graph it belongs to. Every declared input must already be available: a plain value is used as given, and a future input that already has a result supplies that result. Running alone does not evaluate or start dependencies that are not ready; an unavailable input, including a future without a result yet, may be reported as an error and the step can be left unrun. The step's own result is returned exactly as produced through (Return exactly what the step produced) `CP-095`; the run neither resolves nor schedules a pending result it returns. A second run of an unchanged step returns the settled result without executing the body again; a change or reset makes the next run execute the step again.
+A caller may want to execute one step by itself, to check it, rehearse an input change, or use it outside a graph evaluation. Running it alone executes that step directly without scheduling or evaluating its graph. Every declared input must already be available: a plain value is used as given, and a future input with a result supplies that result. Running alone does not evaluate or start unready dependencies; an unavailable input, including a future with no result yet, may be reported as an error and the step left unrun. The step's own result is returned exactly as produced through (Return exactly what the step produced) `CP-095`; the run neither resolves nor schedules a returned pending result. Every call executes the body fresh, even with a stored result, error, or cancellation; no prior outcome is reused implicitly. To reuse the current result, the caller reads it through (Wait for and inspect a step's own result) `CP-068` instead of running again. Clearing stored run state through (Reset a step's run state) `CP-101` discards that outcome and blocks stale late settlement; it neither enables nor prevents the next run.
 
 **The request** is "run this one step by itself and give me its result."
 
-**The goal** is one direct execution of a step under its available declared inputs and attempt limits, a settled result on an unchanged rerun, and no graph evaluation.
+**The goal** is one fresh direct execution per call under available declared inputs and attempt limits, its exact result returned, and no graph evaluation.
 
-**The observable outcome** is that a caller can execute one step by itself from inputs already available, read its result exactly as produced, report an unavailable future input as an error without running the step, rerun only after a change, and start no graph evaluation.
+**The observable outcome** is that a caller can execute one step alone from available inputs, read its exact result on every run, report an unavailable future input as an error without running the step, choose reuse by reading the current result instead of rerunning, and start no graph evaluation.
 
 1. Running one step on its own executes it directly without creating an evaluation or scheduling its graph.
-2. An available input is used as given: a plain value directly, or the result of a future input that has already settled.
+2. An available input is used as given: a plain value directly, or the already-settled result of a future input.
 3. An unavailable input, including a future with no result yet, may be reported as an error; the step does not run and no dependency is evaluated or started for it.
-4. A second run of an unchanged step returns its settled result without running the body again; a change or reset makes the next standalone run execute the step, returning its own result exactly as produced with no implicit resolution or scheduling of a returned pending result.
-5. Declared attempt limits and lifecycle observations apply to the standalone run, and a failure or cancellation reports on that step's own result.
+4. Every call executes the body fresh regardless of a previous result, error, or cancellation; reuse is the caller's explicit read of the current result through (Wait for and inspect a step's own result) `CP-068`, not another run.
+5. Each run starts a fresh evaluation state: a stale completion from an older run cannot settle it, declared attempt limits and lifecycle and attempt observations apply to the new execution, and the result is returned exactly as produced with no implicit resolution or scheduling of a returned pending result; failure or cancellation reports on the step's own result.
 
-**Where it fits.** Composing the step is (Compose steps whose inputs are other steps' results) `CP-094`; exact result return is (Return exactly what the step produced) `CP-095`; reading or cancelling it is (Wait for and inspect a step's own result) `CP-068`; attempt limits are (Set retry and time limits on a step) `CP-090`; evaluation is (Evaluate a dependency graph) `CP-066`.
+**Where it fits.** Composing the step is (Compose steps whose inputs are other steps' results) `CP-094`; exact result return is (Return exactly what the step produced) `CP-095`; reading or cancelling the current outcome is (Wait for and inspect a step's own result) `CP-068`; attempt limits are (Set retry and time limits on a step) `CP-090`; evaluation is (Evaluate a dependency graph) `CP-066`; clearing a stored outcome while keeping inputs is (Reset a step's run state) `CP-101`.
 
-**Where it strains.** Running alone evaluates no graph: dependencies are not started, shared work is not reused across steps, and the caller owns reading a returned pending result. An input whose future has not settled is not awaited or resolved into a value; it may be reported as unavailable instead. Running alone gives no concurrency bound, no dependency-driven scheduling, and no evaluation cancellation; use a graph evaluation for those. A step that returns pending work needs a graph evaluation before that work's final value can be observed.
+**Where it strains.** Running alone evaluates no graph: dependencies are not started, shared work is not reused across steps, and the caller owns reading a returned pending result. An unsettled future input is not awaited or resolved; it may be reported as unavailable. Running alone gives no concurrency bound, no dependency-driven scheduling, and no evaluation cancellation; use a graph evaluation for those. A returned pending result needs a graph evaluation before its final value can be observed.

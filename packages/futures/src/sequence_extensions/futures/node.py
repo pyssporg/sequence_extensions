@@ -332,8 +332,8 @@ class GraphFuture:
 
         Caller must hold ``self._lock``.  Preserves ``_revision`` and
         ``_default_arguments``; increments ``_epoch`` and clears evaluation
-        signature, lifecycle/attempt/cancel/process/queued/started, returned,
-        and transient chain state.
+        signature, evaluation-requested, lifecycle/attempt/cancel/process/
+        queued/started, returned, and transient chain state.
         """
         self._epoch += 1
         self.future = concurrent.futures.Future()
@@ -349,6 +349,7 @@ class GraphFuture:
         self._evaluation_pool = None
         self._evaluated_revision = None
         self._evaluated_dependencies = None
+        self._evaluation_requested = False
         self._chain_handler = None
 
     # ------------------------------------------------------------ #
@@ -390,30 +391,24 @@ class GraphFuture:
         )
 
     def run(self):
-        """Execute this node inline and return its result.
+        """Execute this node inline afresh and return its exact result.
 
-        Works on any node.  If the current evaluation is current it returns
-        the cached result; otherwise stale evaluation state is reset and the
-        body runs on the calling thread (spawning a child process in
-        ``process`` mode).  The result is read with ``guard`` semantics
+        Works on any node and executes the body on every call: previous
+        result, error, cancellation, and pending or cleared evaluation state
+        are discarded, the evaluation epoch advances so stale completions
+        cannot settle this run, and the body runs on the calling thread
+        (spawning a child process in ``process`` mode).  ``run()`` never
+        reuses a cached outcome; a caller wanting the prior result reads it
+        through ``result()`` instead.  ``guard`` runs before blocking,
         matching ``result()``.
         """
-        if self._guard is not None and not self.future.done():
+        with self._lock:
+            self._reset_evaluation_state()
+        if self._guard is not None:
             self._guard(self)
         with self._lock:
-            if self._is_current_locked():
-                future = self.future
-            else:
-                if (
-                    self.future.done()
-                    or self._started
-                    or self._queued
-                    or self._evaluated_revision is not None
-                    or self._returned_future is not None
-                ):
-                    self._reset_evaluation_state()
-                self._evaluation_requested = True
-                future = self.future
+            self._evaluation_requested = True
+            future = self.future
         self.execute()
         return future.result()
 
@@ -605,7 +600,8 @@ class GraphFuture:
         mode), fires the lifecycle hooks, and settles ``future`` at most once.
         When ``epoch`` is supplied, a completion from an evaluation older than
         ``self._epoch`` is ignored; a node already started or settled is left
-        alone.  Guard and caching stay in :meth:`run`.
+        alone.  Guard and fresh-state reset stay in :meth:`run`; ``execute``
+        does not reset or reuse an outcome for a new call.
         """
         with self._lock:
             if epoch is None:

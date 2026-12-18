@@ -15,7 +15,7 @@ The caller waiting on a long step uses this capability to bound the wait, tell i
 
 ---
 
-A caller may need a step's result now, may wait only a short time, may need to know why the step produced no value, and may need to cancel that one step. A read reports the step's own result: a finished value, a failure, a cancellation, or work still running. When the step returned pending work, that pending result is the step's own result; resolving it belongs to (Resolve returned work to its final value) `CP-067`. A bounded wait does not discard the work, and a later read reports the outcome without running the step again.
+A caller may need a step's result now, may wait only a short time, may need to know why the step produced no value, and may need to cancel that one step. A read reports the step's own result: a finished value, a failure, a cancellation, or work still running. When the step returned pending work, that pending result is the step's own result; resolving it belongs to (Resolve returned work to its final value) `CP-067`. A bounded wait does not discard the work, and a later read reports the outcome without running the step again. Reading a stored outcome is how a caller reuses it; executing the body again is (Run one step on its own) `CP-093`.
 
 **The request** is "tell me whether this step is finished, failed, cancelled, or still running, give me its own result, and let me stop waiting or cancel it."
 

@@ -208,17 +208,102 @@ def test_run_executes_standalone_without_binding():  # CP-093
     assert node.run() == 42
 
 
-def test_run_twice_settles_once():  # CP-093
+def test_repeated_run_executes_body_again():  # CP-093
     calls = []
 
     def body():
         calls.append("ran")
-        return 1
+        return len(calls)
 
     node = GraphFuture(body)
     assert node.run() == 1
+    assert node.run() == 2
+    assert calls == ["ran", "ran"]
+
+
+def test_run_fires_lifecycle_and_attempt_hooks_again_on_each_execution():  # CP-089, CP-090, CP-093
+    events = []
+    node = GraphFuture(
+        lambda: 7,
+        on_start=lambda n: events.append("start"),
+        on_end=lambda n: events.append("end"),
+        on_error=lambda n, e: events.append(("error", e)),
+        on_attempt=lambda a, s, e, d: events.append((a, s)),
+    )
+    assert node.run() == 7
+    assert node.run() == 7
+    assert events == ["start", (1, "ok"), "end", "start", (1, "ok"), "end"]
+
+
+def test_run_after_failure_executes_again():  # CP-093
+    calls = []
+
+    def body():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        return len(calls)
+
+    node = GraphFuture(body)
+    with pytest.raises(RuntimeError, match="boom"):
+        node.run()
+    assert node.succeeded() is False
+    assert node.run() == 2
+    assert calls == [1, 1]
+    assert node.succeeded() is True
+
+
+def test_run_after_cancellation_executes_again():  # CP-093, CP-101
+    calls = []
+    node = GraphFuture(lambda: calls.append(1) or len(calls))
+    assert node.cancel() is True
+    assert node.cancelled() is True
     assert node.run() == 1
-    assert calls == ["ran"]
+    assert calls == [1]
+
+
+def test_run_after_state_clear_executes_again():  # CP-093, CP-101
+    calls = []
+    node = GraphFuture(lambda: calls.append(1) or len(calls))
+    assert node.run() == 1
+    with node._lock:
+        node._reset_evaluation_state()
+    assert node.done() is False
+    with pytest.raises(RuntimeError, match="not been evaluated"):
+        node.result()
+    assert node.run() == 2
+    assert calls == [1, 1]
+
+
+def test_stale_old_attempt_cannot_settle_new_run():  # CP-093
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def body(value):
+        calls.append(value)
+        if value == 1:
+            started.set()
+            release.wait(5)
+        return value
+
+    node = GraphFuture(body, 1)
+    old_epoch = node._epoch
+    old_thread = threading.Thread(target=lambda: node.execute(epoch=old_epoch))
+    old_thread.start()
+    try:
+        assert started.wait(5)
+        node.override(value=2)
+        assert node.run() == 2
+        release.set()
+        old_thread.join(5)
+        assert not old_thread.is_alive()
+        assert node.result() == 2
+        assert node.future.result() == 2
+        assert calls == [1, 2]
+    finally:
+        release.set()
+        old_thread.join(5)
 
 
 def test_run_works_on_a_node_used_by_a_pool():  # CP-091, CP-093
@@ -238,6 +323,14 @@ def test_run_respects_guard():  # CP-093
     )
     with pytest.raises(RuntimeError, match="deadlocked"):
         node.run()
+
+
+def test_run_invokes_guard_before_each_fresh_execution():  # CP-093
+    seen = []
+    node = GraphFuture(lambda: 1, guard=lambda n: seen.append(n.done()))
+    assert node.run() == 1
+    assert node.run() == 1
+    assert seen == [False, False]
 
 
 def test_run_supports_process_mode():  # CP-093
