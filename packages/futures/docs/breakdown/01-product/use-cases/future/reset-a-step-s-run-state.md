@@ -21,9 +21,9 @@ A step that has run may hold a result, error, or cancellation the caller wants g
 
 **The goal** is one step back at its before-run state, with nothing late able to settle it and everything else unchanged.
 
-**The observable outcome** is that a caller can clear one step's stored result, error, and cancellation, have late work unable to settle it, and keep inputs, limits, observations, other steps, and graph relationships unchanged.
+**The observable outcome** is that a caller can clear one step's stored result, error, cancellation, and any recorded failure origin, have late work unable to settle it, and keep inputs, limits, observations, other steps, and graph relationships unchanged.
 
-1. Clearing removes the step's stored result, error, and cancellation, returning it to before-run.
+1. Clearing removes the step's stored result, error, cancellation, and any recorded failure origin, returning it to before-run.
 2. Declared inputs, argument overrides, attempt limits, and observations stay unchanged.
 3. Work still running when cleared cannot later settle the step; clearing does not stop that work or release its capacity.
 4. Clearing leaves other steps and graph relationships unchanged, and repeating it on an already-cleared step is harmless.

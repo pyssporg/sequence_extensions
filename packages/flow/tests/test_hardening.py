@@ -10,7 +10,7 @@ import pytest
 
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 from sequence_extensions.flow._internal.recording.serialize import jsonable
-from sequence_extensions.futures import GraphFuture
+from sequence_extensions.futures import RecursiveFuture
 
 
 def _run(flow_node, *args, log=None, **flow_kwargs):
@@ -176,8 +176,8 @@ def test_gather_mappings_proxy_userdict_and_tuple_subclass(tmp_path):
 
 
 def test_unbound_graph_future_result_raises():
-    gf = GraphFuture(lambda: 1)
-    with pytest.raises(RuntimeError, match="not been evaluated"):
+    gf = RecursiveFuture(lambda: 1)
+    with pytest.raises(RuntimeError, match="no current outcome"):
         gf.result()
 
 
@@ -188,7 +188,7 @@ def test_guard_hook_is_generic_and_called_before_blocking():
         called.append(future.name)
         raise RuntimeError("guard stop")
 
-    gf = GraphFuture(lambda: 1, guard=guard)
+    gf = RecursiveFuture(lambda: 1, guard=guard)
     gf.name = "n"
     with pytest.raises(RuntimeError, match="guard stop"):
         gf.result()

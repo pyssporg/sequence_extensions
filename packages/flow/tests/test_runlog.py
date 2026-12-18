@@ -77,9 +77,9 @@ def test_jsonable_bytes_len_and_sha256():
 
 
 def test_jsonable_graph_future_shape():
-    from sequence_extensions.futures import GraphFuture
+    from sequence_extensions.futures import RecursiveFuture
 
-    gf = GraphFuture(lambda: 1).set_name("node_x")
+    gf = RecursiveFuture(lambda: 1).set_name("node_x")
     out = jsonable(gf)
     assert out == {"node": "node_x", "done": False}
 

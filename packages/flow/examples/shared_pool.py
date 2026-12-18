@@ -1,11 +1,11 @@
-"""Shared caller-owned GraphPool passed to FlowExecutor(pool=...)."""
+"""Shared caller-owned RecursivePool passed to FlowExecutor(pool=...)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from sequence_extensions.flow import FlowExecutor
-from sequence_extensions.futures import GraphPool
+from sequence_extensions.futures import RecursivePool
 
 from .definitions import campaign
 
@@ -16,9 +16,9 @@ def shared_pool_example(
     workers: int = 2,
     limit: int = 2,
 ) -> dict:
-    """Reuse one caller-owned GraphPool across two executors."""
+    """Reuse one caller-owned RecursivePool across two executors."""
     out_dir = Path(out_dir)
-    with GraphPool(max_workers=workers) as pool:
+    with RecursivePool(max_workers=workers) as pool:
         with FlowExecutor(pool=pool, log=out_dir / "first") as flow:
             first = flow.run(flow.construct(campaign, limit))
         with FlowExecutor(pool=pool, log=out_dir / "second") as flow:

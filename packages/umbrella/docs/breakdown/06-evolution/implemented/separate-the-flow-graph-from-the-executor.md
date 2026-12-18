@@ -28,6 +28,6 @@ The public surface is seven names: `@node`, `gather`, `FlowGraph`, `FlowNode`, `
 | `FlowExecutor` | construct, resolve, enable_auto_resolve, override, reset_overrides, export_plan, run(cancel=...) |
 | `RunLog` | `records`, `filter`, `summarize` |
 
-The futures library (`sequence_extensions.futures`: `GraphFuture`, `GraphPool`, `ProcessFuture`, and the generic mechanics) stays a separate low-level package. The executor's seven operations and cancellation contract, the plan document and exports, and the worked examples live in the companion implemented items in this folder.
+The futures library (`sequence_extensions.futures`: `RecursiveFuture`, `RecursivePool`, `ProcessFuture`, and the generic mechanics) stays a separate low-level package. The executor's seven operations and cancellation contract, the plan document and exports, and the worked examples live in the companion implemented items in this folder.
 
 Acceptance: examples run end to end; export reproduces the scope, names `flow-plan/3`, and carries no executor setting; `override` changes a settable parameter and `reset_overrides` restores it; `run()` writes a complete log and reuses no provisional value; cancel writes a complete `cancelled` log and affects only that run; only seven names are public, and neither plan nor run comparison is.

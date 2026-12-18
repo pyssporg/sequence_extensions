@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from sequence_extensions.flow import FlowExecutor, Run, RunLog, gather, node
-from sequence_extensions.futures import GraphPool
+from sequence_extensions.futures import RecursivePool
 
 
 def _read_log(log_dir):
@@ -367,7 +367,7 @@ def test_caller_owned_pool_is_reused_not_closed():
     def campaign():
         return gather([leaf.submit(i) for i in range(3)])
 
-    shared = GraphPool(max_workers=2)
+    shared = RecursivePool(max_workers=2)
     try:
         with FlowExecutor(pool=shared, log=None) as flow:
             run = flow.run(flow.construct(campaign))

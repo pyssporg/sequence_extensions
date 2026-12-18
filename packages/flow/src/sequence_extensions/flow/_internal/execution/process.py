@@ -7,7 +7,7 @@ import threading
 import time
 from dataclasses import dataclass
 
-from sequence_extensions.futures.mechanics import normalise_exception
+from sequence_extensions.flow._internal.normalise import normalise_exception
 
 from ..config.context import Context, FlowContext
 from ..recording.attempts import AttemptRecording

@@ -1,16 +1,12 @@
 """Child-process side of the process attempt engine: spawn context, IPC, stop."""
 
+import concurrent.futures
 import multiprocessing
 import pickle
 
-from .settlement import Settlement
+from .outcome import normalise_exception
 
-# A fresh interpreter per child: portable, and safe in a process that also runs
-# threads, unlike the fork default on Linux.
 SPAWN = multiprocessing.get_context("spawn")
-
-# Seconds a child gets to exit after SIGTERM before it gets SIGKILL, and to
-# finish interpreter shutdown after it has sent its message.
 TERMINATE_GRACE = 0.2
 REAP_GRACE = 0.5
 
@@ -20,14 +16,7 @@ class ChildProcess:
 
     @staticmethod
     def portable_exception(exc):
-        """Return an ordinary, picklable exception for the trip home.
-
-        The graph settlement rule turns a ``BaseException`` into an ordinary one,
-        because a ``SystemExit`` from a child would end the caller. An exception
-        that still cannot be pickled is replaced by one that names it, so the
-        caller learns the type and message instead of getting a transport error.
-        """
-        exc = Settlement.normalise_exception(exc)
+        exc = normalise_exception(exc)
         try:
             pickle.dumps(exc)
         except Exception:
@@ -39,7 +28,6 @@ class ChildProcess:
 
     @staticmethod
     def send(conn, message) -> None:
-        """Send one message; a parent that is gone is not an error worth raising."""
         try:
             conn.send(message)
         except Exception:
@@ -47,9 +35,14 @@ class ChildProcess:
 
     @staticmethod
     def child_entry(conn, fn, args, kwargs) -> None:
-        """Child-process entry point: run ``fn`` and send exactly one message."""
         try:
             value = fn(*args, **kwargs)
+            from ..recursive_future import RecursiveFuture
+
+            if isinstance(value, (RecursiveFuture, concurrent.futures.Future)):
+                raise TypeError(
+                    "a step body run in process mode must return a picklable value, not a future"
+                )
         except BaseException as exc:
             ChildProcess.send(conn, ("error", ChildProcess.portable_exception(exc)))
             return
@@ -69,7 +62,6 @@ class ChildProcess:
 
     @staticmethod
     def terminate(proc) -> None:
-        """Stop ``proc``: SIGTERM, a short grace period, then SIGKILL."""
         try:
             proc.terminate()
         except (ProcessLookupError, OSError):

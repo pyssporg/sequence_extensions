@@ -49,16 +49,16 @@ with FlowExecutor(max_workers=8, log="runs") as flow:
 ```
 
 `construct` runs the root body to build the graph and validates its declared
-graph with `GraphFuture.validate`, raising `CycleError` on a cycle before any
+graph with `RecursiveFuture.validate`, raising `CycleError` on a cycle before any
 node executes; `resolve` and `run` also validate the graph at entry. `resolve`
 opens declared cheap steps for inspection; `run` executes everything, clears
 provisional values, and writes a complete JSON-lines log. Futures passed as
 arguments are dependency edges; `gather(value)` resolves the node handles inside
 a container and preserves its shape. A node may return a value, a node handle,
-a `GraphFuture` or plain `Future`, or a container of handles. During `run` and
-`resolve`, flow submits each node's `GraphFuture` through `GraphPool.submit` and
+a `RecursiveFuture` or plain `Future`, or a container of handles. During `run` and
+`resolve`, flow submits each node's `RecursiveFuture` through `RecursivePool.submit` and
 consumes the returned pool-resolved completion future (distinct from
-`GraphFuture.future`, which holds exactly the body result): returned handles and
+`RecursiveFuture.future`, which holds exactly the body result): returned handles and
 futures resolve recursively to the final value, so `Run.result` is the actual
 final value.
 
@@ -87,19 +87,19 @@ node and resolves to the effective default with policy source `builtin`; an
 explicit keyword is recorded with source `node`. `@node` returns a readable
 callable with `.submit(...)`. A plain call runs inline in the caller thread;
 `.submit(...)` creates a `FlowNode` occurrence in the current graph. Attempt
-execution uses `GraphFuture(..., process=..., timeout=..., retries=...,
+execution uses `RecursiveFuture(..., process=..., timeout=..., retries=...,
 retry_delay=..., on_attempt=..., guard=...)`, with `process=True` dispatching
 through the child-process attempt engine (`process=True`). Graph evaluation
-(`run`/`resolve`) submits each node's `GraphFuture` to `GraphPool.submit` and
+(`run`/`resolve`) submits each node's `RecursiveFuture` to `RecursivePool.submit` and
 consumes the returned pool-resolved completion future (distinct from
-`GraphFuture.future`) for values, errors, cancellation, and `Run.result`; returned
-work resolves there. Direct plain calls use public `GraphFuture.execute()` and
-`.result()`, then resolve returned `GraphFuture`/plain `Future` chains inline to
+`RecursiveFuture.future`) for values, errors, cancellation, and `Run.result`; returned
+work resolves there. Direct plain calls use public `RecursiveFuture.execute()` and
+`.result()`, then resolve returned `RecursiveFuture`/plain `Future` chains inline to
 their final values (a cyclic chain raises `RuntimeError`). Returned-timeout and
-dispatch-failure paths use public `GraphFuture.settle_exception()`; returned-work
+dispatch-failure paths use public `RecursiveFuture.settle_exception()`; returned-work
 timeout watches the pool completion when present and otherwise settles the
 pending future, and a returned future's chain cause comes from public
-`GraphFuture.cancellation_cause()`. A blocking `.result()` on an incomplete node inside a
+`RecursiveFuture.cancellation_cause()`. A blocking `.result()` on an incomplete node inside a
 node body raises with guidance instead of deadlocking.
 
 ### `FlowExecutor`
@@ -111,7 +111,7 @@ FlowExecutor(*, pool=None, max_workers=16, process_workers=None,
 
 | Keyword | Default | Meaning |
 | --- | --- | --- |
-| `pool` | `None` | caller-owned `GraphPool`; the executor schedules graphs through its `submit` API and never closes it. |
+| `pool` | `None` | caller-owned `RecursivePool`; the executor schedules graphs through its `submit` API and never closes it. |
 | `max_workers` | `16` | worker count for the executor's default thread pool. |
 | `process_workers` | `None` | choose process-backed attempts (one child per attempt) with this count; mutually exclusive with `pool=`. |
 | `log` | `"runs"` | directory for `<run_id>.jsonl`; `None` or `""` disables. |
@@ -125,8 +125,8 @@ instance: `pool`, `max_workers`, `process_workers`, `log`, `summary`,
 
 The executor is a context manager. It owns its default pool; a caller-supplied
 `pool=` is never settled by the executor. Graph evaluation goes through the
-pool's `submit` API: flow submits each node's `GraphFuture` and keeps the
-returned pool-resolved completion future (distinct from `GraphFuture.future`,
+pool's `submit` API: flow submits each node's `RecursiveFuture` and keeps the
+returned pool-resolved completion future (distinct from `RecursiveFuture.future`,
 which holds exactly the body result) for values, errors, cancellation, and cause
 resolution, so returned handles and futures resolve to the final value. Nodes are
 not claimed or bound, so a caller-owned pool can serve several runs and pools may
@@ -135,7 +135,7 @@ in; the executor never stores it.
 
 | Operation | Contract |
 | --- | --- |
-| `construct(node, *args, plan=None, **kwargs)` | Run the root body and return a `FlowGraph`; validate its declared graph via `GraphFuture.validate` and raise `CycleError` on a cycle. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, and apply its scope and settings. |
+| `construct(node, *args, plan=None, **kwargs)` | Run the root body and return a `FlowGraph`; validate its declared graph via `RecursiveFuture.validate` and raise `CycleError` on a cycle. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, and apply its scope and settings. |
 | `resolve(graph, node=None)` | Validate the graph, then run the `auto_resolve` frontier or one node's prerequisite closure. Updates `value`/`provisional` in place, recomputes after fan-out, writes no run log. |
 | `enable_auto_resolve(graph, node)` | Mark only that node for inspection resolution. |
 | `override(graph, node, *, params=None, policy=None)` | Target one node by identity (or the root with `node=None`); refuse a bare name and any read-only parameter with its reason; invalidate that node and its descendants. Policy keys are `retries`, `retry_delay_seconds`, `timeout`. |

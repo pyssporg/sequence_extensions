@@ -5,8 +5,8 @@ from __future__ import annotations
 import concurrent.futures
 import time
 
-from sequence_extensions.futures import GraphFuture
-from sequence_extensions.futures.mechanics import normalise_exception
+from sequence_extensions.flow._internal.normalise import normalise_exception
+from sequence_extensions.futures import RecursiveFuture
 
 from ..recording.records import Records
 from .attempt import AttemptRecords
@@ -62,6 +62,18 @@ class Finalize:
                     return dep._error
                 if not dep._has_value:
                     pending.extend(dep.argument_deps())
+        return None
+
+    @staticmethod
+    def returned_dependency_error(node, pass_):
+        """Failure behind a returned flow-node bridge, when it was cancelled."""
+        for ref in getattr(node, "_return_refs", ()):
+            error = pass_.final_errors.get(ref)
+            if error is not None:
+                return error
+            error = Finalize.dependency_error_for_node(ref, pass_)
+            if error is not None:
+                return error
         return None
 
     @staticmethod
@@ -130,10 +142,14 @@ class Finalize:
                 return
             cause = None
             returned = state.returned
-            if isinstance(returned, GraphFuture):
-                cause = returned.cancellation_cause()
+            if isinstance(returned, RecursiveFuture):
+                origin = returned.failure_origin
+                if origin is not None:
+                    cause = origin.error
             if cause is None:
                 cause = Finalize.dependency_error_for_node(node, pass_)
+            if cause is None and isinstance(exc, concurrent.futures.CancelledError):
+                cause = Finalize.returned_dependency_error(node, pass_)
             if cause is None and isinstance(exc, concurrent.futures.CancelledError):
                 for ref in node._return_refs:
                     if ref in pass_.final_errors:
@@ -243,6 +259,8 @@ class Finalize:
             elif inner.cancelled():
                 if not pass_.ctx.cancelled.is_set():
                     cause = Finalize.dependency_error_for_node(root, pass_)
+                    if cause is None:
+                        cause = Finalize.returned_dependency_error(root, pass_)
                     error = cause or concurrent.futures.CancelledError()
             elif inner.done():
                 exc = inner.exception()

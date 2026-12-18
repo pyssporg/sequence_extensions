@@ -33,6 +33,6 @@ These findings belong to (Stress-hardening findings and dispositions) `INFO-014`
   qualname, so the log names the wrong result. A unique counter-suffixed pickle alias per `NodeFunction`;
   resolved wrappers reuse it. Evidence: `test_process_lambdas_execute_their_own_function`,
   `test_process_factory_closures_execute_their_own_function`.
-- H2 (high): `GraphFuture` stays pending when a body raises `SystemExit`/`KeyboardInterrupt`, and
+- H2 (high): `RecursiveFuture` stays pending when a body raises `SystemExit`/`KeyboardInterrupt`, and
   `pool.result` times out. Wrap non-`Exception` as `RuntimeError` and settle; `forward_result` does the
   same. Evidence: `test_graph_future_settles_system_exit`.

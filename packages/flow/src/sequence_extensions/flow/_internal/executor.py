@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import concurrent.futures
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from sequence_extensions.futures import GraphFuture, GraphPool
-from sequence_extensions.futures.mechanics import normalise_exception
+from sequence_extensions.flow._internal.normalise import normalise_exception
+from sequence_extensions.futures import RecursivePool, validate
 
 from .config.context import Context, FlowContext
 from .config.options import (
@@ -86,8 +85,8 @@ class FlowExecutor:
         name=None,
     ):
         if pool is not None:
-            if not isinstance(pool, GraphPool):
-                raise ValueError(f"pool must be a GraphPool or None, got {pool!r}")
+            if not isinstance(pool, RecursivePool):
+                raise ValueError(f"pool must be a RecursivePool or None, got {pool!r}")
             if process_workers is not None:
                 raise ValueError("choose either pool= or process_workers=, not both")
         OptionChecks.check_int(max_workers, "max_workers", minimum=1)
@@ -126,7 +125,7 @@ class FlowExecutor:
             return self.pool
         if self._owned_pool is None:
             workers = self.process_workers if self.process_workers is not None else self.max_workers
-            self._owned_pool = GraphPool(max_workers=workers)
+            self._owned_pool = RecursivePool(max_workers=workers)
         return self._owned_pool
 
     def close_owned_pool(self):
@@ -218,7 +217,7 @@ class FlowExecutor:
 
     @staticmethod
     def _validate_graph(graph):
-        GraphFuture.validate(graph.nodes, lambda current: current.argument_deps())
+        validate(graph.nodes, lambda current: current.argument_deps())
 
     # ------------------------------------------------------------ #
     # resolve / enable_auto_resolve
@@ -456,9 +455,10 @@ class FlowExecutor:
                                     pass_.submit(node, pool)
                             continue
                     break
-                done, _ = concurrent.futures.wait(
-                    active, timeout=0.02, return_when=concurrent.futures.FIRST_COMPLETED
-                )
+                done = [completion for completion in active if completion.done()]
+                if not done:
+                    time.sleep(0.01)
+                    done = [completion for completion in active if completion.done()]
                 if not run_failed and graph._root in pass_.futures:
                     root_completion = pass_.completion_for(graph._root)
                     if root_completion is not None and root_completion.done():

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import threading
 import time
 
@@ -114,47 +115,32 @@ def test_run_after_timed_out_node_still_works(tmp_path):
         assert recs[-1]["record"] == "run_end"
 
 
-def test_failed_dependency_error_walks_plain_futures_and_skips_non_futures():
-    import concurrent.futures
-
-    from sequence_extensions.futures import GraphFuture
+def test_failure_origin_walks_cancelled_graph():
+    from sequence_extensions.futures import (
+        RecursiveFuture,
+        RecursiveGraph,
+        RecursivePool,
+    )
 
     cause = ValueError("root cause")
-    failing = concurrent.futures.Future()
-    failing.set_exception(cause)
-    outer = GraphFuture(lambda: None)
-    outer.dependencies = [42, failing]
-    assert outer.cancellation_cause() is cause
+
+    def bad():
+        raise cause
+
+    failed = RecursiveFuture(bad)
+    middle = RecursiveFuture(lambda value: value, failed)
+    outer = RecursiveFuture(lambda value: value, middle)
+    with RecursivePool(2) as pool:
+        with pytest.raises(concurrent.futures.CancelledError):
+            pool.result(outer, timeout=2)
+    origin = RecursiveGraph(outer).failure_origin(outer)
+    assert origin is not None
+    assert origin.step is failed and origin.error is cause
 
 
-def test_failed_dependency_error_descends_cancelled_graph_and_dedupes_seen():
-    import concurrent.futures
+def test_direct_cancellation_has_no_failure_origin():
+    from sequence_extensions.futures import RecursiveFuture, RecursiveGraph
 
-    from sequence_extensions.futures import GraphFuture
-
-    pending = concurrent.futures.Future()
-    success = concurrent.futures.Future()
-    success.set_result(1)
-    cancelled_plain = concurrent.futures.Future()
-    assert cancelled_plain.cancel()
-
-    deep_cause = RuntimeError("deep failure")
-    deep = concurrent.futures.Future()
-    deep.set_exception(deep_cause)
-    cancelled_graph = GraphFuture(lambda: None)
-    cancelled_graph.dependencies = [deep]
-    assert cancelled_graph.future.cancel()
-
-    outer = GraphFuture(lambda: None)
-    outer.dependencies = [
-        pending,
-        success,
-        cancelled_plain,
-        cancelled_plain,
-        cancelled_graph,
-    ]
-    assert outer.cancellation_cause() is deep_cause
-
-    quiet = GraphFuture(lambda: None)
-    quiet.dependencies = [pending, success, cancelled_plain]
-    assert quiet.cancellation_cause() is None
+    node = RecursiveFuture(lambda: 1)
+    node.cancel()
+    assert RecursiveGraph(node).failure_origin(node) is None

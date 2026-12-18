@@ -15,7 +15,7 @@ The maintainer verifying pool and application-boundary coverage uses this item t
 
 ---
 
-Pools and process-backed attempts: a shared pool is a `GraphPool` passed as `pool=`, and `max_workers` bounds the executor's default thread pool. `process_workers=N` is mutually exclusive with `pool=` and selects process-backed attempts for non-root nodes with `N` workers; the root body runs on the driver. Each node attempt runs through `GraphFuture(process=True, timeout=..., retries=..., retry_delay=..., on_attempt=...)`, backed by `ProcessFuture` in the `sequence_extensions.futures` library: one spawn child per attempt, with timeout, retry, and cancel/kill owned by the futures library. There is no process-dispatch pool in `flow`.
+Pools and process-backed attempts: a shared pool is a `RecursivePool` passed as `pool=`, and `max_workers` bounds the executor's default thread pool. `process_workers=N` is mutually exclusive with `pool=` and selects process-backed attempts for non-root nodes with `N` workers; the root body runs on the driver. Each node attempt runs through `RecursiveFuture(process=True, timeout=..., retries=..., retry_delay=..., on_attempt=...)`, backed by `ProcessFuture` in the `sequence_extensions.futures` library: one spawn child per attempt, with timeout, retry, and cancel/kill owned by the futures library. There is no process-dispatch pool in `flow`.
 
 ```python
 with FlowExecutor(pool=shared_pool) as flow:

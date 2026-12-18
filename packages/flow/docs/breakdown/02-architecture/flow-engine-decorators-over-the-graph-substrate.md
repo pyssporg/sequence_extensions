@@ -18,8 +18,8 @@ The engineer changing the flow engine uses this node to locate the public seven-
 The flow layer (`sequence_extensions.flow`) is the audit-first engine on the
 futures library. Its public surface is exactly seven names: `@node`, `gather`,
 `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, and `RunLog`. The split of
-graph from executor is owned by the flow layer; `futures.GraphFuture` and
-`GraphPool` stay a separate low-level package.
+graph from executor is owned by the flow layer; `futures.RecursiveFuture` and
+`RecursivePool` stay a separate low-level package.
 
 The public members of each type and the executor operations are (Flow public
 members and executor operations) `INFO-061`. Policy and executor parameters are
@@ -29,6 +29,6 @@ reading and accepted limits) `INFO-062`; the node-body future contract is
 (Node body and future consumption) `INFO-015`; the plan contract is (Flow-plan/3
 is the wire contract) `INFO-049`.
 
-This layer excludes the futures library, `futures.GraphFuture`, `GraphPool`,
+This layer excludes the futures library, `futures.RecursiveFuture`, `RecursivePool`,
 and `mechanics`, and the use-case catalog. The public split and execution model
 are owned here.

@@ -1,4 +1,4 @@
-"""GraphFuture attempt policy and cancellation: one small function per behaviour.
+"""RecursiveFuture attempt policy and cancellation: one small function per behaviour.
 
 Each function returns a plain value or dict and owns no output directory.  The
 command-line runner is ``cli.py``.
@@ -10,7 +10,7 @@ import threading
 from concurrent.futures import CancelledError
 from pathlib import Path
 
-from sequence_extensions import GraphFuture, GraphPool
+from sequence_extensions import RecursiveFuture, RecursivePool
 
 
 def _process_flaky(path, succeed_on):
@@ -41,9 +41,9 @@ def retry_with_on_attempt(failures=2, retries=2, retry_delay=0.01):
     def record(attempt, status, error, duration):
         statuses.append((attempt, status))
 
-    with GraphPool(max_workers=2) as pool:
-        node = GraphFuture(flaky, retries=retries, retry_delay=retry_delay, on_attempt=record)
-        result = pool.result(node, wait_timeout=5)
+    with RecursivePool(max_workers=2) as pool:
+        node = RecursiveFuture(flaky, retries=retries, retry_delay=retry_delay, on_attempt=record)
+        result = pool.result(node, timeout=5)
     return result, statuses
 
 
@@ -67,12 +67,12 @@ def timeout_retry(timeout=0.05, retries=1):
     def record(attempt, status, error, duration):
         statuses.append((attempt, status, type(error).__name__ if error else None))
 
-    with GraphPool(max_workers=1) as pool:
-        node = GraphFuture(slow_first, timeout=timeout, retries=retries, on_attempt=record)
-        pool.submit(node)
+    with RecursivePool(max_workers=1) as pool:
+        node = RecursiveFuture(slow_first, timeout=timeout, retries=retries, on_attempt=record)
+        evaluation = pool.submit(node)
         started.wait(5)
         try:
-            result = pool.result(node, wait_timeout=5)
+            result = evaluation.result(timeout=5)
         finally:
             release.set()
             finished.wait(5)
@@ -93,18 +93,18 @@ def guard_rejects_wait():
         if reject.is_set():
             raise RuntimeError("guard refused wait")
 
-    with GraphPool(max_workers=1) as pool:
-        node = GraphFuture(guarded, guard=guard).set_name("guarded")
-        pool.submit(node)
+    with RecursivePool(max_workers=1) as pool:
+        node = RecursiveFuture(guarded, guard=guard).set_name("guarded")
+        evaluation = pool.submit(node)
         try:
-            node.result(wait_timeout=1)
+            node.result(timeout=1)
             rejected = None
         except RuntimeError as exc:
             rejected = str(exc)
         finally:
             reject.clear()
             gate.set()
-        result = pool.result(node, wait_timeout=5)
+        result = evaluation.result(timeout=5)
     return rejected, result
 
 
@@ -119,16 +119,16 @@ def cancel_pending_node():
         blocker_release.wait(5)
         return "blocked"
 
-    with GraphPool(max_workers=1) as pool:
-        running = GraphFuture(blocker).set_name("blocker")
-        pool.submit(running)
+    with RecursivePool(max_workers=1) as pool:
+        running = RecursiveFuture(blocker).set_name("blocker")
+        running_evaluation = pool.submit(running)
         blocker_started.wait(5)
-        pending = GraphFuture(lambda: pending_ran.append(1) or "ran").set_name("pending")
+        pending = RecursiveFuture(lambda: pending_ran.append(1) or "ran").set_name("pending")
         pool.submit(pending)
         cancel_return = pending.cancel()
         cancelled = pending.cancelled()
         blocker_release.set()
-        blocker_result = pool.result(running, wait_timeout=5)
+        blocker_result = running_evaluation.result(timeout=5)
     return {
         "pending_cancel": cancel_return,
         "pending_cancelled": cancelled,
@@ -155,16 +155,16 @@ def cancel_running_node(retries=3):
     def record(attempt, status, error, duration):
         statuses.append((attempt, status))
 
-    with GraphPool(max_workers=2) as pool:
-        node = GraphFuture(long_body, retries=retries, on_attempt=record).set_name("long")
-        dependent = GraphFuture(lambda value: value, node).set_name("dependent")
+    with RecursivePool(max_workers=2) as pool:
+        node = RecursiveFuture(long_body, retries=retries, on_attempt=record).set_name("long")
+        dependent = RecursiveFuture(lambda value: value, node).set_name("dependent")
         pool.submit(dependent)
         started.wait(5)
         cancel_return = node.cancel()
         node_cancelled = node.cancelled()
         dependent_cancelled = dependent.cancelled()
         try:
-            node.result(wait_timeout=1)
+            node.result(timeout=1)
             result = None
         except CancelledError as exc:
             result = type(exc).__name__
@@ -184,8 +184,8 @@ def cancel_running_node(retries=3):
 def process_retry(counter_path, succeed_on=2, retries=1, retry_delay=0.01):
     """Carry the same retry policy into a process-mode node body."""
     statuses = []
-    with GraphPool(max_workers=1) as pool:
-        node = GraphFuture(
+    with RecursivePool(max_workers=1) as pool:
+        node = RecursiveFuture(
             _process_flaky,
             str(counter_path),
             succeed_on,
@@ -194,5 +194,5 @@ def process_retry(counter_path, succeed_on=2, retries=1, retry_delay=0.01):
             retry_delay=retry_delay,
             on_attempt=lambda attempt, status, error, duration: statuses.append((attempt, status)),
         )
-        result = pool.result(node, wait_timeout=30)
+        result = pool.result(node, timeout=30)
     return result, statuses

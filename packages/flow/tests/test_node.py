@@ -9,7 +9,7 @@ import time
 import pytest
 
 from sequence_extensions.flow import FlowExecutor, FlowNode, gather, node
-from sequence_extensions.futures import GraphFuture
+from sequence_extensions.futures import RecursiveFuture
 
 
 def test_node_bare_empty_parameterized_and_metadata():
@@ -282,6 +282,6 @@ def test_pickle_roundtrips_policy_values():
     assert (clone.retries, clone.retry_delay_seconds, clone.timeout) == (2, 0.25, 12.0)
     assert clone.auto_resolve is True
 
-    # GraphFuture guard hook is generic and exposed directly.
-    gf = GraphFuture(lambda: 1, guard=lambda f: None)
+    # RecursiveFuture guard hook is generic and exposed directly.
+    gf = RecursiveFuture(lambda: 1, guard=lambda f: None)
     assert gf.result() if gf.done() else True

@@ -5,10 +5,9 @@ from __future__ import annotations
 import concurrent.futures
 from collections.abc import Mapping
 
-from sequence_extensions.futures.mechanics import resolve_containers
-
 from ..config.context import Context
 from ..graph import FlowNode
+from .container_substitute import resolve_containers
 
 MAX_CONTAINER_DEPTH = 200
 
@@ -35,9 +34,9 @@ class Gather:
 
     @staticmethod
     def is_dependency(value) -> bool:
-        from sequence_extensions.futures import GraphFuture
+        from sequence_extensions.futures import RecursiveFuture
 
-        return isinstance(value, (FlowNode, GraphFuture, concurrent.futures.Future))
+        return isinstance(value, (FlowNode, RecursiveFuture, concurrent.futures.Future))
 
     @staticmethod
     def contains_dependency(value, seen=None, _depth: int = 0) -> bool:

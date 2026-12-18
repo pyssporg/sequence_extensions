@@ -7,7 +7,7 @@ import time
 import pytest
 
 from sequence_extensions.flow import FlowExecutor, RunLog, node
-from sequence_extensions.futures import GraphPool
+from sequence_extensions.futures import RecursivePool
 
 
 def _node_records(log):
@@ -100,7 +100,7 @@ def test_graph_records_match_written_log(tmp_path):
 
 
 def test_dispatch_failure_settles_child_future(tmp_path):
-    class FailingDispatchPool(GraphPool):
+    class FailingDispatchPool(RecursivePool):
         def submit(self, graph_future):
             if graph_future.name == "child":
                 raise RuntimeError("dispatch broke")

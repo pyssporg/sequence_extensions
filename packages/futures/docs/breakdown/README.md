@@ -2,7 +2,7 @@
 
 This folder is the authoritative current-state record for the `futures` distribution: the awkward parts of `concurrent.futures` made usable, so a reader can decide what the library guarantees and where its interface ends.
 
-`GraphFuture` nodes form a DAG and `GraphPool` executes them on a bounded
+`RecursiveFuture` nodes form a DAG and `RecursivePool` executes them on a bounded
 thread pool; a node built with `process=True` runs each attempt in a child process.
 The library supports dependency-ordered evaluation, exact node results,
 recursive pool-side resolution of returned work, bounded result inspection,
@@ -15,9 +15,9 @@ sibling import or declaration; the layer order and the one-way rule live in the
 repository architecture document. The package is imported as
 `sequence_extensions.futures`; its package root re-exports seven names,
 including `CycleError`, `Edge`, `GraphShape`, and `snapshot`, while the
-`sequence_extensions` root re-exports `GraphFuture`, `GraphPool`, and
+`sequence_extensions` root re-exports `RecursiveFuture`, `RecursivePool`, and
 `AttemptPolicy`; the `node`, `policy`, `pool`, `mechanics`, and `shape` module
-paths stay importable directly; the graph helpers stay on `GraphFuture` as
+paths stay importable directly; the graph helpers stay on `RecursiveFuture` as
 static methods, and the settlement helpers live on the `mechanics` module path.
 The distribution is `sequence-extensions-futures`, version 4.0.0,
 with `dependencies = []` and Python `>=3.11` (`packages/futures/pyproject.toml:6`);

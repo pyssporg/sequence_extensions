@@ -14,13 +14,12 @@ import tempfile
 from pathlib import Path
 
 try:
-    from . import attempts, graph_futures, mechanics
+    from . import attempts, graph_futures
 except ImportError:  # running as a plain script from the examples directory
     import attempts
     import graph_futures
-    import mechanics
 
-SECTIONS = ("graph_futures", "attempts", "mechanics")
+SECTIONS = ("graph_futures", "attempts")
 
 
 def _run_graph_futures() -> dict:
@@ -55,30 +54,17 @@ def _run_attempts() -> dict:
     }
 
 
-def _run_mechanics() -> dict:
-    return {
-        **mechanics.run_with_timeout_states(),
-        **mechanics.errors_as_values_results(),
-        "settle_result": mechanics.settle_result_once(),
-        **mechanics.forward_settlement_outcomes(),
-        "cancel_pending": mechanics.cancel_pending_count(),
-        "resolve_containers": mechanics.resolve_containers_structure(),
-        "wait_all_ignoring_errors": mechanics.wait_all_ignoring_errors_settles(),
-    }
-
-
-_RUNNERS = {
-    "graph_futures": _run_graph_futures,
-    "attempts": _run_attempts,
-    "mechanics": _run_mechanics,
-}
-
-
 def _print_results(results: dict) -> None:
     for section, values in results.items():
         print(f"[{section}]")
         for key, value in values.items():
             print(f"{key}: {value}")
+
+
+_RUNNERS = {
+    "graph_futures": _run_graph_futures,
+    "attempts": _run_attempts,
+}
 
 
 def _build_parser() -> argparse.ArgumentParser:

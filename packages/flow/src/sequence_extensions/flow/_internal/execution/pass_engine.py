@@ -6,7 +6,7 @@ import concurrent.futures
 import threading
 import time
 
-from sequence_extensions.futures import GraphFuture
+from sequence_extensions.futures import RecursiveFuture
 
 from ..config.context import Context
 from ..graph import FlowNode, GraphNodes
@@ -40,14 +40,16 @@ class Pass:
         self.mode = mode
         self.process_mode = bool(process_mode)
         ctx.pass_obj = self
-        self.futures = {}  # node -> GraphFuture
-        # node -> (GraphFuture, concurrent.futures.Future) where the second is
-        # the pool-resolved completion future returned by GraphPool.submit.
+        self.futures = {}  # node -> RecursiveFuture
+        # node -> (RecursiveFuture, Evaluation or Future) where the second is
+        # the pool-resolved completion handle returned by RecursivePool.submit.
         self.completions = {}
         self.states = {}  # node -> list of AttemptState
         self.groups = {}  # node -> RecordGroup
         self.final_errors = {}
         self.node_call_args = {}
+        self.bridges = {}  # FlowNode -> plain completion Future for pool isolation
+        self._lock = threading.RLock()
 
     def record_group(self, node):
         group = self.groups.get(node)
@@ -62,49 +64,82 @@ class Pass:
     def attempt_states_for(self, node):
         return self.states.setdefault(node, [])
 
+    def future_bridge(self, node):
+        with self._lock:
+            bridge = self.bridges.get(node)
+            if bridge is None:
+                bridge = concurrent.futures.Future()
+                self.bridges[node] = bridge
+            return bridge
+
     def resolve_dependency(self, dep):
         if not isinstance(dep, FlowNode):
             return dep
         if self.mode == "resolve" and dep._has_value and not dep._needs_rebuild:
             return dep._value
-        return self.ensure_future(dep)
+        self.ensure_future(dep)
+        return self.future_bridge(dep)
 
     def ensure_future(self, node):
-        if node._pass_obj is self and node._pass_future is not None:
-            return node._pass_future
-        future = self.build_future(node)
-        node._pass_obj = self
-        node._pass_future = future
-        self.futures[node] = future
-        return future
+        with self._lock:
+            if node._pass_obj is self and node._pass_future is not None:
+                return node._pass_future
+            future = self.build_future(node)
+            node._pass_obj = self
+            node._pass_future = future
+            self.futures[node] = future
+            return future
 
     def completion_for(self, node):
-        entry = self.completions.get(node)
-        if entry is None:
-            return None
-        future, completion = entry
-        if self.futures.get(node) is not future:
-            return None
-        return completion
+        with self._lock:
+            return self.bridges.get(node)
+
+    @staticmethod
+    def _mirror_evaluation(evaluation, bridge):
+        if bridge.done():
+            return
+        if evaluation.cancelled():
+            bridge.cancel()
+            return
+        try:
+            exc = evaluation.exception()
+        except BaseException as err:
+            bridge.set_exception(err)
+            return
+        if exc is not None:
+            bridge.set_exception(exc)
+            return
+        try:
+            value = evaluation.result()
+        except BaseException as err:
+            bridge.set_exception(err)
+        else:
+            bridge.set_result(value)
 
     def submit(self, node, pool):
-        """Submit ``node`` to ``pool`` and return its resolved completion future."""
-        future = self.ensure_future(node)
-        entry = self.completions.get(node)
-        if entry is not None and entry[0] is future:
-            return entry[1]
-        if future.cancelled():
-            completion = concurrent.futures.Future()
-            completion.cancel()
-        else:
-            try:
-                completion = pool.submit(future)
-            except Exception as exc:
-                future.settle_exception(exc)
-                completion = concurrent.futures.Future()
-                completion.set_exception(exc)
-        self.completions[node] = (future, completion)
-        return completion
+        """Submit ``node`` to ``pool`` and return its bridge completion Future."""
+        with self._lock:
+            future = self.ensure_future(node)
+            bridge = self.future_bridge(node)
+            entry = self.completions.get(node)
+            if entry is not None and entry[0] is future:
+                return entry[1]
+            if future.cancelled():
+                if not bridge.done():
+                    bridge.cancel()
+            else:
+                try:
+                    evaluation = pool.submit(future)
+                except Exception as exc:
+                    future.cancel()
+                    if not bridge.done():
+                        bridge.set_exception(exc)
+                else:
+                    evaluation.add_done_callback(
+                        lambda settled: self._mirror_evaluation(settled, bridge)
+                    )
+            self.completions[node] = (future, bridge)
+            return bridge
 
     def cancel_node(self, node):
         future = self.futures.get(node)
@@ -138,7 +173,7 @@ class Pass:
             self.cancel_node(node)
 
     def make_future(self, node, fn, args, kwargs, *, process, timeout, retries, delay):
-        future = GraphFuture(
+        future = RecursiveFuture(
             fn,
             *args,
             process=process,
@@ -254,16 +289,21 @@ class Pass:
         GraphNodes.flatten_nodes(result, refs)
         node._return_refs = refs
         if isinstance(result, FlowNode):
-            returned = self.ensure_future(result)
-        elif isinstance(result, (GraphFuture, concurrent.futures.Future)):
+            self.ensure_future(result)
+            returned = self.future_bridge(result)
+        elif isinstance(result, (RecursiveFuture, concurrent.futures.Future)):
             returned = result
         elif Gather.contains_dependency(result):
             deps = []
             template = Gather.scan_template(result, deps)
-            dep_futures = [
-                self.ensure_future(dep) if isinstance(dep, FlowNode) else dep for dep in deps
-            ]
-            returned = GraphFuture(
+            dep_futures = []
+            for dep in deps:
+                if isinstance(dep, FlowNode):
+                    self.ensure_future(dep)
+                    dep_futures.append(self.future_bridge(dep))
+                else:
+                    dep_futures.append(dep)
+            returned = RecursiveFuture(
                 AttemptExecution.collect_unwrapped, template, *dep_futures, process=False
             )
         else:
@@ -273,7 +313,7 @@ class Pass:
         return returned
 
     def arm_returned_timeout(self, node, future, state):
-        # GraphFuture bounds one body attempt; a returned future needs its own budget.
+        # RecursiveFuture bounds one body attempt; a returned future needs its own budget.
         timeout = node.effective_policy()[0]["timeout"]
         if timeout is None:
             return
@@ -304,8 +344,7 @@ class Pass:
             if completion is not None and not completion.done():
                 completion.cancel()
             if pending is not None and completion is None and not pending.done():
-                error = TimeoutError(f"attempt {state.attempt} exceeded {timeout} s")
-                pending.settle_exception(error)
+                pending.cancel()
 
         if remaining <= 0:
             fire()

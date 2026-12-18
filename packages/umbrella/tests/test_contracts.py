@@ -17,8 +17,8 @@ def test_package_exports():
     # contract: __init__ exports the three futures names and KeyValueTuple
     import sequence_extensions
 
-    assert hasattr(sequence_extensions, "GraphFuture")
-    assert hasattr(sequence_extensions, "GraphPool")
+    assert hasattr(sequence_extensions, "RecursiveFuture")
+    assert hasattr(sequence_extensions, "RecursivePool")
     assert hasattr(sequence_extensions, "KeyValueTuple")
     assert hasattr(sequence_extensions, "AttemptPolicy")
-    assert not hasattr(sequence_extensions, "graph_future")
+    assert not hasattr(sequence_extensions, "GraphFuture")

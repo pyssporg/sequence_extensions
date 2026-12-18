@@ -33,9 +33,9 @@ def test_executor_validation():
     with pytest.raises(ValueError, match="pool"):
         FlowExecutor(pool=object())
     with pytest.raises(ValueError, match="either pool= or process_workers"):
-        from sequence_extensions.futures import GraphPool
+        from sequence_extensions.futures import RecursivePool
 
-        FlowExecutor(pool=GraphPool(max_workers=1), process_workers=1)
+        FlowExecutor(pool=RecursivePool(max_workers=1), process_workers=1)
 
 
 def test_empty_log_string_disables_log():

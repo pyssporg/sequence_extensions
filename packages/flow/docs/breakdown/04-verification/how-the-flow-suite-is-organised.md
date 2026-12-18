@@ -34,7 +34,7 @@ fixture guard is active.
 - `test_hardening.py` proves serialization corner cases, iterative retries, strict JSON, fire-and-forget `failed_nodes`, gather mapping/tuple shapes, unbound future failure, and the generic guard hook.
 - `test_settle.py` proves returned-work resolution through the pool completion, drain of fast/slow/fire-and-forget work, retried attempt records, graph records matching the file, dispatch-failure settlement, and returned-timeout settlement.
 - `test_finalize.py` proves pending-attempt finalization, completion-future cause resolution for FlowNode/gather dependencies, and child-record replay.
-- `test_cancellation.py` proves cooperative cancellation before/during a run, no raise, complete cancelled log, per-run isolation, post-timeout reuse, and the public `GraphFuture.cancellation_cause()` walk.
+- `test_cancellation.py` proves cooperative cancellation before/during a run, no raise, complete cancelled log, per-run isolation, post-timeout reuse, and the public `RecursiveFuture.cancellation_cause()` walk.
 - `test_position.py` proves root-versus-wrapped position independence.
 
 Planning, pickling, graph-member, example, and e2e test files are (Planning and e2e test map) `TEST-006`.

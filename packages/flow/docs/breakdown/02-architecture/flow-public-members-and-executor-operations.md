@@ -20,18 +20,18 @@ The public types and operations sit over the futures library; the seven-name sur
 (Flow engine — graph value, executor service, and the run log) `INFO-011`.
 
 - `@node` wraps a function with policy (`retries`, `retry_delay_seconds`, `timeout`, `auto_resolve`, `name`) and
-  `.submit()`; plain calls run inline and resolve returned `GraphFuture`/plain `Future` chains to their final value
+  `.submit()`; plain calls run inline and resolve returned `RecursiveFuture`/plain `Future` chains to their final value
   (a cyclic chain raises `RuntimeError`), and `.submit()` creates a `FlowNode` occurrence in the passed graph.
 - `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier;
   public members are `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes`.
 - `FlowNode` is one occurrence by identity (`name`, `path`, `instance`), with `params`, `policy`, `auto_resolve`, `value`, `provisional`, `dependents`, and `result` (reading the pool-resolved completion during a run).
 - `FlowExecutor` owns the default pool, operations, and cancellation contract; `pool=` or `process_workers=`
-  select execution, and a caller-owned pool is never closed. It submits each node's `GraphFuture` through
-  `GraphPool.submit` and uses the returned pool-resolved completion future (distinct from `GraphFuture.future`,
+  select execution, and a caller-owned pool is never closed. It submits each node's `RecursiveFuture` through
+  `RecursivePool.submit` and uses the returned pool-resolved completion future (distinct from `RecursiveFuture.future`,
   which holds exactly the body result) for values, errors, cancellation, and cause resolution.
 - `construct(node, *args, plan=None, **kwargs)` runs the root body when `plan` is `None`, or loads and validates a
   `flow-plan/3` document and applies its scope and settings; it validates the declared graph with public
-  `GraphFuture.validate` and `FlowNode.argument_deps()` before returning. `resolve(graph, node=None)` validates the graph
+  `RecursiveFuture.validate` and `FlowNode.argument_deps()` before returning. `resolve(graph, node=None)` validates the graph
   and runs the `auto_resolve` frontier or one node's prerequisite closure with no log; `enable_auto_resolve` marks one node;
   `override`/`reset_overrides` target one identity (or root) and invalidate the subtree; `export_plan` writes or returns the
   document; `run(graph, *, cancel=None)` validates the graph, executes everything, ignores `auto_resolve`, clears
@@ -40,9 +40,9 @@ The public types and operations sit over the futures library; the seven-name sur
   `error`, and `failed_nodes`; `result` is the root's actual final value after returned work resolves; failure raises the
   node's exception with `.run` attached, and cancellation returns `status="cancelled"` without raising.
 - `gather(value)` resolves node handles inside a container and preserves its shape; it requires an active graph.
-- Node attempts execute through `GraphFuture(..., process=..., timeout=..., retries=..., retry_delay=..., on_attempt=..., guard=...)`.
-  The futures library owns retry, backoff, timeout, process kill, attempt callbacks, the public `GraphFuture` seams flow calls
-  (`validate`, `execute()`/`result()`, `settle_exception()`, `cancellation_cause()`), and `GraphPool.submit`, whose returned
-  completion future is distinct from `GraphFuture.future`; flow owns identity, policy precedence, the run log, verdicts,
+- Node attempts execute through `RecursiveFuture(..., process=..., timeout=..., retries=..., retry_delay=..., on_attempt=..., guard=...)`.
+  The futures library owns retry, backoff, timeout, process kill, attempt callbacks, the public `RecursiveFuture` seams flow calls
+  (`validate`, `execute()`/`result()`, `settle_exception()`, `cancellation_cause()`), and `RecursivePool.submit`, whose returned
+  completion future is distinct from `RecursiveFuture.future`; flow owns identity, policy precedence, the run log, verdicts,
   completion-based FlowNode/gather/final_errors cause resolution in `Finalize.dependency_error_for_node`, plan/override/reset/export,
   and process child record replay. A generic `guard` hook rejects blocking on an incomplete future inside a body.

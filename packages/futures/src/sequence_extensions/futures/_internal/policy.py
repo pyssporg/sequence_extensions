@@ -1,35 +1,12 @@
-"""Attempt policy: retry, timeout, and per-attempt reporting data.
-
-``AttemptPolicy`` is the policy half of the one front (``GraphFuture``). It is a
-frozen value object, so a node can hold it without the shallow-freeze problems of
-constructor kwargs: the retry/timeout settings it carries are immutable once set.
-
-Validation mirrors the constructor's contract: ``timeout`` must be a positive
-finite number or ``None``, ``retries`` a non-negative integer, ``retry_delay`` a
-non-negative finite number, and ``on_attempt`` callable when given.
-"""
+"""Attempt policy value object: retry, timeout, and per-attempt reporting."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
-__all__ = ["AttemptPolicy"]
-
 
 @dataclass(frozen=True)
 class AttemptPolicy:
-    """Retry, timeout, and per-attempt reporting for one node.
-
-    - ``timeout`` — seconds one attempt may run; ``None`` for no limit. In thread
-      mode the attempt runs through ``run_with_timeout`` and cannot be stopped; in
-      process mode (``process=True`` on the node) the child is killed.
-    - ``retries`` — extra attempts after the first; ``0`` means one attempt.
-    - ``retry_delay`` — seconds to wait between attempts; the wait wakes on cancel.
-    - ``on_attempt`` — called once per attempt as
-      ``on_attempt(attempt, status, error, duration)``; ``attempt`` is 1-based,
-      ``status`` is one of ``"ok"``, ``"error"``, ``"timeout"``, or ``"cancelled"``,
-      ``error`` is the failure or ``None``, and ``duration`` is monotonic seconds.
-      An exception raised by the callback is swallowed.
-    """
+    """Retry, timeout, and per-attempt reporting for one step."""
 
     timeout: float | None = None
     retries: int = 0
@@ -62,12 +39,6 @@ class AttemptPolicy:
 
     @staticmethod
     def resolve(policy, *, timeout, retries, retry_delay, on_attempt) -> "AttemptPolicy":
-        """Return the ``AttemptPolicy`` for a node from its constructor options.
-
-        ``policy=`` and the flat options are mutually exclusive: pass one or the
-        other, not both.  The flat options build an ``AttemptPolicy`` when no
-        ``policy`` is given.
-        """
         if policy is not None:
             if not isinstance(policy, AttemptPolicy):
                 raise TypeError(f"policy must be an AttemptPolicy, got {type(policy).__name__}")
@@ -80,7 +51,7 @@ class AttemptPolicy:
             timeout=timeout, retries=retries, retry_delay=retry_delay, on_attempt=on_attempt
         )
 
-    def __post_init__(self) -> None:
+    def __post_init__(self):
         object.__setattr__(self, "timeout", AttemptPolicy.positive_or_none(self.timeout, "timeout"))
         object.__setattr__(self, "retries", AttemptPolicy.validate_retries(self.retries))
         object.__setattr__(

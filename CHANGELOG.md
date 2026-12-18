@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Futures architecture overhaul (5.0.0).** Replaced the `GraphFuture` /
+  `GraphPool` / `shape` / `mechanics` interface with three public surfaces:
+  `RecursiveFuture` (`recursive_future.py`), `RecursiveGraph`
+  (`recursive_graph.py`), and `RecursivePool` (`recursive_pool.py`), plus
+  unprefixed helper types (`AttemptPolicy`, `Evaluation`, `GraphShape`, `Edge`,
+  `FailureOrigin`, errors). No compatibility layer remains.
+- **Explicit state ownership.** Steps own definitions/inputs/raw outcomes;
+  evaluations own per-evaluation entries, claims, returned-work resolution, and
+  cancellation. Nodes no longer hold pool state; one graph kernel and one
+  attempt engine replace duplicated traversals and thread/process loops.
+- **Behavior updates.** Direct `RecursiveFuture.run()` rejects pending, failed,
+  or cancelled future inputs with `UnavailableInputError`; pool evaluations
+  reject a whole evaluation when reaching a step owned by another pool
+  evaluation (`BusyStepError`), cancel pending work, let running work finish,
+  and keep settled results; failure origins use the graph surface and live only
+  while the outcome is current; `force=True` reruns a full chain once per
+  evaluation; `clear_state()` blocks stale settlement.
+- **Public `mechanics` removed.** Exception normalisation is private core/flow
+  behaviour; container substitution lives privately in flow `gather`; unused
+  `ErrorValue` is removed. Flow migrated to public futures surfaces only.
+
+
 ### Added
 
 - **`GraphFuture.reset_arguments()`.** Restores the arguments the node was

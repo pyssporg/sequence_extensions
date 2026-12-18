@@ -1,10 +1,18 @@
-"""Error types raised by the dependency-graph substrate."""
+"""Public error types for the futures package."""
 
 
 class CycleError(ValueError):
-    """The declared dependency graph is cyclic, so it can never finish.
+    """A dependency graph is cyclic and can never finish."""
 
-    Raised when a node is reached again while it is still being visited.
-    Subclasses ``ValueError``, so a handler written against the builtin
-    still catches it.
-    """
+
+class UnavailableInputError(RuntimeError):
+    """A direct step run received a future input that is not a settled value."""
+
+
+class BusyStepError(RuntimeError):
+    """A pool evaluation reached a step already owned by another evaluation."""
+
+    def __init__(self, step):
+        name = getattr(step, "name", type(step).__name__)
+        super().__init__(f"step {name!r} is already being evaluated by another evaluation")
+        self.step = step

@@ -20,17 +20,17 @@ This package root is the facade for the two config-free sections: ``ext`` and
 from sequence_extensions.ext import KeyValueTuple, dict_ext, gen_ext, list_ext
 from sequence_extensions.futures import (
     AttemptPolicy,
-    GraphFuture,
-    GraphPool,
+    RecursiveFuture,
+    RecursivePool,
 )
 
-__version__ = "4.0.0"
+__version__ = "5.0.0"
 
 __all__ = [
     "AttemptPolicy",
-    "GraphFuture",
-    "GraphPool",
     "KeyValueTuple",
+    "RecursiveFuture",
+    "RecursivePool",
     "dict_ext",
     "gen_ext",
     "list_ext",

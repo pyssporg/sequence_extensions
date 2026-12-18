@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sequence_extensions.futures.node import GraphFuture
+from sequence_extensions.futures import RecursiveFuture
 
 #: Containers longer than this are replaced by a count in summary mode.
 SUMMARY_CONTAINER_LIMIT = 8
@@ -100,7 +100,7 @@ class Serialize:
         * ``datetime`` -> ISO 8601 string (as-is, no timezone guessing)
         * ``bytes`` -> ``{"len": n, "sha256": ...}``
         * ``set`` -> sorted list (items converted), deterministic for mixed types
-        * :class:`~sequence_extensions.futures.GraphFuture` -> ``{"node": name,
+        * :class:`~sequence_extensions.futures.RecursiveFuture` -> ``{"node": name,
           "done": bool}``
         * a self-referential container -> ``{"type": ..., "cycle": true}``
         * a container deeper than ``MAX_JSON_DEPTH`` -> ``{"type": ...,
@@ -157,7 +157,7 @@ class Serialize:
                 return out
             finally:
                 seen.discard(marker)
-        if isinstance(value, GraphFuture):
+        if isinstance(value, RecursiveFuture):
             return {"node": value.name, "done": value.done()}
         try:
             return str(value)

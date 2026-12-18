@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import concurrent.futures
 
-from sequence_extensions.futures import GraphFuture
+from sequence_extensions.futures import RecursiveFuture
 
 from ..config.context import Context
 from ..graph import FlowNode
@@ -92,7 +92,7 @@ class Direct:
             elif ctx.mode == "process_child" and ctx.runlog is not None:
                 ctx.runlog.write(record)
 
-        future = GraphFuture(
+        future = RecursiveFuture(
             body,
             *call_args,
             process=False,
@@ -103,10 +103,9 @@ class Direct:
             guard=AttemptExecution.deadlock_guard,
             **call_kwargs,
         )
-        future.execute()
-        result = future.result()
+        result = future.run()
         seen = set()
-        while isinstance(result, (GraphFuture, concurrent.futures.Future)):
+        while isinstance(result, (RecursiveFuture, concurrent.futures.Future)):
             marker = id(result)
             if marker in seen:
                 raise RuntimeError("a node returned a cyclic future")

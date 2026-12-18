@@ -33,7 +33,7 @@ These findings belong to (Stress-hardening findings and dispositions) `INFO-014`
   `test_gather_keeps_orderable_tuple_subclass`.
 - O6 (low): a nested run from a user-created thread is not detected and opens a second log; documented limit:
   `ContextVar` does not cross threads, so use the same thread or propagate context; no engine fix is possible without thread parentage.
-- O7 (low): `gather` outside a run and a `GraphFuture.result()` read before any evaluation both raise plain `RuntimeError` with guidance.
+- O7 (low): `gather` outside a run and a `RecursiveFuture.result()` read before any evaluation both raise plain `RuntimeError` with guidance.
 - O8 (low): an import-time exception escapes instead of a usage-error report (exit 2); evidence `test_runner_import_time_exception_is_a_usage_error`.
 - O9 (low): `filter(node=...)` also matches `run_start`; documented, so pass `record="node"`. Evidence:
   `test_filter_node_includes_run_start_unless_record_is_node`.
