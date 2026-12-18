@@ -29,6 +29,6 @@ A caller may run one step alone to check it, rehearse an input change, or use it
 4. The step returns exactly what it produced, including returned pending work, with no implicit resolution or scheduling; reuse is the caller's choice to read the current result through (Wait for and inspect a step's own result) `CP-068` instead of rerunning.
 5. Attempt limits, lifecycle observation, and failure or cancellation reporting apply to the run through (Set retry and time limits on a step) `CP-090`, (Observe a step's lifecycle) `CP-089`, and (Wait for and inspect a step's own result) `CP-068`.
 
-**Where it fits.** Composing the step is (Compose steps whose inputs are other steps' results) `CP-094`; reading or cancelling it is (Wait for and inspect a step's own result) `CP-068`; clearing its stored state is (Reset a step's run state) `CP-101`; evaluating a graph is (Evaluate a dependency graph) `CP-066`.
+**Where it fits.** Passing a future as an input is (Pass a future as an input to a step) `CP-094`; reading or cancelling it is (Wait for and inspect a step's own result) `CP-068`; clearing its stored state is (Reset a step's run state) `CP-101`; evaluating a graph is (Evaluate a dependency graph) `CP-066`.
 
 **Where it strains.** Running alone never evaluates a graph, reuses shared work, or resolves returned pending work; a caller wanting a returned pending result's final value needs a graph evaluation. An unsettled input is not awaited, and running alone gives no concurrency bound or evaluation cancellation.

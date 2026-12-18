@@ -29,6 +29,6 @@ A built step may need one named input overwritten without rebuilding it or repla
 4. A running attempt keeps the inputs it started with; the next run or evaluation uses the new state.
 5. Overwrites and resets apply before, during, or after a run, and the step's run state and stored results stay as they are until re-evaluated.
 
-**Where it fits.** Building the graph is (Compose steps whose inputs are other steps' results) `CP-094`; evaluating it is (Evaluate a dependency graph) `CP-066`; reading it is (Wait for and inspect a step's own result) `CP-068`; re-evaluation is (Re-evaluate only changed steps and dependents) `CP-092`; clearing its run state is (Reset a step's run state) `CP-101`.
+**Where it fits.** Passing a future as an input is (Pass a future as an input to a step) `CP-094`; evaluating it is (Evaluate a dependency graph) `CP-066`; reading it is (Wait for and inspect a step's own result) `CP-068`; re-evaluation is (Re-evaluate only changed steps and dependents) `CP-092`; clearing its run state is (Reset a step's run state) `CP-101`.
 
 **Where it strains.** An overwrite addresses one named input, not wholesale replacement. Object contents stay caller-owned: mutations are visible and not copied. An overwrite or reset during a run takes effect on the next execution or evaluation.
