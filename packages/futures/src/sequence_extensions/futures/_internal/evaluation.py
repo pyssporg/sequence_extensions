@@ -10,6 +10,7 @@ from .engine import run_attempts
 from .errors import BusyStepError, CycleError
 from .outcome import Outcome, normalise_exception
 from .resolution import Resolver, read_future
+from .step import step_of
 
 
 class Entry:
@@ -17,6 +18,7 @@ class Entry:
 
     def __init__(self, node, resolved):
         self.node = node
+        self.step = step_of(node)
         self.resolved = resolved
         self.state = "waiting"
         self.claimed = True
@@ -30,6 +32,56 @@ class Entry:
         self.dependency_values = {}
         self.execution_started = False
         self.worker_future = None
+
+
+class EvaluationTransitions:
+    """Narrow locked boundary from the resolver into one evaluation."""
+
+    def __init__(self, evaluation):
+        self._eval = evaluation
+
+    def locked(self):
+        return self._eval._locked()
+
+    def stopping_locked(self) -> bool:
+        evaluation = self._eval
+        return evaluation._closed or evaluation._cancelled or evaluation._rejected
+
+    def ensure_entry_locked(self, node):
+        return self._eval._ensure_entry(node)
+
+    def reject_locked(self, error) -> None:
+        self._eval._reject(error)
+
+    def fail_locked(self, error) -> None:
+        self._eval._fail(error)
+
+    def resolve_entry_locked(self, entry) -> None:
+        self._eval._entry_resolved_locked(entry)
+
+    def finish_result_locked(self, entry, value) -> None:
+        self._eval._commit_result_locked(entry.resolved, value)
+        self._eval._entry_resolved_locked(entry)
+
+    def finish_cancel_locked(self, entry) -> None:
+        self._eval._commit_cancel_locked(entry.resolved)
+        self._eval._entry_resolved_locked(entry)
+
+    def finish_exception_locked(self, entry, error) -> None:
+        self._eval._commit_exception_locked(entry.resolved, error)
+        self._eval._entry_resolved_locked(entry)
+
+    def result_outcome_locked(self, outcome, value) -> None:
+        self._eval._commit_result_locked(outcome, value)
+
+    def cancel_outcome_locked(self, outcome) -> None:
+        self._eval._commit_cancel_locked(outcome)
+
+    def exception_outcome_locked(self, outcome, error) -> None:
+        self._eval._commit_exception_locked(outcome, error)
+
+    def queue_delivery_locked(self, committed) -> None:
+        self._eval._deliveries.append(committed)
 
 
 class Evaluation:
@@ -46,7 +98,8 @@ class Evaluation:
         self._notifications = []
         self._result = Outcome()
         self._entries = {}
-        self._resolution = Resolver(self)
+        self._transition = EvaluationTransitions(self)
+        self._resolution = Resolver(self._transition)
         self._root_waiter = None
         self._rejected = False
         self._cancelled = False
@@ -135,12 +188,12 @@ class Evaluation:
             entry.worker_future = None
             raw = entry.raw
             generation = entry.generation
-            node = entry.node
+            step = entry.step
             error = normalise_exception(exc)
             self._fail(error)
         if raw is not None and not raw.done():
             try:
-                node._settle_failure(raw, generation, error)
+                step.settle_failure(raw, generation, error)
             except BaseException:
                 pass
 
@@ -270,7 +323,7 @@ class Evaluation:
         was_queued = entry.state == "queued" and entry.raw is not None
         entry.state = "settled"
         if was_queued and not entry.raw.done():
-            committed = entry.node._commit_cancelled(
+            committed = entry.step.commit_cancelled(
                 entry.raw, entry.generation, None
             )
             if committed is not None:
@@ -390,7 +443,7 @@ class Evaluation:
                 return
 
         if not self.force:
-            fresh = entry.node._fresh_outcome()
+            fresh = entry.step.fresh_outcome()
         else:
             fresh = None
         if fresh is not None:
@@ -403,11 +456,11 @@ class Evaluation:
             self._resolution.resolve_raw(entry)
             return
 
-        execution, generation, raw = entry.node._start_execution()
+        execution, generation, raw = entry.step.start_execution()
         entry.execution = execution
         entry.generation = generation
         entry.raw = raw
-        entry.arguments = entry.node._snapshot_arguments()
+        entry.arguments = entry.step.snapshot_arguments()
         entry.dependency_values = {
             dep: source.resolved for dep, source in entry.dep_sources
         }
@@ -437,17 +490,17 @@ class Evaluation:
             def resolve_dependency(dep):
                 return entry.dependency_values[dep].result()
 
-            args, kwargs = entry.node._resolve_pool_arguments(
+            args, kwargs = entry.step.resolve_pool_arguments(
                 entry.arguments, resolve_dependency
             )
         except BaseException as exc:
             exc = normalise_exception(exc)
             try:
-                entry.node._settle_failure(entry.raw, entry.generation, exc)
+                entry.step.settle_failure(entry.raw, entry.generation, exc)
             finally:
                 execution.finish_lifecycle(exc)
             return
-        run_attempts(entry.node, execution, entry.raw, entry.generation, args, kwargs)
+        run_attempts(entry.step, execution, entry.raw, entry.generation, args, kwargs)
 
     # ------------------------------------------------------------ #
     # Raw outcome and resolution

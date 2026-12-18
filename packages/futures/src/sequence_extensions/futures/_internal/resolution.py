@@ -41,8 +41,8 @@ def read_future(future) -> _Read:
 class Resolver:
     """Resolve entries and plain futures for exactly one evaluation."""
 
-    def __init__(self, evaluation):
-        self._eval = evaluation
+    def __init__(self, transition):
+        self._transition = transition
         self._waits = WaitGraph()
         self._plain = {}
 
@@ -62,18 +62,15 @@ class Resolver:
     # Entry resolution
     # ------------------------------------------------------------ #
     def _commit_result(self, entry, value) -> None:
-        self._eval._commit_result_locked(entry.resolved, value)
-        self._eval._entry_resolved_locked(entry)
+        self._transition.finish_result_locked(entry, value)
 
     def _cancel(self, entry, origin) -> None:
         entry.origin = origin
-        self._eval._commit_cancel_locked(entry.resolved)
-        self._eval._entry_resolved_locked(entry)
+        self._transition.finish_cancel_locked(entry)
 
     def _fail(self, entry, error, origin) -> None:
         entry.origin = origin
-        self._eval._commit_exception_locked(entry.resolved, error)
-        self._eval._entry_resolved_locked(entry)
+        self._transition.finish_exception_locked(entry, error)
 
     def resolve_raw(self, entry) -> None:
         raw = entry.raw
@@ -95,7 +92,7 @@ class Resolver:
 
     def resolve_value(self, entry, value, visited) -> None:
         if entry.resolved.done():
-            self._eval._entry_resolved_locked(entry)
+            self._transition.resolve_entry_locked(entry)
             return
         if isinstance(value, FutureBase):
             self._follow_node(entry, value)
@@ -106,28 +103,25 @@ class Resolver:
         self._commit_result(entry, value)
 
     def _follow_node(self, entry, target_node) -> None:
-        evaluation = self._eval
+        transition = self._transition
         try:
-            target = evaluation._ensure_entry(target_node)
+            target = transition.ensure_entry_locked(target_node)
         except BusyStepError as exc:
-            evaluation._reject(exc)
-            evaluation._commit_cancel_locked(entry.resolved)
-            evaluation._entry_resolved_locked(entry)
+            transition.reject_locked(exc)
+            transition.finish_cancel_locked(entry)
             return
         except CycleError as exc:
             self._fail(entry, exc, None)
             return
         except BaseException as exc:
-            evaluation._fail(normalise_exception(exc))
-            evaluation._commit_cancel_locked(entry.resolved)
-            evaluation._entry_resolved_locked(entry)
+            transition.fail_locked(normalise_exception(exc))
+            transition.finish_cancel_locked(entry)
             return
         if entry.resolved.done():
-            evaluation._entry_resolved_locked(entry)
+            transition.resolve_entry_locked(entry)
             return
-        if evaluation._closed or evaluation._cancelled or evaluation._rejected:
-            evaluation._commit_cancel_locked(entry.resolved)
-            evaluation._entry_resolved_locked(entry)
+        if transition.stopping_locked():
+            transition.finish_cancel_locked(entry)
             return
         if not self._waits.add(entry.node, target.node):
             self._fail(entry, CycleError("dependency cycle detected"), None)
@@ -141,14 +135,13 @@ class Resolver:
         )
 
     def on_target_resolved(self, entry, target) -> None:
-        evaluation = self._eval
-        with evaluation._locked():
+        transition = self._transition
+        with transition.locked():
             self._waits.remove(entry.node, target.node)
             if entry.resolved.done():
                 return
-            if evaluation._closed or evaluation._cancelled or evaluation._rejected:
-                evaluation._commit_cancel_locked(entry.resolved)
-                evaluation._entry_resolved_locked(entry)
+            if transition.stopping_locked():
+                transition.finish_cancel_locked(entry)
                 return
             self.propagate(entry, target)
 
@@ -174,30 +167,25 @@ class Resolver:
             next_visited = visited
 
         def on_done(_completed):
-            evaluation = self._eval
-            with evaluation._locked():
+            transition = self._transition
+            with transition.locked():
                 if resolved.done():
                     return
-                if entry is not None and (
-                    evaluation._closed
-                    or evaluation._cancelled
-                    or evaluation._rejected
-                ):
-                    evaluation._commit_cancel_locked(resolved)
-                    evaluation._entry_resolved_locked(entry)
+                if entry is not None and transition.stopping_locked():
+                    transition.finish_cancel_locked(entry)
                     return
                 seen = read_future(future)
                 if seen.kind == "cancelled":
                     if entry is not None:
                         self._cancel(entry, None)
                     else:
-                        evaluation._commit_cancel_locked(resolved)
+                        transition.cancel_outcome_locked(resolved)
                     return
                 if seen.kind == "error":
                     if entry is not None:
                         self._fail(entry, seen.error, None)
                     else:
-                        evaluation._commit_exception_locked(resolved, seen.error)
+                        transition.exception_outcome_locked(resolved, seen.error)
                     return
                 value = seen.value
                 if entry is not None:
@@ -206,13 +194,13 @@ class Resolver:
                 if isinstance(value, concurrent.futures.Future):
                     key = id(value)
                     if key in visited:
-                        evaluation._commit_exception_locked(
+                        transition.exception_outcome_locked(
                             resolved, CycleError("dependency cycle detected")
                         )
                         return
                     self._watch_plain(value, resolved, visited | {key})
                     return
-                evaluation._commit_result_locked(resolved, value)
+                transition.result_outcome_locked(resolved, value)
 
         future.add_done_callback(on_done)
 
@@ -222,39 +210,39 @@ class Resolver:
     def cancel_entry(self, entry, origin) -> None:
         if entry.state != "waiting":
             return
-        generation, outcome = entry.node._begin_outcome()
+        step = entry.step
+        generation, outcome = step.begin_outcome()
         entry.raw = outcome
         entry.generation = generation
         entry.origin = origin
         entry.execution_started = True
         entry.state = "settled"
-        committed = entry.node._commit_cancelled(outcome, generation, origin)
+        committed = step.commit_cancelled(outcome, generation, origin)
         if committed is not None:
-            self._eval._deliveries.append(committed)
-        self._eval._commit_cancel_locked(entry.resolved)
-        self._eval._entry_resolved_locked(entry)
+            self._transition.queue_delivery_locked(committed)
+        self._transition.finish_cancel_locked(entry)
 
     def fail_entry(self, entry, error, origin) -> None:
         if entry.state != "waiting":
             return
-        generation, outcome = entry.node._begin_outcome()
+        step = entry.step
+        generation, outcome = step.begin_outcome()
         entry.raw = outcome
         entry.generation = generation
         entry.origin = origin
         entry.execution_started = True
         entry.state = "settled"
-        committed = entry.node._commit_failure(outcome, generation, error)
+        committed = step.commit_failure(outcome, generation, error)
         if committed is not None:
-            self._eval._deliveries.append(committed)
-        self._eval._commit_exception_locked(entry.resolved, error)
-        self._eval._entry_resolved_locked(entry)
+            self._transition.queue_delivery_locked(committed)
+        self._transition.finish_exception_locked(entry, error)
 
     # ------------------------------------------------------------ #
     # Plain future dependencies and returned plain chains
     # ------------------------------------------------------------ #
     def ensure_plain(self, future):
-        evaluation = self._eval
-        with evaluation._locked():
+        transition = self._transition
+        with transition.locked():
             state = self._plain.get(id(future))
             if state is not None and state.root_future is future:
                 return state

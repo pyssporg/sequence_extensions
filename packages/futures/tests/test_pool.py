@@ -307,6 +307,28 @@ def test_plain_future_dependency_failure_cancels_dependent():
     assert node.cancelled()
 
 
+def test_plain_future_dependency_cancelled_cancels_dependent():
+    external = concurrent.futures.Future()
+    node = RecursiveFuture(lambda value: value, external)
+    with RecursivePool(2) as pool:
+        evaluation = pool.submit(node)
+        assert external.cancel()
+        with pytest.raises(concurrent.futures.CancelledError):
+            evaluation.result(timeout=2)
+    assert node.cancelled()
+
+
+def test_shared_plain_future_dependency_reused_in_one_evaluation():
+    external = concurrent.futures.Future()
+    first = RecursiveFuture(lambda value: value + 1, external)
+    second = RecursiveFuture(lambda value: value + 2, external)
+    root = RecursiveFuture(lambda a, b: (a, b), first, second)
+    with RecursivePool(2) as pool:
+        evaluation = pool.submit(root)
+        external.set_result(10)
+        assert evaluation.result(timeout=2) == (11, 12)
+
+
 def test_pool_close_and_context_lifecycle():
     # CP-066
     gate = threading.Event()
@@ -912,6 +934,38 @@ def test_returned_plain_future_resolves_value_chain():
         assert evaluation.result(timeout=2) == 41
 
 
+def test_returned_plain_future_cancelled_cancels_evaluation():
+    returned = concurrent.futures.Future()
+    node = RecursiveFuture(lambda: returned).set_name("returns_plain")
+    with RecursivePool(1) as pool:
+        evaluation = pool.submit(node)
+        assert returned.cancel()
+        with pytest.raises(concurrent.futures.CancelledError):
+            evaluation.result(timeout=2)
+
+
+def test_returned_plain_future_failure_reaches_caller():
+    returned = concurrent.futures.Future()
+    returned.set_exception(ValueError("returned"))
+    node = RecursiveFuture(lambda: returned).set_name("returns_plain")
+    with RecursivePool(1) as pool:
+        with pytest.raises(ValueError, match="returned"):
+            pool.result(node, timeout=2)
+
+
+def test_returned_cancelled_node_propagates_cancellation():
+    def bad():
+        raise ValueError("boom")
+
+    failing = RecursiveFuture(bad)
+    child = RecursiveFuture(lambda value: value, failing)
+    root = RecursiveFuture(lambda: child)
+    with RecursivePool(2) as pool:
+        with pytest.raises(concurrent.futures.CancelledError):
+            pool.result(root, timeout=2)
+    assert child.cancelled()
+
+
 def test_observers_silent_for_dependency_and_queued_cancellation():
     # CP-089
     events = []
@@ -969,6 +1023,27 @@ def test_observers_silent_for_dependency_and_queued_cancellation():
             release.set()
     assert queued.cancelled()
     assert queued_events == []
+
+
+def test_direct_cancel_of_pool_running_node_cancels_evaluation():
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow():
+        started.set()
+        release.wait(5)
+        return 1
+
+    node = RecursiveFuture(slow)
+    with RecursivePool(1) as pool:
+        evaluation = pool.submit(node)
+        try:
+            assert started.wait(2)
+            assert node.cancel() is True
+            with pytest.raises(concurrent.futures.CancelledError):
+                evaluation.result(timeout=2)
+        finally:
+            release.set()
 
 
 def test_cancelling_one_evaluation_leaves_other_evaluations_intact():

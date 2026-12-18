@@ -22,6 +22,13 @@ def _double(x):
     return x * 2
 
 
+def _run_ignoring_cancelled(node):
+    try:
+        node.run()
+    except concurrent.futures.CancelledError:
+        pass
+
+
 def _boom():
     raise ValueError("boom")
 
@@ -162,7 +169,7 @@ def test_step_cancel_marks_running_outcome_cancelled():
         return "late"
 
     node = RecursiveFuture(slow, on_attempt=lambda *args: reports.append(args))
-    worker = threading.Thread(target=node.run)
+    worker = threading.Thread(target=_run_ignoring_cancelled, args=(node,))
     worker.start()
     assert started.wait(1)
     assert node.cancel() is True
@@ -366,7 +373,7 @@ def test_process_cancel_kills_child(tmp_path):
     # CP-068
     marker = tmp_path / "marker"
     node = RecursiveFuture(_sleep_then_mark, 2.0, str(marker), process=True)
-    worker = threading.Thread(target=node.run)
+    worker = threading.Thread(target=_run_ignoring_cancelled, args=(node,))
     worker.start()
     time.sleep(0.25)
     node.cancel()
@@ -746,3 +753,28 @@ def test_cancel_during_retry_delay_ends_wait_without_second_attempt():
     assert [report[1] for report in reports] == ["error"]
     assert node.cancelled() and node.done()
     assert isinstance(results[0][1], concurrent.futures.CancelledError)
+
+
+def test_is_dependency_recognizes_steps_and_plain_futures():
+    step = RecursiveFuture(lambda: 1)
+    plain = concurrent.futures.Future()
+    assert RecursiveFuture.is_dependency(step) is True
+    assert RecursiveFuture.is_dependency(plain) is True
+    assert RecursiveFuture.is_dependency(1) is False
+    assert RecursiveFuture.is_dependency([step]) is False
+
+
+def test_base_exception_from_body_is_wrapped_in_runtime_error():
+    def interrupt():
+        raise KeyboardInterrupt("stop")
+
+    node = RecursiveFuture(interrupt)
+    with pytest.raises(RuntimeError, match="KeyboardInterrupt"):
+        node.run()
+    assert isinstance(node.exception(), RuntimeError)
+
+    def exit_now():
+        raise SystemExit(2)
+
+    with pytest.raises(RuntimeError, match="SystemExit"):
+        RecursiveFuture(exit_now).run()

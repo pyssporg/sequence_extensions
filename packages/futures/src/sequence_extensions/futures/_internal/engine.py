@@ -12,8 +12,8 @@ from .timeout import TimedRun
 class Execution:
     """One in-flight execution of a step at a particular node generation."""
 
-    def __init__(self, node):
-        self.node = node
+    def __init__(self, step):
+        self.step = step
         self.cancel_event = threading.Event()
         self.claim = AttemptClaim()
         self._lock = threading.Lock()
@@ -26,7 +26,7 @@ class Execution:
             if self._started:
                 return
             self._started = True
-        self.node._fire_start()
+        self.step.fire_start()
 
     def finish_lifecycle(self, error=None) -> None:
         with self._lock:
@@ -35,7 +35,7 @@ class Execution:
             self._lifecycle_done = True
             started = self._started
         if started:
-            self.node._fire_end(error)
+            self.step.fire_end(error)
 
     def set_process(self, proc) -> None:
         with self._lock:
@@ -57,7 +57,7 @@ class Execution:
         if claimed is not None:
             attempt, started = claimed
             Attempt.report_attempt(
-                self.node._policy.on_attempt,
+                self.step.policy.on_attempt,
                 attempt,
                 "cancelled",
                 None,
@@ -70,10 +70,10 @@ def _report(callback, attempt, status, error, duration) -> None:
     Attempt.report_attempt(callback, attempt, status, error, duration)
 
 
-def _thread_attempt(node, execution, args, kwargs, policy, attempt_number):
+def _thread_attempt(step, execution, args, kwargs, policy, attempt_number):
     if policy.timeout is not None:
         outcome = TimedRun.run_with_timeout(
-            lambda: node.function(*args, **kwargs),
+            lambda: step.function(*args, **kwargs),
             policy.timeout,
             thread_name="graph-attempt",
         )
@@ -87,17 +87,17 @@ def _thread_attempt(node, execution, args, kwargs, policy, attempt_number):
             return "error", outcome.error, None
         return "ok", None, outcome.value
     try:
-        value = node.function(*args, **kwargs)
+        value = step.function(*args, **kwargs)
     except BaseException as exc:
         return "error", exc, None
     return "ok", None, value
 
 
-def _process_attempt(node, execution, args, kwargs, policy, attempt_number):
+def _process_attempt(step, execution, args, kwargs, policy, attempt_number):
     recv, sender = SPAWN.Pipe(duplex=False)
     proc = SPAWN.Process(
         target=ChildProcess.child_entry,
-        args=(sender, node.function, args, kwargs),
+        args=(sender, step.function, args, kwargs),
         daemon=True,
     )
     try:
@@ -154,11 +154,11 @@ def _process_attempt(node, execution, args, kwargs, policy, attempt_number):
         recv.close()
 
 
-def run_attempts(node, execution, raw, generation, args, kwargs) -> None:
+def run_attempts(step, execution, raw, generation, args, kwargs) -> None:
     """Run one step's attempts and settle its raw outcome; never raises."""
-    policy = node._policy
+    policy = step.policy
     total = policy.retries + 1
-    process = node._process
+    process = step.process
     try:
         for attempt in range(1, total + 1):
             if execution.cancel_event.is_set() or raw.done():
@@ -169,11 +169,11 @@ def run_attempts(node, execution, raw, generation, args, kwargs) -> None:
             raw.set_running()
             if process:
                 status, error, value = _process_attempt(
-                    node, execution, args, kwargs, policy, attempt
+                    step, execution, args, kwargs, policy, attempt
                 )
             else:
                 status, error, value = _thread_attempt(
-                    node, execution, args, kwargs, policy, attempt
+                    step, execution, args, kwargs, policy, attempt
                 )
             duration = time.monotonic() - started
             finished = execution.claim.finish()
@@ -189,14 +189,14 @@ def run_attempts(node, execution, raw, generation, args, kwargs) -> None:
                 return
             if status == "ok":
                 try:
-                    node._settle_result(raw, generation, value)
+                    step.settle_result(raw, generation, value)
                 finally:
                     execution.finish_lifecycle(None)
                 return
             if attempt == total:
                 error = normalise_exception(error)
                 try:
-                    node._settle_failure(raw, generation, error)
+                    step.settle_failure(raw, generation, error)
                 finally:
                     execution.finish_lifecycle(error)
                 return
@@ -208,6 +208,6 @@ def run_attempts(node, execution, raw, generation, args, kwargs) -> None:
             raise
         exc = normalise_exception(exc)
         try:
-            node._settle_failure(raw, generation, exc)
+            step.settle_failure(raw, generation, exc)
         finally:
             execution.finish_lifecycle(exc)

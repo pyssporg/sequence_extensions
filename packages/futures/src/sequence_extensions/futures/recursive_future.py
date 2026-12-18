@@ -4,22 +4,14 @@ import concurrent.futures
 
 from ._internal.arguments import Arguments
 from ._internal.core import FutureBase, function_name
-from ._internal.engine import Execution, run_attempts
+from ._internal.engine import run_attempts
 from ._internal.errors import UnavailableInputError
 from ._internal.outcome import normalise_exception
 from ._internal.policy import AttemptPolicy
 from ._internal.state import StepState
+from ._internal.step import StepInterface
 
 __all__ = ["AttemptPolicy", "RecursiveFuture", "UnavailableInputError"]
-
-
-def _safe_hook(callback, *args) -> None:
-    if callback is None:
-        return
-    try:
-        callback(*args)
-    except BaseException:
-        pass
 
 
 class RecursiveFuture(FutureBase):
@@ -79,11 +71,6 @@ class RecursiveFuture(FutureBase):
 
         self.function = function
         self.name = function_name(function)
-        self._process = bool(process)
-        self._policy = resolved_policy
-        self._on_start = on_start
-        self._on_end = on_end
-        self._on_error = on_error
         self._guard = guard
 
         state = StepState()
@@ -91,6 +78,15 @@ class RecursiveFuture(FutureBase):
         state.dependencies = Arguments.dependencies_of(state.arguments, self.is_dependency)
         state.default_arguments = dict(state.arguments)
         self._state = state
+        self._step = StepInterface(
+            self,
+            state,
+            policy=resolved_policy,
+            process=bool(process),
+            on_start=on_start,
+            on_end=on_end,
+            on_error=on_error,
+        )
 
     # ------------------------------------------------------------ #
     # Read-only introspection
@@ -200,56 +196,6 @@ class RecursiveFuture(FutureBase):
         return self
 
     # ------------------------------------------------------------ #
-    # Outcome state helpers (delegated to the shared StepState)
-    # ------------------------------------------------------------ #
-    def _fresh_outcome(self):
-        return self._state.fresh_outcome()
-
-    def _start_execution(self):
-        with self._state.lock:
-            generation, outcome = self._state.begin_outcome_locked()
-            execution = Execution(self)
-            self._state.execution = execution
-            self._state.execution_generation = generation
-            return execution, generation, outcome
-
-    def _begin_outcome(self):
-        with self._state.lock:
-            return self._state.begin_outcome_locked()
-
-    def _settle_result(self, outcome, generation, value) -> bool:
-        return self._state.settle_result(outcome, generation, value)
-
-    def _settle_failure(self, outcome, generation, error):
-        return self._state.settle_failure(outcome, generation, error)
-
-    def _settle_cancelled(self, outcome, generation, origin) -> bool:
-        return self._state.settle_cancelled(outcome, generation, origin)
-
-    def _commit_cancelled(self, outcome, generation, origin):
-        return self._state.commit_cancelled(outcome, generation, origin)
-
-    def _commit_failure(self, outcome, generation, error):
-        return self._state.commit_failure(outcome, generation, error)
-
-    # ------------------------------------------------------------ #
-    # Lifecycle hooks
-    # ------------------------------------------------------------ #
-    def _fire_start(self) -> None:
-        _safe_hook(self._on_start, self)
-
-    def _fire_end(self, error=None) -> None:
-        if error is not None:
-            _safe_hook(self._on_error, self, error)
-        _safe_hook(self._on_end, self)
-
-    def _fire_cancel_lifecycle(self) -> None:
-        with self._state.lock:
-            execution = self._state.execution
-        if execution is not None:
-            execution.finish_lifecycle(None)
-
-    # ------------------------------------------------------------ #
     # Result access and cancellation
     # ------------------------------------------------------------ #
     def result(self, timeout=None):
@@ -340,34 +286,14 @@ class RecursiveFuture(FutureBase):
 
     def run(self):
         """Execute this step directly and freshly; return its exact raw result."""
-        execution, generation, outcome = self._start_execution()
+        execution, generation, outcome = self._step.start_execution()
         execution.fire_start()
         try:
             args, kwargs = self._resolve_direct_arguments()
         except BaseException as exc:
             exc = normalise_exception(exc)
-            self._settle_failure(outcome, generation, exc)
+            self._step.settle_failure(outcome, generation, exc)
             execution.finish_lifecycle(exc)
             return outcome.result()
-        run_attempts(self, execution, outcome, generation, args, kwargs)
+        run_attempts(self._step, execution, outcome, generation, args, kwargs)
         return outcome.result()
-
-    # ------------------------------------------------------------ #
-    # Internal pool helpers
-    # ------------------------------------------------------------ #
-    def _snapshot_arguments(self) -> dict:
-        with self._state.lock:
-            return dict(self._state.arguments)
-
-    def _resolve_pool_arguments(self, arguments, resolve_dependency):
-        pos = {key: value for key, value in arguments.items() if isinstance(key, int)}
-        kw = {key: value for key, value in arguments.items() if not isinstance(key, int)}
-
-        def materialize(value):
-            if isinstance(value, (FutureBase, concurrent.futures.Future)):
-                return resolve_dependency(value)
-            return value
-
-        args = [materialize(pos[key]) for key in sorted(pos)]
-        kwargs = {key: materialize(value) for key, value in kw.items()}
-        return args, kwargs
