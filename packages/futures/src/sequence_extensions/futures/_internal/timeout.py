@@ -6,34 +6,11 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class TimedRun:
-    """Outcome of a daemon-thread run joined with a deadline.
-
-    Exactly one state applies, reported by :attr:`succeeded`, :attr:`failed`,
-    or :attr:`timed_out`.
-    """
+    """Outcome of a daemon-thread run joined with a deadline."""
 
     value: object = None
     error: BaseException | None = None
     timed_out: bool = False
-
-    @property
-    def succeeded(self) -> bool:
-        """The body returned before the deadline."""
-        return not self.timed_out and self.error is None
-
-    @property
-    def failed(self) -> bool:
-        """The body raised before the deadline."""
-        return self.error is not None
-
-    @property
-    def state(self) -> str:
-        """``"ok"``, ``"error"``, or ``"timed_out"``."""
-        if self.timed_out:
-            return "timed_out"
-        if self.error is not None:
-            return "error"
-        return "ok"
 
     @staticmethod
     def run_with_timeout(target, timeout, *, thread_name="futures-timeout") -> "TimedRun":

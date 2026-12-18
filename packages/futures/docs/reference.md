@@ -73,7 +73,8 @@ Inspection: `name`, `function`, `arguments`, `dependencies`,
 callback exceptions are isolated). `arguments` returns a fresh dict snapshot and
 `dependencies` a fresh list snapshot; mutating the returned container does not
 affect the step — use the override/reset methods to change inputs. An
-unrun/cleared step raises `RuntimeError` on `result()`/`exception()`.
+unrun, cleared, or invalidated step raises `RuntimeError` on
+`result()`/`exception()`.
 
 Input mutation (each invalidates the stored outcome/origin and bumps revision):
 
@@ -110,7 +111,8 @@ for arbitrary non-future nodes (used by flow's own DAG validation).
 - `dependency_graph()` maps each node to its declared future dependencies.
 - `validate()` returns the view after checking for declared cycles.
 - `shape()` returns a `GraphShape`; `render()` returns deterministic ASCII;
-  `to_dict()` returns JSON-friendly data.
+  `to_dict()` returns JSON-friendly data. These honor `dependencies=` for
+  arbitrary nodes, matching iteration and validation.
 - `failure_origin(node)` returns the `FailureOrigin(step, error)` behind a
   currently-cancelled step, or `None`. Origins survive only while that step's
   recorded outcome is current; clearing/invalidating/new execution removes it.
@@ -118,8 +120,10 @@ for arbitrary non-future nodes (used by flow's own DAG validation).
 
 Module helpers: `iter_postorder(nodes, deps_of, *, visiting=None)`,
 `dependency_graph(roots)`, `validate(roots, dependencies=None)`,
-`snapshot(roots)`. `GraphShape` exposes `roots`, `nodes`, `edges`, `dependents`,
-`render()`, `to_dict()`. `Edge(source, target, kind)` stores the scheduler
+`snapshot(roots, dependencies=None)` (alias of
+`GraphShape.snapshot(roots, dependencies=None)`). `GraphShape` exposes `roots`,
+`nodes`, `edges`, `dependents`, `render()`, and `to_dict()`.
+`Edge(source, target, kind)` stores the scheduler
 direction: `source` depends on or returns `target`; `kind` is `"declared"` or
 `"returned"`. Returned edges are recorded after a body returns a future and are
 included in later snapshots; snapshots are not live and never execute anything.
@@ -142,7 +146,9 @@ from a pool worker.
 - Reuse: unchanged steps reuse their current outcomes; changing/clearing inputs
   invalidates affected work; only changed steps and dependents rerun. `force=True`
   reruns every reachable step once per evaluation without changing inputs,
-  limits, observers, or relationships.
+  limits, observers, or relationships; while the root is owned by another
+  evaluation, the forced evaluation is deferred and applies on the next
+  evaluation without affecting the current run.
 - Failure: the failed step's exception reaches its requesters unchanged;
   dependents are cancelled transitively and never run; independent branches
   continue. Dependents record the failed step origin (see `failure_origin`).
@@ -152,8 +158,10 @@ from a pool worker.
 - Concurrent evaluations and busy steps: pool evaluations claim steps as they
   reach them. If another pool evaluation already owns a step, the later whole
   evaluation is rejected with `BusyStepError` at that point: its pending work is
-  cancelled, running work finishes, and already-settled results are kept.
-  Direct `RecursiveFuture.run()` does not claim steps and may overlap.
+  cancelled, running work finishes, and already-settled results are kept. A
+  `force=True` evaluation whose root is busy instead waits for the root to be
+  released and runs next, leaving the current run unaffected. Direct
+  `RecursiveFuture.run()` does not claim steps and may overlap.
 - Plain `concurrent.futures.Future` dependencies are awaited/resolved as external
   work (value-only, not graph nodes); their failure cancels dependents.
 - `BusyStepError`, `CycleError`, `UnavailableInputError` are public errors;

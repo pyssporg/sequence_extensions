@@ -1,6 +1,6 @@
 ---
 title: Product
-summary: The graph capabilities a caller relies on
+summary: The futures capabilities a caller relies on
 ---
 
 # Product

@@ -1,25 +1,21 @@
-"""Per-evaluation state: entries, claims, waits, resolution, and cancellation."""
+"""Per-evaluation state: entries, claims, scheduling, cancellation, and result."""
 
 import concurrent.futures
 import threading
 from contextlib import contextmanager
 
 from .claims import StepClaims
-from .core import FailureOrigin, FutureBase
+from .core import FutureBase
 from .engine import run_attempts
 from .errors import BusyStepError, CycleError
 from .outcome import Outcome, normalise_exception
+from .resolution import Resolver, read_future
 
 
-class _PlainResolution:
-    def __init__(self, root_future):
-        self.root_future = root_future
-        self.resolved = Outcome()
+class Entry:
+    """Evaluation-local scheduling and resolution state for one step."""
 
-
-class _Entry:
-    def __init__(self, evaluation, node, resolved):
-        self.evaluation = evaluation
+    def __init__(self, node, resolved):
         self.node = node
         self.resolved = resolved
         self.state = "waiting"
@@ -33,23 +29,25 @@ class _Entry:
         self.arguments = None
         self.dependency_values = {}
         self.execution_started = False
+        self.worker_future = None
 
 
 class Evaluation:
     """One graph evaluation: isolated entries, claims, cancellation, and result."""
 
-    def __init__(self, pool, root, *, force=False):
-        self.pool = pool
+    def __init__(self, dispatch, root, *, force=False):
+        self._dispatch = dispatch
         self.root = root
         self.force = force
         self._lock = threading.RLock()
         self._depth = 0
         self._deliveries = []
         self._submissions = []
+        self._notifications = []
         self._result = Outcome()
         self._entries = {}
-        self._plain = {}
-        self._waits = {}
+        self._resolution = Resolver(self)
+        self._root_waiter = None
         self._rejected = False
         self._cancelled = False
         self._closed = False
@@ -69,17 +67,31 @@ class Evaluation:
             if flush:
                 deliveries = self._deliveries
                 submissions = self._submissions
+                notifications = self._notifications
                 self._deliveries = []
                 self._submissions = []
+                self._notifications = []
             self._lock.release()
             if flush:
-                self._flush_actions(deliveries, submissions)
+                self._flush_actions(deliveries, submissions, notifications)
 
-    def _flush_actions(self, deliveries, submissions) -> None:
+    def _flush_actions(self, deliveries, submissions, notifications) -> None:
         error = None
         for entry in submissions:
             try:
-                self.pool._submit_worker(self, entry)
+                future = self._dispatch(self, entry)
+            except BaseException as exc:
+                try:
+                    self._submission_failed(entry, exc)
+                except BaseException as inner:
+                    if error is None:
+                        error = inner
+                continue
+            try:
+                if future is None:
+                    self._submission_failed(entry)
+                else:
+                    self._observe_worker_future(entry, future)
             except BaseException as exc:
                 if error is None:
                     error = exc
@@ -89,8 +101,48 @@ class Evaluation:
             except BaseException as exc:
                 if error is None:
                     error = exc
+        for callback in notifications:
+            try:
+                callback()
+            except BaseException as exc:
+                if error is None:
+                    error = exc
         if error is not None:
             raise error
+
+    def _observe_worker_future(self, entry, future) -> None:
+        with self._locked():
+            entry.worker_future = future
+        future.add_done_callback(lambda f, e=entry: self._on_worker_done(e, f))
+
+    def _on_worker_done(self, entry, future) -> None:
+        if future.cancelled():
+            with self._locked():
+                if self._closed or self._cancelled or self._rejected or self._result.done():
+                    return
+                if entry.state == "queued" and (entry.raw is None or not entry.raw.done()):
+                    self._cleanup_pending_entry_locked(entry)
+            return
+        try:
+            exc = future.exception()
+        except BaseException as err:
+            exc = err
+        if exc is None:
+            return
+        with self._locked():
+            if self._closed or self._cancelled or self._rejected or self._result.done():
+                return
+            entry.worker_future = None
+            raw = entry.raw
+            generation = entry.generation
+            node = entry.node
+            error = normalise_exception(exc)
+            self._fail(error)
+        if raw is not None and not raw.done():
+            try:
+                node._settle_failure(raw, generation, error)
+            except BaseException:
+                pass
 
     # ------------------------------------------------------------ #
     # Public result surface
@@ -135,6 +187,12 @@ class Evaluation:
         self._deliveries.append((outcome, delivery))
         return True
 
+    def _cancel_root_waiter_locked(self) -> None:
+        waiter = self._root_waiter
+        if waiter is not None:
+            self._root_waiter = None
+            waiter.cancel()
+
     def cancel(self) -> bool:
         """Cancel this evaluation's pending work; running work finishes."""
         with self._locked():
@@ -142,6 +200,7 @@ class Evaluation:
                 return False
             self._cancelled = True
             self._closed = True
+            self._cancel_root_waiter_locked()
             changed = False
             if not self._result.done() and self._commit_cancel_locked(self._result):
                 changed = True
@@ -151,35 +210,55 @@ class Evaluation:
 
     def _cancel_before_start(self) -> None:
         with self._locked():
+            self._cancel_root_waiter_locked()
             if not self._result.done():
                 self._commit_cancel_locked(self._result)
 
     # ------------------------------------------------------------ #
     # Evaluation startup and rejection
     # ------------------------------------------------------------ #
-    def _start(self):
-        try:
-            self._ensure_entry(self.root, is_root=True)
-        except BusyStepError as exc:
-            self._reject(exc)
-        except BaseException as exc:
-            self._fail(normalise_exception(exc))
+    def _on_root_claim_released(self) -> None:
+        with self._locked():
+            self._root_waiter = None
+            if self._closed or self._cancelled or self._rejected or self._result.done():
+                return
+        self._start()
 
-    def _reject(self, error):
+    def _start(self) -> None:
+        with self._locked():
+            if self._closed:
+                return
+            if self.force:
+                claimed, waiter = StepClaims.claim_or_wait(
+                    self.root, self, self._on_root_claim_released
+                )
+                self._root_waiter = waiter
+                if not claimed:
+                    return
+            try:
+                self._ensure_entry(self.root, is_root=True)
+            except BusyStepError as exc:
+                self._reject(exc)
+            except BaseException as exc:
+                self._fail(normalise_exception(exc))
+
+    def _reject(self, error) -> None:
         with self._locked():
             if self._rejected or self._cancelled:
                 return
             self._rejected = True
             self._closed = True
+            self._cancel_root_waiter_locked()
             if not self._result.done():
                 self._commit_exception_locked(self._result, error)
             self._cancel_pending_locked()
 
-    def _fail(self, error):
+    def _fail(self, error) -> None:
         with self._locked():
             if self._result.done():
                 return
             self._closed = True
+            self._cancel_root_waiter_locked()
             self._commit_exception_locked(self._result, error)
             self._cancel_pending_locked()
 
@@ -219,44 +298,20 @@ class Evaluation:
     # ------------------------------------------------------------ #
     # Claims and waits
     # ------------------------------------------------------------ #
-    def _release_claim(self, entry):
+    def _release_claim(self, entry) -> None:
         if entry.claimed:
             entry.claimed = False
-            StepClaims.release(entry.node, self)
+            callbacks = StepClaims.release(entry.node, self)
+            if callbacks:
+                self._notifications.extend(callbacks)
 
-    def _entry_resolved_locked(self, entry):
-        self._waits.pop(id(entry.node), None)
+    def _entry_resolved_locked(self, entry) -> None:
+        self._resolution.drop_entry(entry)
         self._release_claim(entry)
 
-    def _entry_resolved(self, entry):
+    def _entry_resolved(self, entry) -> None:
         with self._locked():
             self._entry_resolved_locked(entry)
-
-    def _add_wait(self, source, target) -> bool:
-        source_key = id(source.node)
-        target_key = id(target.node)
-        if source_key == target_key:
-            return False
-        waits = self._waits
-        stack = [target_key]
-        seen = set()
-        while stack:
-            key = stack.pop()
-            if key == source_key:
-                return False
-            if key in seen:
-                continue
-            seen.add(key)
-            stack.extend(waits.get(key, ()))
-        waits.setdefault(source_key, set()).add(target_key)
-        return True
-
-    def _remove_wait(self, source, target):
-        targets = self._waits.get(id(source.node))
-        if targets is not None:
-            targets.discard(id(target.node))
-            if not targets:
-                self._waits.pop(id(source.node), None)
 
     # ------------------------------------------------------------ #
     # Entry creation and scheduling
@@ -271,7 +326,7 @@ class Evaluation:
             if not StepClaims.claim(node, self):
                 raise BusyStepError(node)
             resolved = self._result if is_root else Outcome()
-            entry = _Entry(self, node, resolved)
+            entry = Entry(node, resolved)
             self._entries[id(node)] = entry
             resolved._add_internal_callback(
                 lambda _outcome, e=entry: self._entry_resolved(e)
@@ -281,14 +336,16 @@ class Evaluation:
                 for dep in dependencies:
                     if isinstance(dep, FutureBase):
                         dep_entry = self._ensure_entry(dep)
+                        self._resolution.add_dependency(entry, dep_entry)
                         entry.dep_sources.append((dep, dep_entry))
                     elif isinstance(dep, concurrent.futures.Future):
-                        plain = self._ensure_plain(dep)
+                        plain = self._resolution.ensure_plain(dep)
                         entry.dep_sources.append((dep, plain))
             except BaseException:
                 entry.state = "settled"
                 if not is_root and not entry.resolved.done():
                     self._commit_cancel_locked(entry.resolved)
+                self._resolution.drop_entry(entry)
                 self._release_claim(entry)
                 raise
             for _dep, source in entry.dep_sources:
@@ -305,31 +362,31 @@ class Evaluation:
             self._activate_entry(entry)
             return entry
 
-    def _on_dependency_done(self, entry):
+    def _on_dependency_done(self, entry) -> None:
         with self._locked():
             if self._closed or entry.state != "waiting":
                 return
             self._activate_entry(entry)
 
-    def _activate_entry(self, entry):
+    def _activate_entry(self, entry) -> None:
         if entry.state != "waiting":
             return
         if self._closed or entry.resolved.done():
             return
         if not all(source.resolved.done() for _dep, source in entry.dep_sources):
             return
+        self._resolution.satisfy_dependencies(entry)
         for _dep, source in entry.dep_sources:
-            outcome = source.resolved
-            if outcome.cancelled():
-                self._cancel_entry(entry, getattr(source, "origin", None))
+            seen = read_future(source.resolved)
+            origin = getattr(source, "origin", None)
+            if seen.kind == "cancelled":
+                self._resolution.cancel_entry(entry, origin)
                 return
-            exc = outcome.exception()
-            if exc is not None:
-                origin = getattr(source, "origin", None)
-                if isinstance(exc, CycleError):
-                    self._fail_entry(entry, exc, origin)
+            if seen.kind == "error":
+                if isinstance(seen.error, CycleError):
+                    self._resolution.fail_entry(entry, seen.error, origin)
                 else:
-                    self._cancel_entry(entry, origin)
+                    self._resolution.cancel_entry(entry, origin)
                 return
 
         if not self.force:
@@ -343,7 +400,7 @@ class Evaluation:
             entry.origin = origin
             entry.state = "settled"
             entry.execution_started = True  # resolution is not cancellable pending work
-            self._resolve_raw_entry(entry)
+            self._resolution.resolve_raw(entry)
             return
 
         execution, generation, raw = entry.node._start_execution()
@@ -358,7 +415,7 @@ class Evaluation:
         raw._add_internal_callback(lambda _outcome, e=entry: self._on_raw_done(e))
         self._submissions.append(entry)
 
-    def _worker_start(self, entry):
+    def _worker_start(self, entry) -> bool:
         with self._locked():
             if (
                 self._closed
@@ -371,7 +428,7 @@ class Evaluation:
             entry.execution_started = True
             return True
 
-    def _run_entry(self, entry):
+    def _run_entry(self, entry) -> None:
         if not self._worker_start(entry):
             return
         execution = entry.execution
@@ -395,7 +452,7 @@ class Evaluation:
     # ------------------------------------------------------------ #
     # Raw outcome and resolution
     # ------------------------------------------------------------ #
-    def _on_raw_done(self, entry):
+    def _on_raw_done(self, entry) -> None:
         with self._locked():
             if entry.state == "settled":
                 return
@@ -405,226 +462,4 @@ class Evaluation:
                 self._commit_cancel_locked(entry.resolved)
                 self._entry_resolved_locked(entry)
                 return
-            self._resolve_raw_entry(entry)
-
-    def _resolve_raw_entry(self, entry):
-        raw = entry.raw
-        if raw is None:
-            self._commit_cancel_locked(entry.resolved)
-            self._entry_resolved_locked(entry)
-            return
-        if raw.cancelled():
-            entry.origin = entry.origin if entry.origin is not None else entry.node.failure_origin
-            self._commit_cancel_locked(entry.resolved)
-            self._entry_resolved_locked(entry)
-            return
-        try:
-            exc = raw.exception()
-            if exc is not None:
-                entry.origin = FailureOrigin(entry.node, exc)
-                self._commit_exception_locked(entry.resolved, exc)
-                self._entry_resolved_locked(entry)
-                return
-            value = raw.result()
-        except BaseException as exc:
-            exc = normalise_exception(exc)
-            entry.origin = FailureOrigin(entry.node, exc)
-            self._commit_exception_locked(entry.resolved, exc)
-            self._entry_resolved_locked(entry)
-            return
-        entry.origin = None
-        self._resolve_value(entry, value, {id(entry.node)})
-
-    def _cancel_entry(self, entry, origin):
-        if entry.state != "waiting":
-            return
-        generation, outcome = entry.node._begin_outcome()
-        entry.raw = outcome
-        entry.generation = generation
-        entry.origin = origin
-        entry.execution_started = True
-        entry.state = "settled"
-        committed = entry.node._commit_cancelled(outcome, generation, origin)
-        if committed is not None:
-            self._deliveries.append(committed)
-        self._commit_cancel_locked(entry.resolved)
-        self._entry_resolved_locked(entry)
-
-    def _fail_entry(self, entry, error, origin):
-        if entry.state != "waiting":
-            return
-        generation, outcome = entry.node._begin_outcome()
-        entry.raw = outcome
-        entry.generation = generation
-        entry.origin = origin
-        entry.execution_started = True
-        entry.state = "settled"
-        committed = entry.node._commit_failure(outcome, generation, error)
-        if committed is not None:
-            self._deliveries.append(committed)
-        self._commit_exception_locked(entry.resolved, error)
-        self._entry_resolved_locked(entry)
-
-    def _resolve_value(self, entry, value, visited):
-        if entry.resolved.done():
-            self._entry_resolved_locked(entry)
-            return
-        if isinstance(value, FutureBase):
-            self._follow_returned_node(entry, value)
-            return
-        if isinstance(value, concurrent.futures.Future):
-            self._follow_returned_plain(entry, value, visited)
-            return
-        self._commit_result_locked(entry.resolved, value)
-        self._entry_resolved_locked(entry)
-
-    def _follow_returned_node(self, entry, target_node):
-        try:
-            target = self._ensure_entry(target_node)
-        except BusyStepError as exc:
-            self._reject(exc)
-            self._commit_cancel_locked(entry.resolved)
-            self._entry_resolved_locked(entry)
-            return
-        except BaseException as exc:
-            self._fail(normalise_exception(exc))
-            self._commit_cancel_locked(entry.resolved)
-            self._entry_resolved_locked(entry)
-            return
-        if self._closed or self._cancelled or self._rejected:
-            self._commit_cancel_locked(entry.resolved)
-            self._entry_resolved_locked(entry)
-            return
-        if not self._add_wait(entry, target):
-            entry.origin = None
-            self._commit_exception_locked(
-                entry.resolved, CycleError("dependency cycle detected")
-            )
-            self._entry_resolved_locked(entry)
-            return
-        if target.resolved.done():
-            self._remove_wait(entry, target)
-            self._propagate_resolution(entry, target)
-            return
-        target.resolved._add_internal_callback(
-            lambda _outcome, e=entry, t=target: self._on_target_resolved(e, t)
-        )
-
-    def _on_target_resolved(self, entry, target):
-        with self._locked():
-            self._remove_wait(entry, target)
-            if entry.resolved.done():
-                return
-            if self._closed or self._cancelled or self._rejected:
-                self._commit_cancel_locked(entry.resolved)
-                self._entry_resolved_locked(entry)
-                return
-            self._propagate_resolution(entry, target)
-
-    def _propagate_resolution(self, entry, target):
-        outcome = target.resolved
-        if outcome.cancelled():
-            entry.origin = getattr(target, "origin", None)
-            self._commit_cancel_locked(entry.resolved)
-            self._entry_resolved_locked(entry)
-            return
-        try:
-            exc = outcome.exception()
-        except BaseException as err:
-            entry.origin = getattr(target, "origin", None)
-            self._commit_exception_locked(entry.resolved, normalise_exception(err))
-            self._entry_resolved_locked(entry)
-            return
-        if exc is not None:
-            entry.origin = getattr(target, "origin", None)
-            self._commit_exception_locked(entry.resolved, exc)
-            self._entry_resolved_locked(entry)
-            return
-        value = outcome.result()
-        self._resolve_value(entry, value, {id(entry.node), id(target.node)})
-
-    def _follow_returned_plain(self, entry, future, visited):
-        key = id(future)
-        if key in visited:
-            entry.origin = None
-            self._commit_exception_locked(
-                entry.resolved, CycleError("dependency cycle detected")
-            )
-            self._entry_resolved_locked(entry)
-            return
-        next_visited = visited | {key}
-
-        def on_done(_completed):
-            with self._locked():
-                if entry.resolved.done():
-                    return
-                if self._closed or self._cancelled or self._rejected:
-                    self._commit_cancel_locked(entry.resolved)
-                    self._entry_resolved_locked(entry)
-                    return
-                if future.cancelled():
-                    entry.origin = None
-                    self._commit_cancel_locked(entry.resolved)
-                    self._entry_resolved_locked(entry)
-                    return
-                try:
-                    exc = future.exception()
-                    if exc is not None:
-                        entry.origin = None
-                        self._commit_exception_locked(entry.resolved, exc)
-                        self._entry_resolved_locked(entry)
-                        return
-                    value = future.result()
-                except BaseException as err:
-                    entry.origin = None
-                    self._commit_exception_locked(
-                        entry.resolved, normalise_exception(err)
-                    )
-                    self._entry_resolved_locked(entry)
-                    return
-                self._resolve_value(entry, value, next_visited)
-
-        future.add_done_callback(on_done)
-
-    # ------------------------------------------------------------ #
-    # Plain future dependencies
-    # ------------------------------------------------------------ #
-    def _ensure_plain(self, future):
-        with self._locked():
-            state = self._plain.get(id(future))
-            if state is not None and state.root_future is future:
-                return state
-            state = _PlainResolution(future)
-            self._plain[id(future)] = state
-        self._follow_plain_chain(future, state.resolved, {id(future)})
-        return state
-
-    def _follow_plain_chain(self, future, resolved, visited):
-        def on_done(_completed):
-            with self._locked():
-                if resolved.done():
-                    return
-                if future.cancelled():
-                    self._commit_cancel_locked(resolved)
-                    return
-                try:
-                    exc = future.exception()
-                    if exc is not None:
-                        self._commit_exception_locked(resolved, exc)
-                        return
-                    value = future.result()
-                except BaseException as err:
-                    self._commit_exception_locked(resolved, normalise_exception(err))
-                    return
-                if isinstance(value, concurrent.futures.Future):
-                    key = id(value)
-                    if key in visited:
-                        self._commit_exception_locked(
-                            resolved, CycleError("dependency cycle detected")
-                        )
-                        return
-                    self._follow_plain_chain(value, resolved, visited | {key})
-                    return
-                self._commit_result_locked(resolved, value)
-
-        future.add_done_callback(on_done)
+            self._resolution.resolve_raw(entry)

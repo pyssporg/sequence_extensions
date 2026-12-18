@@ -23,15 +23,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or cancelled future inputs with `UnavailableInputError`; pool evaluations
   reject a whole evaluation when reaching a step owned by another pool
   evaluation (`BusyStepError`), cancel pending work, let running work finish,
-  and keep settled results; failure origins use the graph surface and live only
-  while the outcome is current; `force=True` reruns a full chain once per
-  evaluation; `clear_state()` blocks stale settlement.
+  and keep settled results; input override/reset invalidates the stored outcome
+  and failure origin (a read before the next run/evaluation raises
+  `RuntimeError`), and `clear_state()` blocks stale settlement; failure origins
+  use the graph surface and live only while the outcome is current; `force=True`
+  reruns a full chain once per evaluation and defers to the next evaluation
+  while its root is busy, leaving the current run unaffected;
+  `RecursiveGraph.shape`/`render`/`to_dict` and `GraphShape.snapshot` honor
+  `dependencies=` for arbitrary nodes.
+- **Internal evaluation restructure.** Per-evaluation scheduling and resolution
+  split into `_internal/evaluation.py`, `_internal/resolution.py`,
+  `_internal/wait_graph.py`, and `_internal/claims.py` over atomic
+  `_internal/state.py`; claims carry release waiters and stale-generation
+  settlements are ignored. No public surface change.
 - **Public `mechanics` removed.** Exception normalisation is private core/flow
   behaviour; container substitution lives privately in flow `gather`; unused
   `ErrorValue` is removed. Flow migrated to public futures surfaces only.
 - **Public surface hardening.** Removed the unused `Evaluation.outcome_for()`
   method; `RecursiveFuture.arguments` and `.dependencies` are now read-only
   snapshots (mutating a returned copy does not affect the step).
+
+### Fixed
+
+- **Busy rejection and plain-future cycles.** Busy rejection reached through
+  returned work releases the triggering step claim; a cycle in plain-future
+  dependency chains surfaces `CycleError` instead of cancelling the dependent.
 
 
 ### Added

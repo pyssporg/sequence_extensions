@@ -2,7 +2,7 @@
 id: INFO-053
 type: info
 title: Futures public interface
-summary: The stable futures surface is seven names — AttemptPolicy, CycleError, Edge, RecursiveFuture, RecursivePool, GraphShape, snapshot — plus the node, policy, pool, mechanics, and shape module paths
+summary: The stable futures surface is 15 names across three public modules — RecursiveFuture, RecursiveGraph, and RecursivePool with helper value types, graph helpers, and errors; the umbrella re-exports three
 date: 2026-12-18
 status: current
 ---
@@ -11,30 +11,28 @@ status: current
 
 ## Purpose
 
-The downstream integrator choosing a futures import uses this node to know which seven names and five module paths are stable API; without it, the `_internal` subpackage and the subclass hooks read as supported surface.
+The downstream integrator choosing a futures import uses this node to know which 15 names and three public modules are stable API; without it, the `_internal` subpackage and private methods read as supported surface.
 
 ---
 
-The futures distribution exposes seven names and five module paths: `node`, `policy`, `pool`, `mechanics`, and `shape`. The package root re-exports the seven names (`packages/futures/src/sequence_extensions/futures/__init__.py:1`); each object module path exports its object; `mechanics` holds the generic future helpers and settlement rule, and `shape` the read-only graph-shape snapshot whose three names are also re-exported from the package root. The child-process attempt machinery (`_internal.process`, `_internal.attempt`) is private; the one front is `RecursiveFuture`. With `_internal` private, the module paths and seven names are the whole public surface. Below, `package` means `sequence_extensions.futures`, `umbrella` the `sequence_extensions` root, and `both` both; a row naming only `package` is package-only. Nothing else is public; the subclass contract is described in (Futures module paths and extension seams) `INFO-055`. Per-method signatures, parameters, returns, and raises are owned by `packages/futures/docs/reference.md:1`; the mechanics behind them are owned by (Futures library mechanics) `INFO-052`. Attempt options and stable error contracts are owned by (Futures attempt options and error contracts) `INFO-054`.
+The futures distribution exposes 15 names across three public modules: `recursive_future.py`, `recursive_graph.py`, and `recursive_pool.py`. The package root re-exports all 15 names (`packages/futures/src/sequence_extensions/futures/__init__.py:1`); each public module exports its own names through `__all__`. `_internal` is private implementation, not surface. Below, `package` means `sequence_extensions.futures`, `umbrella` the `sequence_extensions` root, and `both` both; a row naming only `package` is package-only. Nothing else is public; there is no supported subclass or dispatch hook contract. Module paths are owned by (Futures module paths and extension seams) `INFO-055`, mechanics by (Futures library mechanics) `INFO-052`, and attempt options and error contracts by (Futures attempt options and error contracts) `INFO-054`. Per-method signatures, parameters, returns, and raises are owned by `packages/futures/docs/reference.md:1`.
 
 | Public name | Import paths | Role |
 | --- | --- | --- |
-| `RecursiveFuture` | both | DAG node; exact result, override/reset, graph, attempts, cancel, cause |
-| `RecursivePool` | both | Bounded evaluator; outcome future from `submit`, waits in `result` |
+| `RecursiveFuture` | both | One step: definition, input override/reset, attempts and hooks, direct run, raw outcome, cancellation, failure origin |
+| `RecursiveGraph` | package | Read-only graph view: traversal, dependency map, validation, shape, failure-origin lookup |
+| `RecursivePool` | both | Bounded evaluator: `submit` returns an `Evaluation`; `result` waits |
+| `Evaluation` | package | One evaluation handle: result/exception inspection, done/cancelled, callback, cancel |
 | `AttemptPolicy` | both | Frozen attempt options: timeout, retries, retry_delay, on_attempt |
-| `CycleError` | package | Cyclic declared graph or returned work (`ValueError` subclass) |
+| `GraphShape` | package | Read-only shape snapshot: roots, nodes, edges, dependents, render, to_dict |
 | `Edge` | package | Shape edge (`declared` or `returned`); source depends on or returns target |
-| `GraphShape` | package | Read-only shape; `render()`, `to_dict()`, `dependents` |
-| `snapshot` | package | Alias of `GraphShape.snapshot(roots)` |
-| `RecursiveFuture` static methods | package | `is_dependency`, `iter_postorder`, `dependency_graph` |
-| `node` | package | Direct module path: `RecursiveFuture` |
-| `pool` | package | Direct module path: `RecursivePool` |
-| `policy` | package | Direct module path: `AttemptPolicy` |
-| `mechanics` | package | `TimedRun`, `ErrorValue`, 11 helper names, settlement rule |
-| `shape` | package | Direct module path: `Edge`, `GraphShape`, `snapshot` |
+| `FailureOrigin` | package | Failed step and error behind a cancellation |
+| `snapshot` | package | Alias of `GraphShape.snapshot(roots, dependencies=None)` |
+| `iter_postorder` | package | Deterministic post-order traversal with caller dependency lookup |
+| `dependency_graph` | package | Declared dependency map for reachable future steps |
+| `validate` | package | Declared-cycle check with optional dependency lookup |
+| `CycleError` | package | Cyclic declared graph or returned work (`ValueError` subclass) |
+| `BusyStepError` | package | Step owned by another pool evaluation (`RuntimeError` subclass) |
+| `UnavailableInputError` | package | Direct-run future input not settled (`RuntimeError` subclass) |
 
-The settlement rule stays public on purpose and lives on the `mechanics` module path: a `BaseException` raised by a node body must never cross a future boundary (it must be normalised to an ordinary `Exception` so it can cross), and a future must be settled at most once with the cancellation race swallowed. Two callers need that rule — the graph worker and the flow attempt loop — and the attempt loop cannot reuse the graph settlement there because it adds retries, timeouts, and run-log writes. Its only parameters are a `concurrent.futures.Future` and an exception, and workspace commitments admit a standard artifact at a border (`packages/umbrella/docs/breakdown/00-intent/boundaries-and-library-commitments.md:18`). That wrong split is why it is public, not a convenience. Both helpers are module-level aliases on `mechanics` (internally `Settlement.normalise_exception` and `Settlement.settle_exception`), with no class aliases in its public surface, because their receiver is a `concurrent.futures.Future`, not a graph object; `flow` imports them from `sequence_extensions.futures.mechanics`.
-
-The graph helpers are `RecursiveFuture` static methods — `is_dependency`, `iter_postorder`, `dependency_graph`, `validate` — with no module-level twin, reachable by importing only `RecursiveFuture`. Its public seams are `execute`, settlement, and `cancellation_cause`. Its own `result`/`run`/`execute` are exactly the body result; `run()` executes the body fresh on every call, `result()` reuses the stored outcome, and pool resolution runs through `RecursivePool.submit`/`result`.
-
-`RecursiveFuture.override(**named)`, `RecursiveFuture.reset_override(name)`, and legacy `override_arguments`/`reset_arguments` mutate only stored arguments and dependencies and bump the node's revision; they are independent of pools and execution state, work at any time including during a running evaluation, and reject invalid or reserved names with `TypeError` before mutation. A running attempt finishes with its start snapshot and result; the next evaluation detects the revision and selectively re-runs the changed target plus downstream dependents, reusing settled upstream. An active override persists until replaced or reset; a reset restores the baseline and detaches a future dependency edge. `RecursiveFuture.graph()` renders the shape (`node.py:218`, `node.py:274`). `GraphShape.render()` returns deterministic ASCII and `to_dict()` JSON-friendly data without executing or starting evaluation (`shape.py:94`, `shape.py:128`). Invalidation mechanics belong to (Futures library mechanics) `INFO-052`.
+Surface operations are the documented methods of `RecursiveFuture` (inspection, input override/reset, `clear_state`, `run`, `result`, `exception`, `done`, `cancelled`, `succeeded`, `add_done_callback`, `cancel`, `set_name`, `is_dependency`), `RecursiveGraph` (iteration, `dependency_graph`, `validate`, `shape`, `render`, `to_dict`, `failure_origin`), `RecursivePool` (`submit`, `result`, `close`, context manager), and `Evaluation` (result/exception inspection, done/cancelled, completion callback, `cancel`). `override`, `reset_input`, `override_arguments`, and `reset_arguments` bump revision and invalidate the stored outcome and failure origin; a read before the next run or evaluation raises `RuntimeError`, and the next evaluation reruns only the changed step and its dependents. `RecursiveGraph`, its `shape()`/`render()`/`to_dict()` methods, `GraphShape.snapshot(..., dependencies=...)`, traversal, and validation all accept a caller-supplied dependency lookup for arbitrary nodes. `_internal` modules and private methods are not public API.

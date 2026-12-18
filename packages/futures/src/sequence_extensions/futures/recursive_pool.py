@@ -78,26 +78,15 @@ class RecursivePool:
                 if self._executor is executor:
                     self._executor = None
 
-    def _submit_worker(self, evaluation, entry) -> None:
+    def _dispatch_worker(self, evaluation, entry):
         self.ensure_executor()
-        unavailable = False
-        error = None
         with self._lock:
             if self._shutdown:
-                unavailable = True
-            else:
-                executor = self._executor
-                if executor is None:
-                    unavailable = True
-                else:
-                    try:
-                        executor.submit(evaluation._run_entry, entry)
-                    except BaseException as exc:
-                        error = exc
-        if unavailable:
-            evaluation._submission_failed(entry)
-        elif error is not None:
-            evaluation._submission_failed(entry, error)
+                return None
+            executor = self._executor
+            if executor is None:
+                return None
+            return executor.submit(evaluation._run_entry, entry)
 
     def submit(self, graph_future: RecursiveFuture, *, force=False) -> Evaluation:
         """Start an evaluation for ``graph_future`` and return its handle."""
@@ -106,7 +95,7 @@ class RecursivePool:
                 f"graph_future must be a RecursiveFuture, got {type(graph_future).__name__}"
             )
         validate(graph_future)
-        evaluation = Evaluation(self, graph_future, force=force)
+        evaluation = Evaluation(self._dispatch_worker, graph_future, force=force)
         self._evaluations.add(evaluation)
         with self._lock:
             shutdown = self._shutdown

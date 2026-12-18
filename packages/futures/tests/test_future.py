@@ -618,3 +618,131 @@ def test_process_child_exit_without_result_raises_child_process_error(tmp_path):
     with pytest.raises(ChildProcessError, match="child exited with code"):
         node.run()
     assert marker.exists()
+
+
+def test_post_start_cancel_reports_start_and_end_without_error():
+    # CP-089, CP-068
+    started = threading.Event()
+    release = threading.Event()
+    events = []
+    errors = []
+
+    def slow():
+        started.set()
+        release.wait(5)
+        return "late"
+
+    node = RecursiveFuture(
+        slow,
+        on_start=lambda node: events.append("start"),
+        on_end=lambda node: events.append("end"),
+        on_error=lambda node, exc: errors.append(exc),
+    )
+
+    def target():
+        try:
+            node.run()
+        except concurrent.futures.CancelledError:
+            pass
+
+    worker = threading.Thread(target=target)
+    worker.start()
+    try:
+        assert started.wait(2)
+        assert node.cancel() is True
+    finally:
+        release.set()
+    worker.join(2)
+    assert node.cancelled()
+    assert events == ["start", "end"]
+    assert errors == []
+
+
+def test_repeated_execution_refires_observers():
+    # CP-089
+    events = []
+
+    def body():
+        events.append("body")
+        return 1
+
+    node = RecursiveFuture(
+        body,
+        on_start=lambda node: events.append("start"),
+        on_end=lambda node: events.append("end"),
+        on_error=lambda node, exc: events.append("error"),
+    )
+    assert node.run() == 1
+    assert node.run() == 1
+    assert events == ["start", "body", "end", "start", "body", "end"]
+
+
+def test_all_attempts_timeout_final_failure_is_timeout():
+    # CP-090
+    calls = []
+    reports = []
+    release = threading.Event()
+
+    def slow():
+        calls.append(1)
+        release.wait(5)
+        return "late"
+
+    node = RecursiveFuture(
+        slow,
+        timeout=0.1,
+        retries=1,
+        on_attempt=lambda *args: reports.append(args),
+    )
+    try:
+        with pytest.raises(TimeoutError):
+            node.run()
+    finally:
+        release.set()
+    assert len(calls) == 2
+    assert [report[1] for report in reports] == ["timeout", "timeout"]
+    assert all(isinstance(report[2], TimeoutError) for report in reports)
+    assert isinstance(node.exception(), TimeoutError)
+
+
+def test_cancel_during_retry_delay_ends_wait_without_second_attempt():
+    # CP-090, CP-068
+    calls = []
+    reports = []
+    first_attempt = threading.Event()
+    results = []
+
+    def failing():
+        calls.append(1)
+        raise ValueError("transient")
+
+    def observe(*args):
+        reports.append(args)
+        first_attempt.set()
+
+    node = RecursiveFuture(
+        failing,
+        retries=1,
+        retry_delay=10.0,
+        on_attempt=observe,
+    )
+
+    def target():
+        try:
+            results.append(("value", node.run()))
+        except BaseException as exc:
+            results.append(("error", exc))
+
+    worker = threading.Thread(target=target)
+    worker.start()
+    assert first_attempt.wait(2)
+    started_cancel = time.monotonic()
+    assert node.cancel() is True
+    worker.join(2)
+    elapsed = time.monotonic() - started_cancel
+    assert not worker.is_alive()
+    assert elapsed < 2
+    assert calls == [1]
+    assert [report[1] for report in reports] == ["error"]
+    assert node.cancelled() and node.done()
+    assert isinstance(results[0][1], concurrent.futures.CancelledError)

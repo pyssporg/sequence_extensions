@@ -2,7 +2,7 @@
 id: INFO-051
 type: info
 title: Why futures exists
-summary: A futures library over concurrent.futures so a future can be both an input and an output of another future, a bounded attempt can actually be stopped, and waiting, composition, collecting, and settling arrive ready-made; policy, run identity, and audit stay with the caller
+summary: A futures library over concurrent.futures so a future can be both an input and an output of another future, a bounded attempt can actually be stopped, and waiting, cancellation, composition, and returned-work resolution arrive ready-made; policy, run identity, and audit stay with the caller
 date: 2026-12-18
 status: current
 ---
@@ -17,9 +17,9 @@ The engineer deciding whether to build dependency-ordered or process-bounded wor
 
 `sequence_extensions.futures` exists because `concurrent.futures` leaves the awkward parts of composition to the caller. The standard futures carry a value that will arrive, not a dependency edge between two pieces of work, so a caller who needs one future's result inside another must block on it and loses the ordering. `RecursiveFuture` is the missing wrapper: a future passed as an argument is detected when the graph is evaluated or run, and its result is substituted before the function runs. A `RecursiveFuture` or plain `Future` returned from a function is kept as that node's exact result; when a graph is evaluated, the pool resolves returned `RecursiveFuture` and plain `Future` chains recursively to the final value at the root and for dependency inputs, without occupying a worker. One future is therefore both an input and an output of another future.
 
-The library also covers the mechanics around that composition. It settles a future once and swallows the cancellation race; `process=True` runs one bounded attempt per callable in a child process, so a timeout, retry, or cancel can actually stop the work; and waiting, collecting, settling, and returned-work resolution are the library's concern rather than something every caller re-derives. The dependency-graph future and its pool are one facet of the library, not its whole reason.
+The library also covers the mechanics around that composition. It settles a future once and swallows the cancellation race; `process=True` runs one bounded attempt per callable in a child process, so a timeout, retry, or cancel can actually stop the work; and waiting, cancellation, and returned-work resolution are the library's concern rather than something every caller re-derives. The future, graph, and pool surfaces are one facet of the library, not its whole reason.
 
-The library is the engine's substrate and a product of its own. Scheduling and result resolution live here; the caller keeps policy, run identity, and audit, so the library offers mechanics, not verdicts. A step remains an ordinary Python function, so no workflow model is introduced.
+The library is the engine's substrate and a product of its own; flow is its only runtime consumer and uses only the public surfaces. Scheduling and result resolution live here; the caller keeps policy, run identity, and audit, so the library offers execution primitives, not verdicts. A step remains an ordinary Python function, so no workflow model is introduced.
 
 It refuses three things:
 

@@ -156,35 +156,3 @@ class Outcome:
                 on_commit()
             delivery = self._finish_locked(CANCELLED, None, None)
         return was_running, delivery
-
-    def set_result(self, value) -> bool:
-        delivery = self._commit_result(value)
-        if delivery is None:
-            return False
-        self._deliver(delivery)
-        return True
-
-    def set_exception(self, exc) -> bool:
-        delivery = self._commit_exception(exc)
-        if delivery is None:
-            return False
-        self._deliver(delivery)
-        return True
-
-    def cancel(self) -> bool:
-        """Cancel a pending outcome (not one already running)."""
-        result = self._commit_cancel(only_pending=True)
-        if result is None:
-            return False
-        _was_running, delivery = result
-        self._deliver(delivery)
-        return True
-
-    def force_cancel(self) -> bool:
-        """Cancel a pending or running outcome; settled outcomes are untouched."""
-        result = self._commit_cancel(only_pending=False)
-        if result is None:
-            return False
-        _was_running, delivery = result
-        self._deliver(delivery)
-        return True

@@ -74,10 +74,6 @@ class StepState:
             return False
         return self.outcome_returned_signature == self.returned_signature_locked()
 
-    def outcome_is_current(self) -> bool:
-        with self.lock:
-            return self._outcome_is_current_locked()
-
     def fresh_outcome(self):
         with self.lock:
             if not self._outcome_is_current_locked():

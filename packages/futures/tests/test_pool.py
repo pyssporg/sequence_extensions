@@ -43,14 +43,17 @@ def test_bound_concurrency():
     active = 0
     peak = 0
     lock = threading.Lock()
-    gate = threading.Event()
+    release = threading.Event()
+    at_bound = threading.Event()
 
     def worker():
         nonlocal active, peak
         with lock:
             active += 1
             peak = max(peak, active)
-        gate.wait(0.15)
+            if active == 2:
+                at_bound.set()
+        release.wait(5)
         with lock:
             active -= 1
         return 1
@@ -58,8 +61,14 @@ def test_bound_concurrency():
     nodes = [RecursiveFuture(worker) for _ in range(4)]
     root = RecursiveFuture(lambda *values: sum(values), *nodes)
     with RecursivePool(2) as pool:
-        assert pool.result(root) == 4
-    assert peak <= 2
+        evaluation = pool.submit(root)
+        try:
+            assert at_bound.wait(2)
+            assert peak == 2
+        finally:
+            release.set()
+        assert evaluation.result(timeout=2) == 4
+    assert peak == 2
 
 
 def test_returned_work_resolves_to_final_value_and_shape_records_edge():
@@ -603,3 +612,408 @@ def test_done_callback_reenters_evaluation_and_pool_without_deadlock():
         finally:
             gate.set()
     assert observed == [("self", 7), ("cancel", False), ("inner", 41)]
+
+
+def test_force_while_root_running_is_deferred_and_preserves_first_result():
+    # CP-104, CP-066
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def body():
+        index = len(calls) + 1
+        calls.append(index)
+        if index == 1:
+            started.set()
+            release.wait(5)
+        return index
+
+    root = RecursiveFuture(body).set_name("root")
+    with RecursivePool(2) as pool:
+        try:
+            first = pool.submit(root)
+            assert started.wait(2)
+            forced = pool.submit(root, force=True)
+            assert not forced.done()
+            assert not forced.cancelled()
+            rejected = pool.submit(root)
+            with pytest.raises(BusyStepError):
+                rejected.result(timeout=1)
+            release.set()
+            assert first.result(timeout=2) == 1
+            assert not first.cancelled()
+            assert first.exception() is None
+            assert forced.result(timeout=2) == 2
+            assert calls == [1, 2]
+            assert pool.result(root, timeout=2) == 2
+            assert calls == [1, 2]
+        finally:
+            release.set()
+
+
+def test_repeated_deferred_force_requests_serialize():
+    # CP-104
+    calls = []
+    started = [threading.Event() for _ in range(3)]
+    gates = [threading.Event() for _ in range(3)]
+
+    def body():
+        index = len(calls)
+        calls.append(index + 1)
+        started[index].set()
+        if index < 2:
+            gates[index].wait(5)
+        return index + 1
+
+    root = RecursiveFuture(body).set_name("root")
+    with RecursivePool(2) as pool:
+        try:
+            first = pool.submit(root)
+            assert started[0].wait(2)
+            second = pool.submit(root, force=True)
+            third = pool.submit(root, force=True)
+            assert not second.done() and not third.done()
+            gates[0].set()
+            assert first.result(timeout=2) == 1
+            assert started[1].wait(2)
+            assert not second.done()
+            assert not third.done()
+            gates[1].set()
+            assert second.result(timeout=2) == 2
+            assert third.result(timeout=2) == 3
+            assert calls == [1, 2, 3]
+            assert pool.result(root, timeout=2) == 3
+            assert calls == [1, 2, 3]
+        finally:
+            for gate in gates:
+                gate.set()
+
+
+def test_cancel_deferred_force_evaluation_prevents_rerun():
+    # CP-104, CP-097
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def body():
+        calls.append(1)
+        started.set()
+        release.wait(5)
+        return 1
+
+    root = RecursiveFuture(body).set_name("root")
+    with RecursivePool(2) as pool:
+        try:
+            first = pool.submit(root)
+            assert started.wait(2)
+            deferred = pool.submit(root, force=True)
+            assert not deferred.done()
+            assert deferred.cancel() is True
+            assert deferred.cancel() is False
+            assert deferred.done() and deferred.cancelled()
+            with pytest.raises(concurrent.futures.CancelledError):
+                deferred.result(timeout=1)
+            release.set()
+            assert first.result(timeout=2) == 1
+            assert pool.result(root, timeout=2) == 1
+            assert calls == [1]
+        finally:
+            release.set()
+
+
+def test_mixed_returned_and_declared_cycle_raises_cycle_error_quickly():
+    # CP-098, CP-066
+    holder = []
+    a = RecursiveFuture(lambda: holder[0]).set_name("a")
+    b = RecursiveFuture(lambda value: value, a).set_name("b")
+    holder.append(b)
+    with RecursivePool(2) as pool:
+        with pytest.raises(CycleError):
+            pool.result(a, timeout=1)
+
+    c = RecursiveFuture(lambda value: value, None).set_name("c")
+    d = RecursiveFuture(lambda: c).set_name("d")
+    c.override_arguments(d)
+    with RecursivePool(2) as pool:
+        with pytest.raises(CycleError):
+            pool.result(c, timeout=1)
+
+
+def test_override_and_reset_invalidate_settled_outcome():
+    # CP-091, CP-101
+    node = RecursiveFuture(lambda a, b=2: a + b, 1)
+    assert node.run() == 3
+    assert node.done() and node.result() == 3 and node.exception() is None
+    node.override(a=10)
+    assert node.revision == 1
+    assert not node.done()
+    with pytest.raises(RuntimeError):
+        node.result()
+    with pytest.raises(RuntimeError):
+        node.exception()
+    assert node.run() == 12
+    node.reset_input("a")
+    assert node.revision == 2
+    assert not node.done()
+    with pytest.raises(RuntimeError):
+        node.result()
+    with pytest.raises(RuntimeError):
+        node.exception()
+    assert node.run() == 3
+
+
+def test_override_and_reset_clear_failure_origin():
+    # CP-105, CP-091, CP-101
+    error = ValueError("cause")
+
+    def bad():
+        raise error
+
+    failed = RecursiveFuture(bad).set_name("failed")
+    dependent = RecursiveFuture(
+        lambda value, flag=0: value, failed
+    ).set_name("dependent")
+    with RecursivePool(2) as pool:
+        with pytest.raises(concurrent.futures.CancelledError):
+            pool.result(dependent, timeout=2)
+        assert dependent.cancelled()
+        origin = RecursiveGraph(dependent).failure_origin(dependent)
+        assert origin is not None and origin.step is failed and origin.error is error
+        dependent.override(flag=1)
+        assert dependent.failure_origin is None
+        assert RecursiveGraph(dependent).failure_origin(dependent) is None
+        assert not dependent.done() and not dependent.cancelled()
+        with pytest.raises(RuntimeError):
+            dependent.result()
+        with pytest.raises(RuntimeError):
+            dependent.exception()
+        with pytest.raises(concurrent.futures.CancelledError):
+            pool.result(dependent, timeout=2)
+        assert RecursiveGraph(dependent).failure_origin(dependent) is not None
+        dependent.reset_input("flag")
+        assert dependent.failure_origin is None
+        assert RecursiveGraph(dependent).failure_origin(dependent) is None
+        assert not dependent.done() and not dependent.cancelled()
+        with pytest.raises(RuntimeError):
+            dependent.result()
+
+
+def test_reset_input_reruns_changed_step_and_dependents_only():
+    # CP-092, CP-091
+    calls = []
+
+    def make(label, value):
+        calls.append(label)
+        return value
+
+    source = RecursiveFuture(make, "source", 10).set_name("source")
+    mid = RecursiveFuture(
+        lambda value, offset=0: calls.append("mid") or value + offset, source
+    ).set_name("mid")
+    down = RecursiveFuture(
+        lambda value: calls.append("down") or value * 2, mid
+    ).set_name("down")
+    other = RecursiveFuture(make, "other", "other").set_name("other")
+    root = RecursiveFuture(
+        lambda a, b: calls.append("root") or (a, b), down, other
+    ).set_name("root")
+    with RecursivePool(2) as pool:
+        assert pool.result(root, timeout=2) == (20, "other")
+        calls.clear()
+        mid.override(offset=5)
+        assert not mid.done()
+        with pytest.raises(RuntimeError):
+            mid.result()
+        assert pool.result(root, timeout=2) == (30, "other")
+        assert sorted(calls) == ["down", "mid", "root"]
+        calls.clear()
+        mid.reset_input("offset")
+        assert mid.arguments == {0: source}
+        assert not mid.done()
+        assert pool.result(root, timeout=2) == (20, "other")
+        assert sorted(calls) == ["down", "mid", "root"]
+
+
+def test_running_pool_attempt_keeps_start_inputs_when_overridden():
+    # CP-091, CP-092
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def combine(value, offset=0):
+        calls.append((value, offset))
+        if len(calls) == 1:
+            started.set()
+            release.wait(5)
+        return value + offset
+
+    node = RecursiveFuture(combine, 1).set_name("node")
+    with RecursivePool(2) as pool:
+        try:
+            evaluation = pool.submit(node)
+            assert started.wait(2)
+            node.override(offset=10)
+            assert node.arguments == {0: 1, "offset": 10}
+            release.set()
+            assert evaluation.result(timeout=2) == 1
+            assert not node.done()
+            with pytest.raises(RuntimeError):
+                node.result()
+            assert pool.result(node, timeout=2) == 11
+        finally:
+            release.set()
+    assert calls == [(1, 0), (1, 10)]
+
+
+def test_returned_work_failure_propagates_and_records_failure_origin():
+    # CP-105, CP-076, CP-066
+    error = ValueError("returned boom")
+
+    def bad():
+        raise error
+
+    inner = RecursiveFuture(bad).set_name("inner")
+    outer = RecursiveFuture(lambda: inner).set_name("outer")
+    dependent = RecursiveFuture(lambda value: value, outer).set_name("dependent")
+    with RecursivePool(2) as pool:
+        with pytest.raises(ValueError) as raised:
+            pool.result(outer, timeout=2)
+        assert raised.value is error
+        with pytest.raises(concurrent.futures.CancelledError):
+            pool.result(dependent, timeout=2)
+    origin = RecursiveGraph(dependent).failure_origin(dependent)
+    assert origin is not None
+    assert origin.step is inner
+    assert origin.error is error
+
+
+def test_returned_work_value_is_supplied_as_dependent_input():
+    # CP-066
+    seen = []
+    inner = RecursiveFuture(lambda: 21).set_name("inner")
+    producer = RecursiveFuture(lambda: inner).set_name("producer")
+    consumer = RecursiveFuture(
+        lambda value: seen.append(value) or value * 2, producer
+    ).set_name("consumer")
+    with RecursivePool(2) as pool:
+        assert pool.result(consumer, timeout=2) == 42
+    assert seen == [21]
+
+
+def test_returned_plain_future_resolves_value_chain():
+    # CP-066
+    leaf = concurrent.futures.Future()
+    middle = concurrent.futures.Future()
+    middle.set_result(leaf)
+    node = RecursiveFuture(lambda: middle).set_name("returns_plain")
+    with RecursivePool(1) as pool:
+        evaluation = pool.submit(node)
+        leaf.set_result(41)
+        assert evaluation.result(timeout=2) == 41
+
+
+def test_observers_silent_for_dependency_and_queued_cancellation():
+    # CP-089
+    events = []
+    error = ValueError("dependency failed")
+
+    def bad():
+        raise error
+
+    failed = RecursiveFuture(bad).set_name("failed")
+    dependent = RecursiveFuture(
+        lambda value: value,
+        failed,
+        on_start=lambda node: events.append("dep-start"),
+        on_end=lambda node: events.append("dep-end"),
+        on_error=lambda node, exc: events.append("dep-error"),
+    ).set_name("dependent")
+    with RecursivePool(1) as pool:
+        with pytest.raises(concurrent.futures.CancelledError):
+            pool.result(dependent, timeout=2)
+    assert dependent.cancelled()
+    assert events == []
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def blocker_body():
+        started.set()
+        release.wait(5)
+        return "blocker"
+
+    blocker = RecursiveFuture(blocker_body).set_name("blocker")
+    queued_events = []
+
+    def queued_body():
+        queued_events.append("body")
+        return "queued"
+
+    queued = RecursiveFuture(
+        queued_body,
+        on_start=lambda node: queued_events.append("start"),
+        on_end=lambda node: queued_events.append("end"),
+        on_error=lambda node, exc: queued_events.append("error"),
+    ).set_name("queued")
+    with RecursivePool(1) as pool:
+        try:
+            first = pool.submit(blocker)
+            assert started.wait(2)
+            queued_eval = pool.submit(queued)
+            assert queued_eval.cancel() is True
+            with pytest.raises(concurrent.futures.CancelledError):
+                queued_eval.result(timeout=1)
+            release.set()
+            assert first.result(timeout=2) == "blocker"
+        finally:
+            release.set()
+    assert queued.cancelled()
+    assert queued_events == []
+
+
+def test_cancelling_one_evaluation_leaves_other_evaluations_intact():
+    # CP-097
+    started = threading.Event()
+    release = threading.Event()
+
+    def first_body():
+        started.set()
+        release.wait(5)
+        return "first"
+
+    first_node = RecursiveFuture(first_body).set_name("first")
+    second_calls = []
+
+    def second_body():
+        second_calls.append(1)
+        return "second"
+
+    second_node = RecursiveFuture(second_body).set_name("second")
+    third_calls = []
+
+    def third_body():
+        third_calls.append(1)
+        return "third"
+
+    third_node = RecursiveFuture(third_body).set_name("third")
+    with RecursivePool(1) as pool:
+        try:
+            first = pool.submit(first_node)
+            assert started.wait(2)
+            second = pool.submit(
+                RecursiveFuture(lambda value: value + "!", second_node)
+            )
+            third = pool.submit(third_node)
+            assert second.cancel() is True
+            assert second.done() and second.cancelled()
+            with pytest.raises(concurrent.futures.CancelledError):
+                second.result(timeout=1)
+            assert not third.done()
+            release.set()
+            assert first.result(timeout=2) == "first"
+            assert third.result(timeout=2) == "third"
+        finally:
+            release.set()
+    assert second_node.cancelled() and second_node.done()
+    assert second_calls == []
+    assert third_calls == [1]

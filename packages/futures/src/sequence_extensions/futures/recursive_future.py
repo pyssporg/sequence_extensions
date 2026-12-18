@@ -3,7 +3,7 @@
 import concurrent.futures
 
 from ._internal.arguments import Arguments
-from ._internal.core import FutureBase
+from ._internal.core import FutureBase, function_name
 from ._internal.engine import Execution, run_attempts
 from ._internal.errors import UnavailableInputError
 from ._internal.outcome import normalise_exception
@@ -11,16 +11,6 @@ from ._internal.policy import AttemptPolicy
 from ._internal.state import StepState
 
 __all__ = ["AttemptPolicy", "RecursiveFuture", "UnavailableInputError"]
-
-
-def _function_name(function) -> str:
-    name = getattr(function, "__name__", None)
-    if isinstance(name, str) and name:
-        return name
-    qualname = getattr(function, "__qualname__", None)
-    if isinstance(qualname, str) and qualname:
-        return qualname
-    return type(function).__name__
 
 
 def _safe_hook(callback, *args) -> None:
@@ -88,7 +78,7 @@ class RecursiveFuture(FutureBase):
                 raise TypeError(f"{label} must be callable, got {type(hook).__name__}")
 
         self.function = function
-        self.name = _function_name(function)
+        self.name = function_name(function)
         self._process = bool(process)
         self._policy = resolved_policy
         self._on_start = on_start
@@ -212,9 +202,6 @@ class RecursiveFuture(FutureBase):
     # ------------------------------------------------------------ #
     # Outcome state helpers (delegated to the shared StepState)
     # ------------------------------------------------------------ #
-    def _outcome_is_current(self) -> bool:
-        return self._state.outcome_is_current()
-
     def _fresh_outcome(self):
         return self._state.fresh_outcome()
 

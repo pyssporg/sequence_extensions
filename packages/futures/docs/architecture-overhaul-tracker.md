@@ -156,7 +156,7 @@ No open design decisions remain.
 
 ## Post-Implementation Evaluation
 
-Status: initial overhaul complete and verified; follow-up internal restructure candidates recorded, not started.
+Status: initial overhaul and follow-up internal restructure complete and verified; optional flow bridge extraction remains deferred.
 
 Evidence:
 - Full workspace suite: `612 passed`; engine coverage `91.45%` (target 90%); `ruff check packages tests` clean; `git diff --check` clean.
@@ -188,6 +188,20 @@ Verdict: public surface overhaul succeeded; no further public redesign needed. T
 Steps 1-4 are complete. Step 5 (optional flow bridge extraction) remains deferred. The new edge tests exposed and fixed two cleanup bugs during the batch: returned-work busy rejection leaked the triggering step claim, and plain-future dependency cycles were cancelled instead of surfacing `CycleError`.
 
 Verification: `.venv/bin/python -m pytest -q --disable-warnings --maxfail=5` -> `642 passed, 3 warnings`; coverage run (workspace except GUI) -> `529 passed`, total coverage `92.99%` (target 90%); `.venv/bin/ruff check packages tests` -> `All checks passed!`; `git diff --check` clean; import-direction AST tests pass. Primary docs updated (`packages/futures/docs/reference.md`, `CHANGELOG.md`).
+
+### Solution-Critique Follow-up (2026-12-18)
+
+Accepted recommendations: repair the open contract failures, then re-partition the evaluation internals and align graph/docs evidence. Flow bridge extraction remains deferred; flow scheduler/run-log/verdict ownership stays unchanged.
+
+- [x] **Mixed returned/declared cycles fixed.** Added combined `WaitGraph` edges for declared dependencies and returned-work waits; a mixed cycle now raises `CycleError` before waiting instead of timing out (`_internal/wait_graph.py`, `_internal/resolution.py`).
+- [x] **Deferred force implemented.** A `force=True` submission whose root is owned by another evaluation now waits race-safely for release and runs next, leaving the current run unaffected; non-force busy-step rejection is unchanged (`_internal/claims.py`, `_internal/evaluation.py`, `recursive_pool.py`).
+- [x] **Evaluation core re-partitioned.** Scheduling/claims/locking stay in `_internal/evaluation.py`; unified resolution and origin policy moved to `_internal/resolution.py`; combined wait graph moved to `_internal/wait_graph.py`. Dispatch is injected by the pool, executor futures are observed, and unexpected worker exceptions surface to the evaluation.
+- [x] **Graph view consistency.** `RecursiveGraph` shape/render/to_dict honor `dependencies=` for arbitrary nodes; `iter_postorder` is iterative (deep graph covered).
+- [x] **Dead internal cleanup.** Removed unused `Outcome` mutators, `TimedRun` inspection properties, unused state wrapper, and duplicate `_function_name` helper.
+- [x] **Contracts and release metadata aligned.** CP-091/CP-092 now state invalidation/no-current-result semantics; `reference.md` documents deferred force and graph lookup; stale 02-architecture leaves and indexes now match the three public surfaces; `packages/futures/pyproject.toml` version is `5.0.0`.
+- [x] **Regression/evidence tests expanded.** Futures tests now cover deferred/cancelled/repeated force, mixed cycles, arbitrary-node graph views, deep traversal, input invalidation/selective rerun, returned-work failure/origin/input resolution, observer lifecycle, retry timeout/delay edges, cross-evaluation cancellation, deterministic concurrency, and real failure-origin cancellation clearing.
+
+Verification after follow-up: `.venv/bin/python -m pytest -q --disable-warnings --maxfail=5` -> `662 passed, 3 warnings`; coverage run (workspace except GUI) -> `549 passed`, total coverage `93.49%` (target 90%); `.venv/bin/ruff check packages tests` -> `All checks passed!`; `git diff --check` clean.
 
 ### Non-Goals
 

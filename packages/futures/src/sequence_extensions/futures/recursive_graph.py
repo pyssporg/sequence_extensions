@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass
 from typing import Literal
 
-from ._internal.core import FailureOrigin
+from ._internal.core import FailureOrigin, function_name
 from ._internal.errors import CycleError
 from .recursive_future import RecursiveFuture
 
@@ -27,7 +27,7 @@ __all__ = [
 def _as_roots(roots, dependencies=None) -> tuple:
     if isinstance(roots, RecursiveFuture):
         return (roots,)
-    if dependencies is not None and not hasattr(roots, "__iter__"):
+    if isinstance(roots, (str, bytes)) or not hasattr(roots, "__iter__"):
         return (roots,)
     return tuple(roots)
 
@@ -38,29 +38,48 @@ def iter_postorder(nodes, deps_of, *, visiting=None):
         visiting = set()
     seen = set()
 
-    def visit(node):
+    for node in nodes:
         nid = id(node)
         if nid in visiting:
             raise CycleError("dependency cycle detected")
         if nid in seen:
-            return
+            continue
         visiting.add(nid)
         seen.add(nid)
+        stack = [[node, None]]
         try:
-            for dep in deps_of(node):
-                yield from visit(dep)
-            yield node
+            stack[-1][1] = iter(deps_of(node))
+            while stack:
+                frame = stack[-1]
+                current = frame[0]
+                try:
+                    dep = next(frame[1])
+                except StopIteration:
+                    stack.pop()
+                    try:
+                        yield current
+                    finally:
+                        visiting.discard(id(current))
+                    continue
+                dep_id = id(dep)
+                if dep_id in visiting:
+                    raise CycleError("dependency cycle detected")
+                if dep_id in seen:
+                    continue
+                visiting.add(dep_id)
+                seen.add(dep_id)
+                stack.append([dep, None])
+                stack[-1][1] = iter(deps_of(dep))
         finally:
-            visiting.discard(nid)
-
-    for node in nodes:
-        yield from visit(node)
+            for active, _deps in stack:
+                visiting.discard(id(active))
 
 
 def _default_dependencies(node):
     if isinstance(node, RecursiveFuture):
         return node.declared_dependencies
-    return ()
+    deps = getattr(node, "declared_dependencies", ())
+    return () if deps is None else tuple(deps)
 
 
 def validate(roots, dependencies=None) -> None:
@@ -71,15 +90,11 @@ def validate(roots, dependencies=None) -> None:
         pass
 
 
-def _graph_dependencies(node):
-    return _default_dependencies(node)
-
-
 def dependency_graph(roots):
     """Map reachable future steps to their declared future dependencies."""
     root_nodes = _as_roots(roots)
-    order = iter_postorder(root_nodes, _graph_dependencies)
-    return {node: _graph_dependencies(node) for node in order}
+    order = iter_postorder(root_nodes, _default_dependencies)
+    return {node: _default_dependencies(node) for node in order}
 
 
 @dataclass(frozen=True)
@@ -91,21 +106,27 @@ class Edge:
     kind: Literal["declared", "returned"]
 
 
-def _function_name(function) -> str:
-    name = getattr(function, "__name__", None)
-    if isinstance(name, str) and name:
-        return name
-    qualname = getattr(function, "__qualname__", None)
-    if isinstance(qualname, str) and qualname:
-        return qualname
-    return type(function).__name__
-
-
 def _safe_token(value) -> str:
     text = str(value)
     if text and text.isprintable() and not any(ch.isspace() or ch in '#"\\' for ch in text):
         return text
     return json.dumps(text, ensure_ascii=False)
+
+
+def _node_name(node):
+    name = getattr(node, "name", None)
+    return node if name is None else name
+
+
+def _node_function_name(node) -> str:
+    function = getattr(node, "function", None)
+    if function is None:
+        return type(node).__name__
+    return function_name(function)
+
+
+def _returned_dependency(node):
+    return getattr(node, "returned_dependency", None)
 
 
 @dataclass(frozen=True)
@@ -134,8 +155,8 @@ class GraphShape:
             "nodes": [
                 {
                     "index": position,
-                    "name": str(node.name),
-                    "function": _function_name(node.function),
+                    "name": str(_node_name(node)),
+                    "function": _node_function_name(node),
                 }
                 for position, node in enumerate(self.nodes)
             ],
@@ -154,11 +175,11 @@ class GraphShape:
         root_ids = {id(root) for root in self.roots}
         name_counts = {}
         for node in self.nodes:
-            name = str(node.name)
+            name = str(_node_name(node))
             name_counts[name] = name_counts.get(name, 0) + 1
 
         def endpoint(node) -> str:
-            name = str(node.name)
+            name = str(_node_name(node))
             token = _safe_token(name)
             if name_counts[name] > 1:
                 return f"{token}#{index_of[id(node)]}"
@@ -168,8 +189,8 @@ class GraphShape:
         if not self.nodes:
             lines.append("  (none)")
         for position, node in enumerate(self.nodes):
-            name_token = _safe_token(node.name)
-            function_token = _safe_token(_function_name(node.function))
+            name_token = _safe_token(_node_name(node))
+            function_token = _safe_token(_node_function_name(node))
             marker = " [root]" if id(node) in root_ids else ""
             lines.append(f"  [{position}] {name_token} ({function_token}){marker}")
         lines.append("edges:")
@@ -180,23 +201,39 @@ class GraphShape:
         return "\n".join(lines)
 
     @staticmethod
-    def _successors(node):
-        deps = node.declared_dependencies
-        returned = node.returned_dependency
-        if isinstance(returned, RecursiveFuture):
+    def _successors(node, deps_of=None):
+        if deps_of is None:
+            deps_of = _default_dependencies
+        deps = tuple(deps_of(node) or ())
+        returned = _returned_dependency(node)
+        if returned is not None:
             return deps + (returned,)
         return deps
 
     @staticmethod
-    def snapshot(roots) -> "GraphShape":
-        root_nodes = _as_roots(roots)
-        nodes = tuple(iter_postorder(root_nodes, GraphShape._successors))
+    def snapshot(roots, dependencies=None) -> "GraphShape":
+        deps_of = _default_dependencies if dependencies is None else dependencies
+        declared = {}
+
+        def cached_deps(node):
+            key = id(node)
+            if key not in declared:
+                declared[key] = tuple(deps_of(node) or ())
+            return declared[key]
+
+        root_nodes = _as_roots(roots, dependencies)
+        nodes = tuple(
+            iter_postorder(
+                root_nodes,
+                lambda node: GraphShape._successors(node, cached_deps),
+            )
+        )
         edges = []
         for node in nodes:
-            for dep in node.declared_dependencies:
+            for dep in cached_deps(node):
                 edges.append(Edge(node, dep, "declared"))
-            returned = node.returned_dependency
-            if isinstance(returned, RecursiveFuture):
+            returned = _returned_dependency(node)
+            if returned is not None:
                 edges.append(Edge(node, returned, "returned"))
         return GraphShape(root_nodes, nodes, tuple(edges))
 
@@ -234,7 +271,7 @@ class RecursiveGraph:
         return self
 
     def shape(self) -> GraphShape:
-        return GraphShape.snapshot(self.roots)
+        return GraphShape.snapshot(self.roots, dependencies=self._dependencies)
 
     def render(self) -> str:
         return self.shape().render()
