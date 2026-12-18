@@ -5,6 +5,8 @@ from __future__ import annotations
 import inspect
 import math
 
+from ..policy import POLICY_KEYS, POLICY_RULES
+
 DEFAULT_LOG_DIR = "runs"
 DEFAULT_MAX_WORKERS = 16
 
@@ -58,14 +60,33 @@ class OptionChecks:
 
     @staticmethod
     def validate_node_policy(retries=UNSET, retry_delay_seconds=UNSET, timeout=UNSET) -> None:
-        if retries is not UNSET:
-            OptionChecks.check_int(retries, "retries", minimum=0)
-        if retry_delay_seconds is not UNSET:
-            OptionChecks.check_number(retry_delay_seconds, "retry_delay_seconds", minimum=0)
-        if timeout is not UNSET and timeout is not None:
-            OptionChecks.check_number(timeout, "timeout")
-            if timeout <= 0:
-                raise ValueError(f"timeout must be > 0, got {timeout}")
+        values = {
+            "retries": retries,
+            "retry_delay_seconds": retry_delay_seconds,
+            "timeout": timeout,
+        }
+        for field in POLICY_KEYS:
+            value = values[field]
+            if value is UNSET:
+                continue
+            rule = POLICY_RULES[field]
+            if value is None and rule.get("nullable"):
+                continue
+            if rule["type"] == "integer":
+                OptionChecks.check_int(value, field, minimum=rule.get("minimum"))
+            else:
+                OptionChecks.check_number(value, field, minimum=rule.get("minimum"))
+                if "exclusive_minimum" in rule and value <= rule["exclusive_minimum"]:
+                    raise ValueError(
+                        f"{field} must be > {rule['exclusive_minimum']}, got {value}"
+                    )
+
+    @staticmethod
+    def try_signature(fn):
+        try:
+            return inspect.signature(fn)
+        except (TypeError, ValueError):
+            return None
 
     @staticmethod
     def signature_parameters(sig) -> list[tuple[str, inspect.Parameter, str]]:

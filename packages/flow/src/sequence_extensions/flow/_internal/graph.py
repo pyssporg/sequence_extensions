@@ -2,15 +2,10 @@
 
 from __future__ import annotations
 
-import inspect
-
 from .config.context import Context
-from .config.options import UNSET
-from .params import Params
-
-
-class PlanError(ValueError):
-    """A plan entry conflicts with the code-bound graph shape."""
+from .containers import walk_containers
+from .execution.outcome import ChildResult
+from .node_policy import NodePolicy
 
 
 class GraphNodes:
@@ -62,71 +57,33 @@ class GraphNodes:
 
     @staticmethod
     def substitute_refs(value):
-        if isinstance(value, FlowNode):
-            refs = [value]
-            if value._has_value:
-                return value._value, True, refs
-            return None, False, refs
-        if isinstance(value, list):
-            out = []
-            refs = []
-            complete = True
-            for item in value:
-                resolved, ok, sub_refs = GraphNodes.substitute_refs(item)
-                refs.extend(sub_refs)
-                if not ok:
-                    complete = False
-                out.append(resolved)
-            return out, complete, GraphNodes.unique_node_list(refs)
-        if isinstance(value, tuple):
-            out = []
-            refs = []
-            complete = True
-            for item in value:
-                resolved, ok, sub_refs = GraphNodes.substitute_refs(item)
-                refs.extend(sub_refs)
-                if not ok:
-                    complete = False
-                out.append(resolved)
-            if hasattr(value, "_fields"):
-                rebuilt = type(value)(*out)
-            else:
-                try:
-                    rebuilt = type(value)(out)
-                except Exception:
-                    rebuilt = tuple(out)
-            return rebuilt, complete, GraphNodes.unique_node_list(refs)
-        if isinstance(value, dict):
-            out = {}
-            refs = []
-            complete = True
-            for key, item in value.items():
-                resolved, ok, sub_refs = GraphNodes.substitute_refs(item)
-                refs.extend(sub_refs)
-                if not ok:
-                    complete = False
-                out[key] = resolved
-            return out, complete, GraphNodes.unique_node_list(refs)
-        if isinstance(value, (set, frozenset)):
-            out = []
-            refs = []
-            complete = True
-            for item in value:
-                resolved, ok, sub_refs = GraphNodes.substitute_refs(item)
-                refs.extend(sub_refs)
-                if not ok:
-                    complete = False
-                out.append(resolved)
-            try:
-                rebuilt = type(value)(out)
-            except Exception:
-                rebuilt = set(out)
-            return rebuilt, complete, GraphNodes.unique_node_list(refs)
-        return value, True, []
+        refs = []
+        complete = True
+
+        def leaf(item):
+            nonlocal complete
+            if isinstance(item, FlowNode):
+                refs.append(item)
+                if item._has_value:
+                    return item._value
+                complete = False
+                return None
+            return item
+
+        resolved = walk_containers(
+            value,
+            leaf=leaf,
+            is_leaf=lambda item: isinstance(item, FlowNode),
+            mapping_types=(dict,),
+            set_fallback=True,
+        )
+        return resolved, complete, GraphNodes.unique_node_list(refs)
 
 
 class FlowNode:
     """One node occurrence in a :class:`FlowGraph`."""
+
+    is_flow_node = True
 
     def __init__(
         self,
@@ -168,9 +125,6 @@ class FlowNode:
         self._runtime_param_values = {}
         self._gather_template = None
         self._gather_deps = []
-        # per-operation execution cache
-        self._pass_obj = None
-        self._pass_future = None
 
     def __repr__(self):
         return (
@@ -204,12 +158,7 @@ class FlowNode:
 
     @property
     def policy(self):
-        values, _sources = self.effective_policy()
-        return {
-            "retries": int(values["retries"]),
-            "retry_delay_seconds": float(values["retry_delay_seconds"]),
-            "timeout": None if values["timeout"] is None else float(values["timeout"]),
-        }
+        return NodePolicy.public_values(self)
 
     @property
     def auto_resolve(self):
@@ -230,15 +179,17 @@ class FlowNode:
         return self._provisional
 
     def result(self):
-        from .config.context import Context
-
         message = (
             "blocked on an incomplete future inside a node body; return the future "
             "instead (or submit a dependent node)"
         )
+        ctx = Context.current_context()
+        pass_ = ctx.pass_obj if ctx is not None else None
+        future = None
         completion = None
-        if self._pass_future is not None and self._pass_obj is not None:
-            completion_for = getattr(self._pass_obj, "completion_for", None)
+        if pass_ is not None:
+            future = pass_.future_for(self)
+            completion_for = getattr(pass_, "completion_for", None)
             if callable(completion_for):
                 completion = completion_for(self)
         if Context.in_node_body():
@@ -247,15 +198,13 @@ class FlowNode:
             if not self._has_value:
                 raise RuntimeError(message)
         if completion is not None:
-            from .execution.process import ChildResult
-
             return ChildResult.unwrap(completion.result())
         if self._has_value:
             return self._value
-        if self._pass_future is not None:
-            from .execution.process import ChildResult
-
-            return ChildResult.unwrap(self._pass_future.result())
+        if future is not None:
+            return ChildResult.unwrap(future.result())
+        if self._error is not None:
+            raise self._error
         raise RuntimeError(f"node {self.name!r} has no value yet; resolve or run the graph first")
 
     def __iter__(self):
@@ -282,25 +231,7 @@ class FlowNode:
         return (self._name, self._path, self._instance)
 
     def effective_policy(self):
-        defaults = {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None}
-        values = {}
-        sources = {}
-        for field in ("retries", "retry_delay_seconds", "timeout"):
-            if field in self._override_policy:
-                values[field] = self._override_policy[field]
-                sources[field] = "code"
-            elif self._plan_policy is not None:
-                values[field] = self._plan_policy.get(field, defaults[field])
-                sources[field] = "plan"
-            else:
-                raw = self._declared_policy.get(field, UNSET)
-                if raw is not UNSET:
-                    values[field] = raw
-                    sources[field] = "node"
-                else:
-                    values[field] = defaults[field]
-                    sources[field] = "builtin"
-        return values, sources
+        return NodePolicy.effective(self)
 
     def _spec(self, name):
         for spec in self._specs:
@@ -344,129 +275,10 @@ class FlowNode:
         self._has_value = False
         self._provisional = False
         self._error = None
-        self._pass_obj = None
-        self._pass_future = None
-
-    def build_execution_call(self, resolve_dependency):
-        """Build (args, kwargs) using current parameter values and dependencies."""
-        args = []
-        kwargs = {}
-        specs = {spec.name: spec for spec in self._specs}
-        if self._kind == "gather":
-            args.append(self._gather_template)
-            for dep in self._gather_deps:
-                args.append(resolve_dependency(dep) if isinstance(dep, FlowNode) else dep)
-            return args, kwargs
-
-        for index, raw in enumerate(self._call_args):
-            pname = self._layout[index] if index < len(self._layout) else None
-            if pname is not None and pname in specs:
-                spec = specs[pname]
-                if spec.dependency is not None:
-                    value = resolve_dependency(spec.dependency)
-                elif spec.has_value:
-                    value = spec.value
-                else:
-                    value = raw
-                args.append(value)
-            else:
-                if isinstance(raw, FlowNode):
-                    args.append(resolve_dependency(raw))
-                else:
-                    args.append(raw)
-        for key, raw in self._call_kwargs.items():
-            spec = specs.get(key)
-            if spec is not None:
-                if spec.dependency is not None:
-                    value = resolve_dependency(spec.dependency)
-                elif spec.has_value:
-                    value = spec.value
-                else:
-                    value = raw
-                kwargs[key] = value
-            else:
-                kwargs[key] = resolve_dependency(raw) if isinstance(raw, FlowNode) else raw
-        layout_names = {name for name in self._layout if name is not None}
-        for spec in self._specs:
-            if spec.name in self._call_kwargs:
-                continue
-            if spec.name in layout_names:
-                continue
-            if spec.dependency is not None:
-                kwargs[spec.name] = resolve_dependency(spec.dependency)
-            elif (spec.overridden or spec.plan_bound) and spec.has_value:
-                kwargs[spec.name] = spec.value
-        return args, kwargs
-
-    def runtime_args_map(self, args, kwargs):
-        fn = getattr(self._function, "fn", None)
-        if fn is None:
-            return {}
-        try:
-            sig = inspect.signature(fn)
-            bound = sig.bind_partial(*args, **kwargs)
-        except (TypeError, ValueError):
-            return {}
-        return dict(bound.arguments)
-
-    def resubmit(self, nf, args, kwargs, *, parent_attempt=None):
-        new_specs, layout, _bound = Params.build_param_specs(nf, args, kwargs)
-        old_by_name = {spec.name: spec for spec in self._specs}
-        merged = []
-        for spec in new_specs:
-            old = old_by_name.get(spec.name)
-            if old is not None:
-                if old.overridden:
-                    spec.value = old.value
-                    spec.base = old.base
-                    spec.has_value = old.has_value
-                    spec.overridden = True
-                elif old.plan_bound:
-                    spec.value = old.value
-                    spec.base = old.base
-                    spec.has_value = old.has_value
-                    spec.plan_bound = True
-            merged.append(spec)
-        self._specs = merged
-        self._call_args = tuple(args)
-        self._call_kwargs = dict(kwargs)
-        self._layout = layout
-        self._function = nf
-        if parent_attempt is not None:
-            self._parent_attempt = parent_attempt
-
-    def apply_plan_entry(self, entry):
-        self._auto_resolve = bool(entry["auto_resolve"])
-        self._plan_policy = {
-            "retries": entry["policy"]["retries"],
-            "retry_delay_seconds": entry["policy"]["retry_delay_seconds"],
-            "timeout": entry["policy"]["timeout"],
-        }
-        params = {p["name"]: p for p in entry.get("params", ())}
-        if self._kind == "gather":
-            return
-        for spec in self._specs:
-            entry_param = params.get(spec.name)
-            if entry_param is None:
-                continue
-            if spec.dependency is not None:
-                continue
-            if "value" in entry_param:
-                value = entry_param["value"]
-                if spec.read_only and spec.has_value and value != spec.value:
-                    raise PlanError(
-                        f"parameter {spec.name!r} on node {self.name!r} is read-only: "
-                        f"{spec.reason or 'bound in code'}"
-                    )
-                if not spec.read_only:
-                    spec.value = value
-                    spec.base = value
-                    spec.has_value = True
-                    spec.plan_bound = True
 
 
 class FlowGraph:
-    """Nodes, edges, policy, auto_resolve, records, and blocked frontier."""
+    """Nodes, edges, auto_resolve, records, and blocked frontier."""
 
     def __init__(self, root):
         self._root = root
@@ -474,8 +286,6 @@ class FlowGraph:
         self._by_identity = {}
         if root is not None:
             self._by_identity[root.identity_key()] = root
-        self._plan_entries = {}
-        self._plan_applied = set()
         self._records: list[dict] = []
 
     # ------------------------------------------------------------ #
@@ -519,97 +329,18 @@ class FlowGraph:
         return out
 
     # ------------------------------------------------------------ #
-    # Graph construction helpers
+    # Graph storage helpers
     # ------------------------------------------------------------ #
     def set_records(self, records):
         self._records = list(records)
 
-    def apply_plan_if_pending(self, node):
-        key = node.identity_key()
-        entry = self._plan_entries.get(key)
-        if entry is not None and key not in self._plan_applied:
-            node.apply_plan_entry(entry)
-            self._plan_applied.add(key)
-
     def add_node(self, node):
         self.nodes.append(node)
         self._by_identity[node.identity_key()] = node
-        self.apply_plan_if_pending(node)
         return node
 
-    def next_instance(self, name, path, ctx):
-        frame = Context.current_frame()
-        if frame is None:
-            frame = {}
-            ctx.frames.append(frame)
-        key = (name, tuple(path))
-        count = frame.get(key, 0) + 1
-        frame[key] = count
-        return count
-
-    def submit_node(self, nf, args, kwargs, ctx):
-        parent_path = Context.current_node_path()
-        path = parent_path + (nf.name,)
-        instance = self.next_instance(nf.name, path, ctx)
-        key = (nf.name, path, instance)
-        existing = self._by_identity.get(key)
-        if existing is not None:
-            existing.resubmit(
-                nf,
-                args,
-                kwargs,
-                parent_attempt=Context.current_node_attempt(),
-            )
-            self.apply_plan_if_pending(existing)
-            existing.clear_value()
-            return existing
-
-        specs, layout, _bound = Params.build_param_specs(nf, args, kwargs)
-        node = FlowNode(
-            self,
-            name=nf.name,
-            path=path,
-            instance=instance,
-            kind="node",
-            function=nf,
-            specs=specs,
-            args=args,
-            kwargs=kwargs,
-            layout=layout,
-            auto_resolve=bool(getattr(nf, "auto_resolve", False)),
-            declared_policy=Params._declared_policy(nf),
-        )
-        node._parent_attempt = Context.current_node_attempt()
-        return self.add_node(node)
-
-    def gather_node(self, template, deps, ctx):
-        parent_path = Context.current_node_path()
-        path = parent_path + ("gather",)
-        instance = self.next_instance("gather", path, ctx)
-        key = ("gather", path, instance)
-        existing = self._by_identity.get(key)
-        if existing is not None:
-            existing._gather_template = template
-            existing._gather_deps = list(deps)
-            existing.clear_value()
-            return existing
-        node = FlowNode(
-            self,
-            name="gather",
-            path=path,
-            instance=instance,
-            kind="gather",
-            function=None,
-            specs=[],
-            args=(),
-            kwargs={},
-            layout=(),
-            auto_resolve=False,
-        )
-        node._gather_template = template
-        node._gather_deps = list(deps)
-        node._parent_attempt = Context.current_node_attempt()
-        return self.add_node(node)
+    def node_by_identity(self, key):
+        return self._by_identity.get(key)
 
     def lookup_target_node(self, target):
         if target is None:

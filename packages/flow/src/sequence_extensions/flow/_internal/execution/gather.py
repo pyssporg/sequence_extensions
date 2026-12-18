@@ -6,7 +6,8 @@ import concurrent.futures
 from collections.abc import Mapping
 
 from ..config.context import Context
-from ..graph import FlowNode
+from ..containers import walk_containers
+from ..planning.resolution import NodeResolver
 from .container_substitute import resolve_containers
 
 MAX_CONTAINER_DEPTH = 200
@@ -29,14 +30,34 @@ class Slot:
 make_slot = Slot.make_slot
 
 
+class _GatherGuard:
+    __slots__ = ("seen",)
+
+    def __init__(self, seen):
+        self.seen = seen
+
+    def enter(self, value, depth):
+        self.seen, marker = Gather.enter_gather(value, self.seen, depth)
+        return marker
+
+    def exit(self, marker):
+        self.seen.discard(marker)
+
+
 class Gather:
     """Plan, fill, and submit ``gather`` containers of dependencies."""
+
+    @staticmethod
+    def is_flow_node(value) -> bool:
+        return bool(getattr(value, "is_flow_node", False))
 
     @staticmethod
     def is_dependency(value) -> bool:
         from sequence_extensions.futures import RecursiveFuture
 
-        return isinstance(value, (FlowNode, RecursiveFuture, concurrent.futures.Future))
+        return Gather.is_flow_node(value) or isinstance(
+            value, (RecursiveFuture, concurrent.futures.Future)
+        )
 
     @staticmethod
     def contains_dependency(value, seen=None, _depth: int = 0) -> bool:
@@ -84,49 +105,19 @@ class Gather:
 
     @staticmethod
     def scan_template(value, items, seen=None, _depth: int = 0):
-        if Gather.is_dependency(value):
-            items.append(value)
-            return Slot(len(items) - 1)
-        if isinstance(value, Mapping):
-            seen, marker = Gather.enter_gather(value, seen, _depth)
-            try:
-                return {
-                    key: Gather.scan_template(item, items, seen, _depth + 1)
-                    for key, item in value.items()
-                }
-            finally:
-                seen.discard(marker)
-        if isinstance(value, list):
-            seen, marker = Gather.enter_gather(value, seen, _depth)
-            try:
-                return [
-                    Gather.scan_template(item, items, seen, _depth + 1) for item in value
-                ]
-            finally:
-                seen.discard(marker)
-        if isinstance(value, tuple):
-            seen, marker = Gather.enter_gather(value, seen, _depth)
-            try:
-                planned = [
-                    Gather.scan_template(item, items, seen, _depth + 1) for item in value
-                ]
-            finally:
-                seen.discard(marker)
-            if hasattr(value, "_fields"):
-                return type(value)(*planned)
-            try:
-                return type(value)(planned)
-            except Exception:
-                return tuple(planned)
-        if isinstance(value, (set, frozenset)):
-            seen, marker = Gather.enter_gather(value, seen, _depth)
-            try:
-                return type(value)(
-                    Gather.scan_template(item, items, seen, _depth + 1) for item in value
-                )
-            finally:
-                seen.discard(marker)
-        return value
+        def leaf(item):
+            if Gather.is_dependency(item):
+                items.append(item)
+                return Slot(len(items) - 1)
+            return item
+
+        return walk_containers(
+            value,
+            leaf=leaf,
+            is_leaf=Gather.is_dependency,
+            guard=_GatherGuard(seen),
+            start_depth=_depth,
+        )
 
     @staticmethod
     def fill(template, values):
@@ -149,7 +140,7 @@ class Gather:
                 value = list(value)
             deps = []
             template = Gather.scan_template(value, deps)
-        node = ctx.graph.gather_node(template, deps, ctx)
+        node = NodeResolver.gather_node(ctx.graph, template, deps, ctx)
         ctx.executor.on_submitted(node, ctx)
         return node
 

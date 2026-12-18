@@ -11,6 +11,7 @@ from sequence_extensions.flow import FlowExecutor, FlowGraph, FlowNode, gather, 
 from sequence_extensions.flow._internal.config.context import Context
 from sequence_extensions.flow._internal.graph import GraphNodes
 from sequence_extensions.flow._internal.params import ParamSpec
+from sequence_extensions.flow._internal.planning.resolution import NodeResolver
 from sequence_extensions.futures import CycleError
 
 
@@ -336,7 +337,7 @@ def test_plan_missing_node_param_and_read_only_value_refusal():
         assert x_param["read_only"] is True
         x_param["value"] = 9
         with pytest.raises(ValueError, match="read-only"):
-            graph.find("leaf").apply_plan_entry(entry)
+            NodeResolver.apply_plan_entry(graph.find("leaf"), entry)
 
 
 def test_construct_plan_read_only_override_refused_before_run():

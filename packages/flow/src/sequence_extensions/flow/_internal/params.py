@@ -6,6 +6,7 @@ import inspect
 
 from .config.context import Context
 from .config.options import UNSET, OptionChecks
+from .policy import POLICY_KEYS
 
 
 class ParamSpec:
@@ -69,12 +70,9 @@ class Params:
 
     @staticmethod
     def build_param_specs(nf, args, kwargs):
-        from .graph import FlowNode
-
         target = getattr(nf, "fn", nf)
-        try:
-            sig = inspect.signature(target)
-        except (TypeError, ValueError):
+        sig = OptionChecks.try_signature(target)
+        if sig is None:
             return [], [], {}
         infos = OptionChecks.signature_parameters(sig)
         try:
@@ -89,7 +87,7 @@ class Params:
             has_default = p.default is not inspect.Parameter.empty
             if supplied:
                 value = bound_args[name]
-                if isinstance(value, FlowNode):
+                if getattr(value, "is_flow_node", False):
                     spec = ParamSpec(
                         name,
                         ann,
@@ -163,8 +161,101 @@ class Params:
 
     @staticmethod
     def _declared_policy(nf):
-        return {
-            "retries": getattr(nf, "retries", UNSET),
-            "retry_delay_seconds": getattr(nf, "retry_delay_seconds", UNSET),
-            "timeout": getattr(nf, "timeout", UNSET),
-        }
+        return {field: getattr(nf, field, UNSET) for field in POLICY_KEYS}
+
+    @staticmethod
+    def build_execution_call(node, resolve_dependency):
+        """Build (args, kwargs) using current parameter values and dependencies."""
+        args = []
+        kwargs = {}
+        specs = {spec.name: spec for spec in node._specs}
+        if node._kind == "gather":
+            args.append(node._gather_template)
+            for dep in node._gather_deps:
+                args.append(
+                    resolve_dependency(dep) if getattr(dep, "is_flow_node", False) else dep
+                )
+            return args, kwargs
+
+        for index, raw in enumerate(node._call_args):
+            pname = node._layout[index] if index < len(node._layout) else None
+            if pname is not None and pname in specs:
+                spec = specs[pname]
+                if spec.dependency is not None:
+                    value = resolve_dependency(spec.dependency)
+                elif spec.has_value:
+                    value = spec.value
+                else:
+                    value = raw
+                args.append(value)
+            else:
+                if getattr(raw, "is_flow_node", False):
+                    args.append(resolve_dependency(raw))
+                else:
+                    args.append(raw)
+        for key, raw in node._call_kwargs.items():
+            spec = specs.get(key)
+            if spec is not None:
+                if spec.dependency is not None:
+                    value = resolve_dependency(spec.dependency)
+                elif spec.has_value:
+                    value = spec.value
+                else:
+                    value = raw
+                kwargs[key] = value
+            else:
+                kwargs[key] = (
+                    resolve_dependency(raw) if getattr(raw, "is_flow_node", False) else raw
+                )
+        layout_names = {name for name in node._layout if name is not None}
+        for spec in node._specs:
+            if spec.name in node._call_kwargs:
+                continue
+            if spec.name in layout_names:
+                continue
+            if spec.dependency is not None:
+                kwargs[spec.name] = resolve_dependency(spec.dependency)
+            elif (spec.overridden or spec.plan_bound) and spec.has_value:
+                kwargs[spec.name] = spec.value
+        return args, kwargs
+
+    @staticmethod
+    def runtime_args_map(node, args, kwargs):
+        fn = getattr(node._function, "fn", None)
+        if fn is None:
+            return {}
+        sig = OptionChecks.try_signature(fn)
+        if sig is None:
+            return {}
+        try:
+            bound = sig.bind_partial(*args, **kwargs)
+        except (TypeError, ValueError):
+            return {}
+        return dict(bound.arguments)
+
+    @staticmethod
+    def resubmit(node, nf, args, kwargs, *, parent_attempt=None):
+        new_specs, layout, _bound = Params.build_param_specs(nf, args, kwargs)
+        old_by_name = {spec.name: spec for spec in node._specs}
+        merged = []
+        for spec in new_specs:
+            old = old_by_name.get(spec.name)
+            if old is not None:
+                if old.overridden:
+                    spec.value = old.value
+                    spec.base = old.base
+                    spec.has_value = old.has_value
+                    spec.overridden = True
+                elif old.plan_bound:
+                    spec.value = old.value
+                    spec.base = old.base
+                    spec.has_value = old.has_value
+                    spec.plan_bound = True
+            merged.append(spec)
+        node._specs = merged
+        node._call_args = tuple(args)
+        node._call_kwargs = dict(kwargs)
+        node._layout = layout
+        node._function = nf
+        if parent_attempt is not None:
+            node._parent_attempt = parent_attempt

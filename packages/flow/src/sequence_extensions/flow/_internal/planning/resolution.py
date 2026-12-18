@@ -1,0 +1,245 @@
+"""Plan, parameter, and policy driven graph operations outside the graph model."""
+
+from __future__ import annotations
+
+import weakref
+
+from ..config.context import Context
+from ..config.options import UNSET, OptionChecks
+from ..graph import FlowNode
+from ..params import Params
+from ..policy import POLICY_KEYS
+
+
+class PlanError(ValueError):
+    """A plan entry conflicts with the code-bound graph shape."""
+
+
+class _PlanOverlay:
+    __slots__ = ("entries", "applied")
+
+    def __init__(self):
+        self.entries = {}
+        self.applied = set()
+
+
+_PLAN_OVERLAYS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+class NodeResolver:
+    """Build, resubmit, override, and plan-resolve nodes against a graph."""
+
+    @staticmethod
+    def _overlay(graph):
+        overlay = _PLAN_OVERLAYS.get(graph)
+        if overlay is None:
+            overlay = _PlanOverlay()
+            _PLAN_OVERLAYS[graph] = overlay
+        return overlay
+
+    @staticmethod
+    def register_plan_entries(graph, entries):
+        overlay = NodeResolver._overlay(graph)
+        for entry in entries:
+            key = (entry["name"], tuple(entry["path"]), entry["instance"])
+            overlay.entries[key] = entry
+
+    @staticmethod
+    def apply_plan_if_pending(graph, node):
+        overlay = _PLAN_OVERLAYS.get(graph)
+        if overlay is None:
+            return
+        key = node.identity_key()
+        entry = overlay.entries.get(key)
+        if entry is not None and key not in overlay.applied:
+            NodeResolver.apply_plan_entry(node, entry)
+            overlay.applied.add(key)
+
+    @staticmethod
+    def apply_plan_entry(node, entry):
+        node._auto_resolve = bool(entry["auto_resolve"])
+        node._plan_policy = {field: entry["policy"][field] for field in POLICY_KEYS}
+        params = {p["name"]: p for p in entry.get("params", ())}
+        if node._kind == "gather":
+            return
+        for spec in node._specs:
+            entry_param = params.get(spec.name)
+            if entry_param is None:
+                continue
+            if spec.dependency is not None:
+                continue
+            if "value" in entry_param:
+                value = entry_param["value"]
+                if spec.read_only and spec.has_value and value != spec.value:
+                    raise PlanError(
+                        f"parameter {spec.name!r} on node {node.name!r} is read-only: "
+                        f"{spec.reason or 'bound in code'}"
+                    )
+                if not spec.read_only:
+                    spec.value = value
+                    spec.base = value
+                    spec.has_value = True
+                    spec.plan_bound = True
+
+    @staticmethod
+    def next_instance(name, path, ctx):
+        frame = Context.current_frame()
+        if frame is None:
+            frame = {}
+            ctx.frames.append(frame)
+        key = (name, tuple(path))
+        count = frame.get(key, 0) + 1
+        frame[key] = count
+        return count
+
+    @staticmethod
+    def build_root_node(nf, args, kwargs):
+        specs, layout, _bound = Params.build_root_specs(nf, args, kwargs)
+        root = FlowNode(
+            None,
+            name=nf.name,
+            path=(nf.name,),
+            instance=1,
+            kind="node",
+            function=nf,
+            specs=specs,
+            args=args,
+            kwargs=kwargs,
+            layout=layout,
+            auto_resolve=bool(getattr(nf, "auto_resolve", False)),
+            declared_policy=Params._declared_policy(nf),
+        )
+        root._parent_attempt = None
+        return root
+
+    @staticmethod
+    def submit_node(graph, nf, args, kwargs, ctx):
+        parent_path = Context.current_node_path()
+        path = parent_path + (nf.name,)
+        instance = NodeResolver.next_instance(nf.name, path, ctx)
+        key = (nf.name, path, instance)
+        existing = graph.node_by_identity(key)
+        if existing is not None:
+            Params.resubmit(
+                existing,
+                nf,
+                args,
+                kwargs,
+                parent_attempt=Context.current_node_attempt(),
+            )
+            NodeResolver.apply_plan_if_pending(graph, existing)
+            existing.clear_value()
+            return existing
+
+        specs, layout, _bound = Params.build_param_specs(nf, args, kwargs)
+        node = FlowNode(
+            graph,
+            name=nf.name,
+            path=path,
+            instance=instance,
+            kind="node",
+            function=nf,
+            specs=specs,
+            args=args,
+            kwargs=kwargs,
+            layout=layout,
+            auto_resolve=bool(getattr(nf, "auto_resolve", False)),
+            declared_policy=Params._declared_policy(nf),
+        )
+        node._parent_attempt = Context.current_node_attempt()
+        graph.add_node(node)
+        NodeResolver.apply_plan_if_pending(graph, node)
+        return node
+
+    @staticmethod
+    def gather_node(graph, template, deps, ctx):
+        parent_path = Context.current_node_path()
+        path = parent_path + ("gather",)
+        instance = NodeResolver.next_instance("gather", path, ctx)
+        key = ("gather", path, instance)
+        existing = graph.node_by_identity(key)
+        if existing is not None:
+            existing._gather_template = template
+            existing._gather_deps = list(deps)
+            existing.clear_value()
+            return existing
+        node = FlowNode(
+            graph,
+            name="gather",
+            path=path,
+            instance=instance,
+            kind="gather",
+            function=None,
+            specs=[],
+            args=(),
+            kwargs={},
+            layout=(),
+            auto_resolve=False,
+        )
+        node._gather_template = template
+        node._gather_deps = list(deps)
+        node._parent_attempt = Context.current_node_attempt()
+        graph.add_node(node)
+        NodeResolver.apply_plan_if_pending(graph, node)
+        return node
+
+    @staticmethod
+    def runtime_args_map(node, args, kwargs):
+        return Params.runtime_args_map(node, args, kwargs)
+
+    @staticmethod
+    def validate_policy_mapping(policy):
+        if not isinstance(policy, dict):
+            raise ValueError(f"policy must be a dict, got {policy!r}")
+        unknown = set(policy) - set(POLICY_KEYS)
+        if unknown:
+            raise ValueError(f"unknown policy key(s) {sorted(unknown)}")
+        OptionChecks.validate_node_policy(
+            **{field: policy.get(field, UNSET) for field in POLICY_KEYS}
+        )
+        return dict(policy)
+
+    @staticmethod
+    def override(graph, target, *, params=None, policy=None):
+        if params is not None:
+            if not isinstance(params, dict):
+                raise ValueError(f"params must be a dict, got {params!r}")
+            for name, _value in params.items():
+                spec = target._spec(name)
+                if spec is None:
+                    raise ValueError(f"unknown parameter {name!r} on node {target.name!r}")
+                if spec.read_only:
+                    raise ValueError(
+                        f"parameter {name!r} on node {target.name!r} is read-only: "
+                        f"{spec.reason or 'bound in code'}"
+                    )
+                if not spec.settable:
+                    raise ValueError(f"parameter {name!r} on node {target.name!r} is not settable")
+        policy_override = None
+        if policy is not None:
+            if not isinstance(policy, dict):
+                raise ValueError(f"policy must be a dict, got {policy!r}")
+            policy_override = NodeResolver.validate_policy_mapping(policy)
+        if params:
+            for name, value in params.items():
+                spec = target._spec(name)
+                spec.value = value
+                spec.has_value = True
+                spec.overridden = True
+        if policy_override:
+            target._override_policy.update(policy_override)
+        if params or policy_override:
+            graph.invalidate(target, rebuild=True)
+        return target
+
+    @staticmethod
+    def reset_overrides(graph, target):
+        for spec in target._specs:
+            if spec.dependency is None:
+                spec.value = spec.base
+                spec.has_value = spec.base is not None or spec.has_default or not spec.required
+                spec.overridden = False
+                spec.plan_bound = False
+        target._override_policy.clear()
+        graph.invalidate(target, rebuild=True)
+        return target

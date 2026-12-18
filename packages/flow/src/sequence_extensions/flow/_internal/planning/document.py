@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ..policy import POLICY_KEYS, POLICY_RULES, policy_violation
 from ..recording.serialize import Serialize
 from .schema import (
     EDGE_KEYS,
@@ -13,7 +14,6 @@ from .schema import (
     PARAM_KEYS,
     PARAM_REQUIRED,
     PLAN_KEYS,
-    POLICY_KEYS,
     SCHEMA,
 )
 
@@ -155,18 +155,6 @@ class PlanDocument:
             PlanDocument.fail(f"{where}.reason must be a string")
 
     @staticmethod
-    def check_number(value, where, *, minimum=None, positive=False):
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            PlanDocument.fail(f"{where} must be a number")
-        if value != value or value in (float("inf"), float("-inf")):
-            PlanDocument.fail(f"{where} must be finite")
-        if positive:
-            if value <= 0:
-                PlanDocument.fail(f"{where} must be > 0")
-        elif minimum is not None and value < minimum:
-            PlanDocument.fail(f"{where} must be >= {minimum}")
-
-    @staticmethod
     def validate_plan_document(document):
         """Strictly validate a flow-plan/3 document; return it."""
         PlanDocument.check_keys(document, _PLAN_KEYS, "document")
@@ -216,19 +204,25 @@ class PlanDocument:
             PlanDocument.check_keys(policy, _POLICY_KEYS, f"{where}.policy")
             if _POLICY_KEYS - set(policy):
                 PlanDocument.fail(f"missing {sorted(_POLICY_KEYS - set(policy))} in {where}.policy")
-            if (
-                isinstance(policy["retries"], bool)
-                or not isinstance(policy["retries"], int)
-                or policy["retries"] < 0
-            ):
-                PlanDocument.fail(f"{where}.policy.retries must be a non-negative integer")
-            PlanDocument.check_number(
-                policy["retry_delay_seconds"], f"{where}.policy.retry_delay_seconds", minimum=0
-            )
-            if policy["timeout"] is not None:
-                PlanDocument.check_number(
-                    policy["timeout"], f"{where}.policy.timeout", positive=True
-                )
+            for field in POLICY_KEYS:
+                violation = policy_violation(field, policy[field])
+                if violation is None:
+                    continue
+                where_field = f"{where}.policy.{field}"
+                if field == "retries":
+                    PlanDocument.fail(f"{where_field} must be a non-negative integer")
+                if violation == "type":
+                    PlanDocument.fail(f"{where_field} must be a number")
+                if violation == "finite":
+                    PlanDocument.fail(f"{where_field} must be finite")
+                if violation == "minimum":
+                    PlanDocument.fail(
+                        f"{where_field} must be >= {POLICY_RULES[field]['minimum']}"
+                    )
+                if violation == "exclusive_minimum":
+                    PlanDocument.fail(
+                        f"{where_field} must be > {POLICY_RULES[field]['exclusive_minimum']}"
+                    )
             if not isinstance(entry["params"], list):
                 PlanDocument.fail(f"{where}.params must be a list")
             for pindex, param in enumerate(entry["params"]):

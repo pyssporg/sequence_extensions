@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 
 from ..config.options import OptionChecks
+from .resolution import NodeResolver
 
 
 class PlanBinding:
@@ -12,27 +13,20 @@ class PlanBinding:
 
     @staticmethod
     def signature_param_specs(nf):
-        try:
-            sig = inspect.signature(nf.fn)
-        except (TypeError, ValueError):
-            return []
-        return OptionChecks.signature_parameters(sig)
+        sig = OptionChecks.try_signature(nf.fn)
+        return [] if sig is None else OptionChecks.signature_parameters(sig)
 
     @staticmethod
     def has_var_keyword(fn):
-        try:
-            sig = inspect.signature(fn)
-        except (TypeError, ValueError):
-            return False
-        return any(p.kind is p.VAR_KEYWORD for p in sig.parameters.values())
+        sig = OptionChecks.try_signature(fn)
+        return sig is not None and any(
+            p.kind is p.VAR_KEYWORD for p in sig.parameters.values()
+        )
 
     @staticmethod
     def root_inputs_from_plan(node, decoded):
         fn = node.fn
-        try:
-            sig = inspect.signature(fn)
-        except (TypeError, ValueError):
-            sig = None
+        sig = OptionChecks.try_signature(fn)
         values = {}
         required_missing = []
         for entry in decoded["parameters"]:
@@ -72,16 +66,13 @@ class PlanBinding:
                     raise ValueError(
                         f"unknown parameter {param['name']!r} on node {entry['name']!r} in plan"
                     )
-        for entry in decoded["nodes"]:
-            key = (entry["name"], tuple(entry["path"]), entry["instance"])
-            graph._plan_entries[key] = entry
+        NodeResolver.register_plan_entries(graph, decoded["nodes"])
 
     @staticmethod
     def bind_inputs(fn, values, *, reserved):
         target = getattr(fn, "__wrapped__", fn)
-        try:
-            sig = inspect.signature(target)
-        except (TypeError, ValueError):
+        sig = OptionChecks.try_signature(target)
+        if sig is None:
             return (), dict(values)
         positional = []
         positional_names = set()
@@ -156,9 +147,7 @@ class PlanBinding:
         seen_nodes = set()
 
         def visit_value(value):
-            from ..execution.node import NodeFunction
-
-            if isinstance(value, NodeFunction):
+            if getattr(value, "is_node_function", False):
                 visit_node(value)
             elif isinstance(value, dict):
                 for item in value.values():

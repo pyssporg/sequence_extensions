@@ -10,6 +10,8 @@ from sequence_extensions.futures import RecursiveFuture
 
 from ..config.context import Context
 from ..graph import FlowNode, GraphNodes
+from ..node_policy import NodePolicy
+from ..params import Params
 from .attempt import AttemptExecution, AttemptRecords, AttemptState
 from .bridge import _CompletionTracker
 from .gather import Gather
@@ -86,14 +88,17 @@ class Pass:
 
     def ensure_future(self, node):
         with self._lock:
-            if node._pass_obj is self and node._pass_future is not None:
-                return node._pass_future
+            future = self.futures.get(node)
+            if future is not None:
+                return future
             future = self.build_future(node)
-            node._pass_obj = self
-            node._pass_future = future
             self.futures[node] = future
             self._tracker.register(node, future)
             return future
+
+    def future_for(self, node):
+        with self._lock:
+            return self.futures.get(node)
 
     def completion_for(self, node):
         with self._lock:
@@ -153,11 +158,11 @@ class Pass:
 
     def build_future(self, node):
         ctx = self.ctx
-        policy, sources = node.effective_policy()
+        policy, sources = NodePolicy.effective(node)
         timeout = policy["timeout"]
         retries = int(policy["retries"])
         delay = float(policy["retry_delay_seconds"])
-        raw_args, raw_kwargs = node.build_execution_call(self.resolve_dependency)
+        raw_args, raw_kwargs = Params.build_execution_call(node, self.resolve_dependency)
         self.node_call_args[node] = (raw_args, raw_kwargs)
         if node._kind == "gather":
 
@@ -278,7 +283,7 @@ class Pass:
 
     def arm_returned_timeout(self, node, future, state):
         # RecursiveFuture bounds one body attempt; a returned future needs its own budget.
-        timeout = node.effective_policy()[0]["timeout"]
+        timeout = NodePolicy.effective(node)[0]["timeout"]
         if timeout is None:
             return
         timeout = float(timeout)

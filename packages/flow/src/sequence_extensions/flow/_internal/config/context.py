@@ -31,6 +31,7 @@ class FlowContext:
         self.cancelled = threading.Event()
         self.frames: list[dict] = []
         self.pass_obj = None
+        self.session = None
 
     def __repr__(self):
         return f"<FlowContext {self.run_id!r} mode={self.mode!r}>"

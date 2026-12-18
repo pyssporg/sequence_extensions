@@ -10,7 +10,7 @@ from sequence_extensions.futures import RecursiveFuture
 
 from ..recording.records import Records
 from .attempt import AttemptRecords
-from .process import ChildFailure, ChildResult
+from .outcome import ChildFailure, ChildResult
 
 
 class Finalize:

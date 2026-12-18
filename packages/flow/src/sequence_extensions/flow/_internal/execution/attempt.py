@@ -8,11 +8,12 @@ import time
 from sequence_extensions.flow._internal.normalise import normalise_exception
 
 from ..config.context import Context
-from ..graph import FlowNode
+from ..node_policy import NodePolicy
+from ..params import Params
 from ..recording.attempts import AttemptRecording
 from ..recording.records import Records
 from .gather import Gather
-from .process import ChildResult
+from .outcome import ChildResult
 
 
 class AttemptState:
@@ -71,7 +72,7 @@ class AttemptExecution:
 
     @staticmethod
     def run_body(ctx, node, state, args, kwargs, *, process_worker, before=None):
-        node._runtime_param_values = node.runtime_args_map(args, kwargs)
+        node._runtime_param_values = Params.runtime_args_map(node, args, kwargs)
         try:
             with Context.frame_scope():
                 if ctx is not None:
@@ -118,7 +119,7 @@ class AttemptRecords:
         seen = set()
 
         def visit(dep):
-            if not isinstance(dep, FlowNode):
+            if not getattr(dep, "is_flow_node", False):
                 return
             marker = id(dep)
             if marker in seen:
@@ -163,7 +164,7 @@ class AttemptRecords:
         args,
         kwargs,
     ):
-        policy, sources = node.effective_policy()
+        policy, sources = NodePolicy.effective(node)
         summary = bool(ctx.runlog is not None and getattr(ctx.runlog, "summary", False))
         return AttemptRecording.attempt_record(
             run_id=ctx.run_id,

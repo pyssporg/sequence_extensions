@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from ..policy import POLICY_KEYS, policy_properties
+
 SCHEMA = "flow-plan/3"
 PLAN_KEYS = ("schema", "parameters", "nodes", "edges")
 PARAM_REQUIRED = ("name", "type", "required", "default")
 PARAM_KEYS = (*PARAM_REQUIRED, "value", "read_only", "reason")
-POLICY_KEYS = ("retries", "retry_delay_seconds", "timeout")
 NODE_KEYS = (
     "id",
     "name",
@@ -50,11 +51,7 @@ class PlanSchema:
             "description": "Concrete retry/backoff/timeout policy for one node.",
             "required": list(POLICY_KEYS),
             "additionalProperties": False,
-            "properties": {
-                "retries": {"type": "integer", "minimum": 0},
-                "retry_delay_seconds": {"type": "number", "minimum": 0},
-                "timeout": {"type": ["number", "null"], "exclusiveMinimum": 0},
-            },
+            "properties": policy_properties(),
         }
 
     @staticmethod

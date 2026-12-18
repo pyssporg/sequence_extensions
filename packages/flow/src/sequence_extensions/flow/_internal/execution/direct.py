@@ -8,6 +8,7 @@ from sequence_extensions.futures import RecursiveFuture
 
 from ..config.context import Context
 from ..graph import FlowNode
+from ..node_policy import NodePolicy
 from ..params import Params
 from .attempt import AttemptExecution, AttemptRecords, AttemptState
 
@@ -44,7 +45,7 @@ class Direct:
             declared_policy=Params._declared_policy(nf),
         )
         direct_node._parent_attempt = parent_attempt
-        values, _sources = direct_node.effective_policy()
+        values, _sources = NodePolicy.effective(direct_node)
         timeout = values["timeout"]
         retries = int(values["retries"])
         delay = float(values["retry_delay_seconds"])

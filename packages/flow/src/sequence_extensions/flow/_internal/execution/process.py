@@ -5,13 +5,14 @@ from __future__ import annotations
 import multiprocessing
 import threading
 import time
-from dataclasses import dataclass
 
 from sequence_extensions.flow._internal.normalise import normalise_exception
 
 from ..config.context import Context, FlowContext
 from ..recording.attempts import AttemptRecording
 from ..recording.records import Records
+from .gather import Gather
+from .outcome import ChildFailure, ChildResult
 
 
 class RecordBuffer:
@@ -30,33 +31,6 @@ class Identity:
         self.name = name
         self.path = tuple(path)
         self.instance = int(instance)
-
-
-@dataclass
-class ChildResult:
-    value: object
-    records: list
-    draft: dict
-
-    def __reduce__(self):
-        return (ChildResult, (self.value, self.records, self.draft))
-
-    @staticmethod
-    def unwrap(value):
-        while isinstance(value, ChildResult):
-            value = value.value
-        return value
-
-
-class ChildFailure(Exception):
-    def __init__(self, error, records, draft):
-        super().__init__(str(error))
-        self.error = error
-        self.records = records
-        self.draft = draft
-
-    def __reduce__(self):
-        return (ChildFailure, (self.error, self.records, self.draft))
 
 
 class ProcessChild:
@@ -130,8 +104,6 @@ class ProcessChild:
             if error is not None:
                 draft = _record("error", record_error=error)
                 raise ChildFailure(error=error, records=sink.records, draft=draft)
-            from .gather import Gather
-
             if Gather.contains_dependency(value):
                 error = RuntimeError("a process worker cannot return a live future")
                 draft = _record("error", record_error=error)
