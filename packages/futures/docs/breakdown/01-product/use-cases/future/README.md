@@ -4,4 +4,4 @@ This folder holds capabilities for working with one step: running it alone and r
 
 ## How to read this folder
 
-Enter through `INDEX.md`; each leaf owns one standalone promise about a step. Inspecting and validating a graph belongs to `graph/`; scheduling, evaluation, reuse, returned-work resolution, failure handling, cancellation, and selective re-evaluation belong to `pool/`. The API contract stays in the futures reference document beside this breakdown.
+Enter through `INDEX.md`; each leaf owns one standalone promise about a step. Iterating over, retrieving, inspecting, and validating a graph belongs to `graph/`; scheduling, evaluation, reuse, returned-work resolution, failure handling, cancellation, and selective re-evaluation belong to `pool/`. The API contract stays in the futures reference document beside this breakdown.

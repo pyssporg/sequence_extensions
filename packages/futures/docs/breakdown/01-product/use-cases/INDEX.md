@@ -10,6 +10,6 @@ summary: The capabilities a program calls through the futures library, split int
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with `bdf registers`. -->
 - [Future steps](future/INDEX.md) — The capabilities a program calls to build, run, observe, and bound one step on its own
-- [Graph relationships](graph/INDEX.md) — The capabilities a program calls to compose a graph, inspect its shape and connections, validate it, map its relationships, and trace a cancellation's failure
-- [Pool evaluation](pool/INDEX.md) — The capabilities a program calls to evaluate a graph, resolve returned work, and cancel evaluations
+- [Graph relationships](graph/INDEX.md) — The capabilities a program calls to iterate over a graph's nodes, retrieve the graph from a node, inspect its shape and connections, and validate it
+- [Pool evaluation](pool/INDEX.md) — The capabilities a program calls to evaluate a graph, force or selectively re-run steps, and cancel evaluations
 <!-- pb:index:end -->

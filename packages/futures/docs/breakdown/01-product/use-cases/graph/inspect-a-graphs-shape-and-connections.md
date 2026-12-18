@@ -28,6 +28,6 @@ A caller holding a built graph may need its shape for a preview, pre-flight chec
 3. Recorded returned connections appear once a step has returned them; an external pending result stays outside the view.
 4. The same graph gives the same view, duplicate names remain distinguishable, and a cycle fails visibly instead of hanging.
 
-**Where it fits.** Passing a future as an input is (Pass a future as an input to a step) `CP-094`; validating it is (Validate a graph and reject cycles) `CP-098`; running it is (Evaluate a dependency graph) `CP-066`; overwriting an input is (Overwrite one input of a step) `CP-091`; re-running affected steps is (Re-evaluate only changed steps and dependents) `CP-092`.
+**Where it fits.** Passing a future as an input is (Pass a future as an input to a step) `CP-094`; iterating over the nodes is (Iterate over the nodes of a graph) `CP-102`; retrieving the graph from a node is (Retrieve the graph from a node) `CP-103`; validating it is (Validate a graph and reject cycles) `CP-098`; running it is (Evaluate a dependency graph) `CP-066`; overwriting an input is (Overwrite one input of a step) `CP-091`; re-running affected steps is (Re-evaluate only changed steps and dependents) `CP-092`.
 
 **Where it strains.** The view shows only what the graph has declared or already recorded: it never resolves returned work, and a change needs a fresh view. It is not a live watch.

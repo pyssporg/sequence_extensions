@@ -28,6 +28,6 @@ A caller may need to know before evaluating whether a graph is acyclic. Validati
 3. Validation checks relationships only; it does not repair, reorder, or run the graph.
 4. An external pending result is a leaf and adds no relationship; a cycle in returned work is not found here and fails during evaluation through (Evaluate a dependency graph) `CP-066`.
 
-**Where it fits.** Passing a future as an input is (Pass a future as an input to a step) `CP-094`; seeing the shape is (Inspect a graph's shape and connections) `CP-088`; evaluating the graph is (Evaluate a dependency graph) `CP-066`.
+**Where it fits.** Passing a future as an input is (Pass a future as an input to a step) `CP-094`; iterating over the nodes is (Iterate over the nodes of a graph) `CP-102`; seeing the shape is (Inspect a graph's shape and connections) `CP-088`; evaluating the graph is (Evaluate a dependency graph) `CP-066`.
 
 **Where it strains.** Validation checks relationships, not runtime behavior: a cycle in returned work still fails during evaluation. It reports only whether a cycle exists and never runs or changes the graph.

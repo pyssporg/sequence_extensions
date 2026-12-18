@@ -29,6 +29,6 @@ A calculation splits into steps, and some need another step's result. Passing a 
 4. An external pending result used as an input supplies only a value or failure; it never becomes a step or connection.
 5. Passing a future declares a dependency only: it executes no body, starts no evaluation, and schedules nothing.
 
-**Where it fits.** Inspecting the resulting graph is (Inspect a graph's shape and connections) `CP-088`; validating its relationships is (Validate a graph and reject cycles) `CP-098`; evaluating it is (Evaluate a dependency graph) `CP-066`; overwriting an input is (Overwrite one input of a step) `CP-091`.
+**Where it fits.** Iterating over the resulting graph's nodes is (Iterate over the nodes of a graph) `CP-102`; inspecting its shape and connections is (Inspect a graph's shape and connections) `CP-088`; validating its relationships is (Validate a graph and reject cycles) `CP-098`; evaluating it is (Evaluate a dependency graph) `CP-066`; overwriting an input is (Overwrite one input of a step) `CP-091`.
 
 **Where it strains.** Passing a future declares a dependency; it does not evaluate, schedule, or bound anything. A cycle is not prevented by passing futures: validation is (Validate a graph and reject cycles) `CP-098`, and a cyclic graph fails visibly when inspected or evaluated. An external pending result stays outside the graph and is the caller's responsibility.

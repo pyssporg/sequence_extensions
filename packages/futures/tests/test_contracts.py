@@ -134,7 +134,7 @@ def test_concurrency_never_exceeds_max_workers():  # CP-066
     assert state["peak"] == 2
 
 
-def test_iter_postorder_is_deterministic_and_emits_a_diamond_join_once():  # CP-088
+def test_iter_postorder_is_deterministic_and_emits_a_diamond_join_once():  # CP-102
     """A diamond walks leaves first and emits the shared join exactly once."""
 
     def a():
@@ -164,7 +164,7 @@ def test_iter_postorder_is_deterministic_and_emits_a_diamond_join_once():  # CP-
     assert len(first) == len(set(first)) == 4
 
 
-def test_iter_postorder_rejects_a_cycle():  # CP-088
+def test_iter_postorder_rejects_a_cycle():  # CP-102
     """A DFS back-edge raises ValueError instead of looping forever."""
     a = GraphFuture(lambda: 1)
     b = GraphFuture(lambda x: x, a)
@@ -174,7 +174,7 @@ def test_iter_postorder_rejects_a_cycle():  # CP-088
         list(iter_postorder([a], lambda n: n.dependencies))
 
 
-def test_iter_postorder_honours_a_shared_visiting_set():  # CP-088
+def test_iter_postorder_honours_a_shared_visiting_set():  # CP-102
     """A node already in progress in the caller's set is a back-edge."""
     node = GraphFuture(lambda: 1)
     with pytest.raises(CycleError, match="dependency cycle detected"):
@@ -577,7 +577,7 @@ def test_graph_future_execute_leaves_fresh_reset_to_run():  # CP-093
     assert calls == [1, 2]
 
 
-def test_graph_future_carries_the_staticmethod_aliases():  # CP-094, CP-098, CP-088
+def test_graph_future_carries_the_staticmethod_aliases():  # CP-094, CP-098, CP-088, CP-102
     """The four graph helpers are also static-method aliases on GraphFuture."""
     assert isinstance(GraphFuture.__dict__["is_dependency"], staticmethod)
     assert isinstance(GraphFuture.__dict__["iter_postorder"], staticmethod)

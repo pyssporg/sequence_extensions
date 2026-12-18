@@ -29,6 +29,6 @@ A step that has run may hold a result, error, or cancellation the caller wants g
 4. Clearing leaves other steps and graph relationships unchanged, and repeating it on an already-cleared step is harmless.
 5. Clearing is not needed to make the step run: a standalone run still executes fresh through (Run one step on its own) `CP-093`, and a later evaluation treats the step as unrun.
 
-**Where it fits.** Running it fresh is (Run one step on its own) `CP-093`; evaluating its graph is (Evaluate a dependency graph) `CP-066`; overwriting its input is (Overwrite one input of a step) `CP-091`; inspecting it afterward is (Wait for and inspect a step's own result) `CP-068`.
+**Where it fits.** Running it fresh is (Run one step on its own) `CP-093`; evaluating its graph is (Evaluate a dependency graph) `CP-066`; forcing the whole chain is (Force a re-run of the full chain) `CP-104`; overwriting its input is (Overwrite one input of a step) `CP-091`; inspecting it afterward is (Wait for and inspect a step's own result) `CP-068`.
 
 **Where it strains.** Clearing covers one step's stored run state only; it never stops running work, releases capacity, or resets inputs or graph edges. Cancellation stays separate through (Wait for and inspect a step's own result) `CP-068` and (Cancel an evaluation and its pending work) `CP-097`.

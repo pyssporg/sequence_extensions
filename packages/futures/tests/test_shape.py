@@ -106,7 +106,7 @@ def test_shape_names_are_promoted_on_the_facade():  # CP-088
     assert package.snapshot is shape.snapshot
 
 
-def test_graph_render_and_to_dict_before_run_show_declared_edges_and_execute_nothing():  # CP-088
+def test_graph_render_and_to_dict_before_run_show_declared_edges_and_execute_nothing():  # CP-088, CP-103
     calls = []
 
     def base():
@@ -150,7 +150,7 @@ def test_graph_render_and_to_dict_before_run_show_declared_edges_and_execute_not
     ]
 
 
-def test_graph_render_shows_returned_edge_in_dataflow_direction_after_run():  # CP-088
+def test_graph_render_shows_returned_edge_in_dataflow_direction_after_run():  # CP-088, CP-103
     inner = GraphFuture(lambda: 20).set_name("inner")
     outer = GraphFuture(lambda: inner).set_name("outer")
 
@@ -172,7 +172,7 @@ def test_graph_render_shows_returned_edge_in_dataflow_direction_after_run():  # 
     assert data["edges"] == [{"source": 0, "target": 1, "kind": "returned"}]
 
 
-def test_graph_render_duplicate_names_use_stable_indices_and_escape_names():  # CP-088
+def test_graph_render_duplicate_names_use_stable_indices_and_escape_names():  # CP-088, CP-103
     first = GraphFuture(lambda: 1).set_name("dup")
     second = GraphFuture(lambda: 1).set_name("dup")
     join = GraphFuture(lambda x, y: x + y, first, second).set_name("join node\nline2")
@@ -187,7 +187,7 @@ def test_graph_render_duplicate_names_use_stable_indices_and_escape_names():  # 
     assert snapshot.to_dict()["nodes"][2]["name"] == "join node\nline2"
 
 
-def test_graph_render_callable_without_name_is_deterministic():  # CP-088
+def test_graph_render_callable_without_name_is_deterministic():  # CP-088, CP-103
     class CallableBody:
         def __call__(self):
             return 1
@@ -204,7 +204,7 @@ def test_graph_render_callable_without_name_is_deterministic():  # CP-088
     ]
 
 
-def test_explicit_outer_resolution_shows_inner_graph_without_running_dependents():  # CP-088
+def test_explicit_outer_resolution_shows_inner_graph_without_running_dependents():  # CP-088, CP-103
     calls = []
 
     def inner_body():
