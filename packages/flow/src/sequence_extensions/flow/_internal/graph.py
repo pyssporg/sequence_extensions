@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import functools
 
+from sequence_extensions.futures import RecursiveFuture
+
 from .containers import walk_containers
-from .execution.outcome import ChildResult
+from .execution.outcome import ChildResult, PartialResult
 from .node_policy import NodePolicy
 from .occurrences import occurrence_of
 
@@ -59,6 +62,25 @@ class GraphNodes:
         return out
 
     @staticmethod
+    def _follow_futures(value, seen=None):
+        if seen is None:
+            seen = set()
+        while True:
+            value = ChildResult.unwrap(value)
+            while isinstance(value, PartialResult):
+                value = ChildResult.unwrap(value.value)
+            if not isinstance(value, (RecursiveFuture, concurrent.futures.Future)):
+                return value, True
+            marker = id(value)
+            if marker in seen or not value.done() or value.cancelled():
+                return None, False
+            seen.add(marker)
+            try:
+                value = value.result()
+            except BaseException:
+                return None, False
+
+    @staticmethod
     def resolved_value(node, visiting=None, cache=None):
         """Return ``(value, complete)`` for one node from its future raw outcome."""
         if cache is None:
@@ -77,14 +99,18 @@ class GraphNodes:
         visiting.add(node)
         try:
             try:
-                raw = ChildResult.unwrap(future.result())
+                raw = future.result()
             except BaseException:
                 result = (None, False)
             else:
-                resolved, complete, _refs = GraphNodes.substitute_refs(
-                    raw, lambda ref: GraphNodes.resolved_value(ref, visiting, cache)
-                )
-                result = (resolved, complete)
+                raw, followed = GraphNodes._follow_futures(raw)
+                if not followed:
+                    result = (None, False)
+                else:
+                    resolved, complete, _refs = GraphNodes.substitute_refs(
+                        raw, lambda ref: GraphNodes.resolved_value(ref, visiting, cache)
+                    )
+                    result = (resolved, complete)
         finally:
             visiting.discard(node)
         cache[node] = result
@@ -105,7 +131,11 @@ class GraphNodes:
                     return resolved
                 complete = False
                 return None
-            return item
+            resolved, done = GraphNodes._follow_futures(item)
+            if not done:
+                complete = False
+                return None
+            return resolved
 
         resolved = walk_containers(
             value,

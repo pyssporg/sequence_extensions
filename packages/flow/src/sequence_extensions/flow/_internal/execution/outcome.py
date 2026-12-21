@@ -6,6 +6,11 @@ from dataclasses import dataclass
 
 
 @dataclass
+class PartialResult:
+    value: object
+
+
+@dataclass
 class ChildResult:
     value: object
     records: list

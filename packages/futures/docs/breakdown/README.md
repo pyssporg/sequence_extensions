@@ -15,7 +15,7 @@ The library is the engine's
 substrate and a product of its own, with zero runtime dependencies and no
 sibling import or declaration; the layer order and the one-way rule live in the
 repository architecture document. The package is imported as
-`sequence_extensions.futures`; its package root re-exports 15 public names
+`sequence_extensions.futures`; its package root re-exports 16 public names
 across the three public modules `recursive_future.py`, `recursive_graph.py`,
 and `recursive_pool.py`, while the `sequence_extensions` root re-exports
 `RecursiveFuture`, `RecursivePool`, and `AttemptPolicy`. Graph traversal,

@@ -2,7 +2,7 @@
 
 from ._internal.errors import BusyStepError, CycleError, UnavailableInputError
 from ._internal.policy import AttemptPolicy
-from .recursive_future import RecursiveFuture
+from .recursive_future import RecursiveFuture, unpack
 from .recursive_graph import (
     Edge,
     FailureOrigin,
@@ -32,5 +32,6 @@ __all__ = [
     "dependency_graph",
     "iter_postorder",
     "snapshot",
+    "unpack",
     "validate",
 ]

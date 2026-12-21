@@ -15,7 +15,7 @@ from ..recording.records import Records
 from ..recording.runlog import RunLog
 from ..run import Run
 from .finalize import Finalize
-from .outcome import ChildResult
+from .outcome import ChildResult, PartialResult
 from .pass_engine import Pass
 
 try:
@@ -106,12 +106,16 @@ class ResolveSession(OperationSession):
                 future.clear_state()
             else:
                 return
-        evaluation = self.executor.ensure_pool().submit(future, follow_returned=False)
+        self.pass_.resolve_target = node
         try:
-            evaluation.result()
-        except BaseException:
-            self._clear_failed_outcomes()
-            raise
+            evaluation = self.executor.ensure_pool().submit(future)
+            try:
+                evaluation.result()
+            except BaseException:
+                self._clear_failed_outcomes()
+                raise
+        finally:
+            self.pass_.resolve_target = None
         self._refresh_return_refs()
 
     def _clear_failed_outcomes(self):
@@ -127,9 +131,11 @@ class ResolveSession(OperationSession):
             if future is None or not future.done() or future.cancelled():
                 continue
             try:
-                raw = ChildResult.unwrap(future.result())
+                raw = future.result()
             except BaseException:
                 continue
+            while isinstance(raw, (ChildResult, PartialResult)):
+                raw = raw.value
             refs = []
             GraphNodes.flatten_nodes(raw, refs)
             node._return_refs = GraphNodes.unique_node_list(refs)

@@ -948,6 +948,25 @@ def test_running_pool_attempt_keeps_start_inputs_when_overridden():
     assert calls == [(1, 0), (1, 10)]
 
 
+def test_unpack_collects_an_iterable_of_futures_into_a_result():
+    # CP-066
+    from sequence_extensions.futures import unpack
+
+    first = RecursiveFuture(lambda: 1).set_name("first")
+    second = RecursiveFuture(lambda: 2).set_name("second")
+    collected = unpack([first, second])
+    assert isinstance(collected, RecursiveFuture)
+    with RecursivePool(2) as pool:
+        assert pool.result(collected, timeout=2) == [1, 2]
+        producer = RecursiveFuture(
+            lambda: [RecursiveFuture(lambda: 3), RecursiveFuture(lambda: 4)]
+        ).set_name("producer")
+        via_step = RecursiveFuture(unpack, producer)
+        assert pool.result(via_step, timeout=2) == [3, 4]
+    with pytest.raises(TypeError, match="iterable"):
+        unpack(3)
+
+
 def test_returned_work_failure_propagates_and_records_failure_origin():
     # CP-105, CP-076, CP-066
     error = ValueError("returned boom")

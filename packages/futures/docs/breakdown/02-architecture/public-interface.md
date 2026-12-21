@@ -2,7 +2,7 @@
 id: INFO-053
 type: info
 title: Futures public interface
-summary: The stable futures surface is 15 names across three public modules — RecursiveFuture, RecursiveGraph, and RecursivePool with helper value types, graph helpers, and errors; the umbrella re-exports three
+summary: The stable futures surface is 16 names across three public modules — RecursiveFuture, RecursiveGraph, and RecursivePool with helper value types, graph helpers, unpack, and errors; the umbrella re-exports three
 date: 2026-12-18
 status: current
 ---
@@ -11,17 +11,18 @@ status: current
 
 ## Purpose
 
-The downstream integrator choosing a futures import uses this node to know which 15 names and three public modules are stable API; without it, the `_internal` subpackage and private methods read as supported surface.
+The downstream integrator choosing a futures import uses this node to know which 16 names and three public modules are stable API; without it, the `_internal` subpackage and private methods read as supported surface.
 
 ---
 
-The futures distribution exposes 15 names across three public modules: `recursive_future.py`, `recursive_graph.py`, and `recursive_pool.py`. The package root re-exports all 15 names (`packages/futures/src/sequence_extensions/futures/__init__.py:1`); each public module exports its own names through `__all__`. `_internal` is private implementation, not surface. Below, `package` means `sequence_extensions.futures`, `umbrella` the `sequence_extensions` root, and `both` both; a row naming only `package` is package-only. Nothing else is public; there is no supported subclass or dispatch hook contract. Module paths are owned by (Futures module paths and extension seams) `INFO-055`, mechanics by (Futures library mechanics) `INFO-052`, and attempt options and error contracts by (Futures attempt options and error contracts) `INFO-054`. Per-method signatures, parameters, returns, and raises are owned by `packages/futures/docs/reference.md:1`.
+The futures distribution exposes 16 names across three public modules: `recursive_future.py`, `recursive_graph.py`, and `recursive_pool.py`. The package root re-exports all 16 names (`packages/futures/src/sequence_extensions/futures/__init__.py:1`); each public module exports its own names through `__all__`. `_internal` is private implementation, not surface. Below, `package` means `sequence_extensions.futures`, `umbrella` the `sequence_extensions` root, and `both` both; a row naming only `package` is package-only. Nothing else is public; there is no supported subclass or dispatch hook contract. Module paths are owned by (Futures module paths and extension seams) `INFO-055`, mechanics by (Futures library mechanics) `INFO-052`, and attempt options and error contracts by (Futures attempt options and error contracts) `INFO-054`. Per-method signatures, parameters, returns, and raises are owned by `packages/futures/docs/reference.md:1`.
 
 | Public name | Import paths | Role |
 | --- | --- | --- |
 | `RecursiveFuture` | both | One step: definition, input and policy override/reset, attempts, lifecycle and resolved-outcome hooks, direct run, raw outcome, cancellation, failure origin |
 | `RecursiveGraph` | package | Read-only graph view: traversal, dependency map, validation, shape, failure-origin lookup |
 | `RecursivePool` | both | Bounded evaluator: `submit` returns an `Evaluation`; `result` waits |
+| `unpack` | package | One step collecting an iterable of futures into a list of resolved values |
 | `Evaluation` | package | One evaluation handle: result/exception inspection, done/cancelled, callback, cancel |
 | `AttemptPolicy` | both | Frozen attempt options: timeout, retries, retry_delay, on_attempt |
 | `GraphShape` | package | Read-only shape snapshot: roots, nodes, edges, dependents, render, to_dict |

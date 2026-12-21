@@ -10,7 +10,7 @@ container, pass a container as an argument, and override/reset container inputs.
 from __future__ import annotations
 
 from sequence_extensions import RecursiveFuture, RecursivePool
-from sequence_extensions.futures import RecursiveGraph
+from sequence_extensions.futures import RecursiveGraph, unpack
 
 
 def double(value):
@@ -23,15 +23,6 @@ def total(values):
 
 def total_dict(values):
     return sum(values.values())
-
-
-def collect(*values):
-    return list(values)
-
-
-def unpack(futures):
-    """Turn a list of futures into one future over their unpacked results."""
-    return RecursiveFuture(collect, *futures)
 
 
 def fan_out_list(values=(1, 2, 3, 4), *, verbose=False):

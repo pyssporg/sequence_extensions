@@ -14,7 +14,7 @@ from ..params import Params
 from ..recording.attempts import AttemptRecording
 from ..recording.records import Records
 from .gather import Gather
-from .outcome import ChildResult
+from .outcome import ChildResult, PartialResult
 
 
 class AttemptState:
@@ -94,10 +94,16 @@ class AttemptExecution:
         return result
 
     @staticmethod
+    def _unwrap_value(value):
+        while isinstance(value, (ChildResult, PartialResult)):
+            value = value.value
+        return value
+
+    @staticmethod
     def unwrap_args(args, kwargs):
         return (
-            tuple(ChildResult.unwrap(a) for a in args),
-            {k: ChildResult.unwrap(v) for k, v in kwargs.items()},
+            tuple(AttemptExecution._unwrap_value(a) for a in args),
+            {k: AttemptExecution._unwrap_value(v) for k, v in kwargs.items()},
         )
 
     @staticmethod

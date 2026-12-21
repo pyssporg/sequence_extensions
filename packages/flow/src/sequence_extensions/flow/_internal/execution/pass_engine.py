@@ -12,7 +12,7 @@ from ..occurrences import occurrence_of
 from .attempt import AttemptExecution, AttemptRecords, AttemptState
 from .gather import Gather
 from .node_future import NodeFuture
-from .outcome import ChildFailure
+from .outcome import ChildFailure, PartialResult
 
 
 class Pending:
@@ -66,6 +66,7 @@ class Pass:
         self.dispatch_errors = {}
         self.node_call_args = {}
         self.resolved = {}
+        self.resolve_target = None
         self._evaluation = None
         self._lock = threading.RLock()
 
@@ -114,6 +115,9 @@ class Pass:
 
     def run_node_body(self, node, args, kwargs):
         args, kwargs = AttemptExecution.unwrap_args(args, kwargs)
+        if self.mode == "resolve":
+            args = tuple(self._resolve_wrapped(a) for a in args)
+            kwargs = {k: self._resolve_wrapped(v) for k, v in kwargs.items()}
         states = self.attempt_states_for(node)
         state = AttemptState.new_state(args, kwargs, states)
 
@@ -131,9 +135,22 @@ class Pass:
             process_worker=False,
             before=before,
         )
-        if self.mode == "run":
+        if self.mode == "run" or (self.mode == "resolve" and node is not self.resolve_target):
             return self.convert_result_for_run(node, result, state)
+        if self.mode == "resolve":
+            refs = []
+            GraphNodes.flatten_nodes(result, refs)
+            node._return_refs = refs
+            return PartialResult(result)
         return result
+
+    @staticmethod
+    def _resolve_wrapped(value):
+        occurrence = occurrence_of(value)
+        if occurrence is None:
+            return value
+        resolved, complete = GraphNodes.resolved_value(occurrence)
+        return resolved if complete else value
 
     def convert_result_for_run(self, node, result, state):
         refs = []

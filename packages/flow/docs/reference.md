@@ -60,7 +60,7 @@ eagerly. Each `construct` validates the declared graph with the public
 `validate` helper, raising `CycleError` on a declared cycle before the declared
 nodes are evaluated; `resolve` and `run` also validate the graph at entry.
 `resolve` expands and materializes lazy children, evaluates occurrence futures
-through `RecursivePool.submit(future, follow_returned=False)`, and returns a
+through `RecursivePool.submit(future)`, and returns a
 provisional snapshot mapping resolved `FlowNode` occurrences to values (no run
 log, no values stored on nodes); an explicit target's snapshot includes every
 node with a complete value, while the `auto_resolve` frontier omits nodes whose
@@ -83,8 +83,9 @@ futures `override_policy`/`reset_policy`, input mutation uses futures
 `override`/`reset_input`/`override_arguments`/`reset_arguments`, and no flow
 future is rebuilt; overrides invalidate through futures, while graph
 rebuild/prune metadata remains for dynamic descendants. `resolve` submits each
-occurrence future with `follow_returned=False` (dependency entries still follow
-returned work normally); `run` submits the root future once to `RecursivePool`.
+occurrence future in resolve mode with a flow-private raw-result envelope so the
+target's returned handles stay pending (dependency entries still follow returned
+work normally); `run` submits the root future once to `RecursivePool`.
 Every node that executes is reachable through returned work, argument dependencies, or
 `gather`, and a dropped handle is an unexecuted occurrence. `on_attempt` hooks
 assemble records, the `on_resolved` callback records each node's resolved
@@ -183,7 +184,7 @@ never stores it.
 | Operation | Contract |
 | --- | --- |
 | `construct(node, *args, plan=None, **kwargs)` | Return a `FlowGraph` and validate its declared graph via the public `validate` helper, raising `CycleError` on a cycle. A lazy future-handle root takes no extra arguments and yields a root-only graph when `auto_resolve=False` and expands the root body when `auto_resolve=True`; a bare `@node` function with arguments remains the compatibility path that runs the root body eagerly. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, bind root inputs, apply its scope and settings, and sync occurrence futures through `NodeFuture.sync`. |
-| `resolve(graph, node=None)` | Validate the graph, then evaluate the `auto_resolve` frontier or one target through `RecursivePool.submit(future, follow_returned=False)`: expansion/materialization happens through occurrence futures, dependency entries follow returned work normally, and the root's raw returned handles stay pending. Return a provisional snapshot dict mapping resolved `FlowNode` occurrences to values; explicit target snapshots include all complete nodes, frontier snapshots omit nodes with returned references. Write no run log and store nothing on nodes. |
+| `resolve(graph, node=None)` | Validate the graph, then evaluate the `auto_resolve` frontier or one target through `RecursivePool.submit(future)`: expansion/materialization happens through occurrence futures, dependency entries follow returned work normally, and the target's raw returned handles stay pending through flow's resolve-mode result envelope. Return a provisional snapshot dict mapping resolved `FlowNode` occurrences to values; explicit target snapshots include all complete nodes, frontier snapshots omit nodes with returned references. Write no run log and store nothing on nodes. |
 | `enable_auto_resolve(graph, node)` | Mark only that node for inspection resolution. |
 | `override(graph, node, *, params=None, policy=None, auto_resolve=None)` | Target one node by future handle, uniquely matching `@node` function, or the root (`node=None`); a bare name is refused and must go through `graph.find(name, ...)`. Refuse any read-only parameter with its reason; validate `auto_resolve` as a boolean (`auto_resolve must be true or false`) and set that occurrence's flag. Parameter and policy changes sync its future through `NodeFuture.sync` to futures input/policy overrides, which invalidate transitive dependents; the graph marks the node for dynamic-descendant rebuild/prune metadata. Policy keys are `retries`, `retry_delay_seconds`, `timeout`, `save_payloads`. |
 | `reset_overrides(graph, node)` | Restore declared/base parameters and policy, syncing the occurrence's future through `NodeFuture.sync`; the graph marks the same rebuild/prune metadata. |
@@ -231,7 +232,10 @@ other iterable to a list. The gather occurrence carries its template and
 dependency metadata and runs through the same persistent `RecursiveFuture` as
 other nodes (`AttemptExecution.collect_unwrapped`, `process=False`); plans show
 `kind: "gather"` with empty `params`, and run logs omit gather records. `gather`
-requires an active graph.
+requires an active graph. For containers of node handles in flow, prefer
+`gather(...)`; bare containers are not traversed by futures, and the futures
+`unpack(iterable)` helper collects a list of futures into one result when used
+as returned work.
 
 ### `Run`
 

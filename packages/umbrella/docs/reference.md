@@ -15,7 +15,7 @@ The component decomposition and file-by-file map are owned by
 [components](/packages/umbrella/docs/breakdown/02-architecture/components.md) and the
 [implementation asset map](/packages/umbrella/docs/breakdown/03-implementation/assets.md).
 
-`ext` names and three futures names (`RecursiveFuture`, `RecursivePool`, `AttemptPolicy`) are re-exported from the package root; the rest of the futures surface is imported from `sequence_extensions.futures`: `RecursiveGraph`, `GraphShape`, `Edge`, `FailureOrigin`, `Evaluation`, `CycleError`, `BusyStepError`, `UnavailableInputError`, and the graph helpers `dependency_graph`, `iter_postorder`, `snapshot`, and `validate`. `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, FlowExecutor`).
+`ext` names and three futures names (`RecursiveFuture`, `RecursivePool`, `AttemptPolicy`) are re-exported from the package root; the rest of the futures surface is imported from `sequence_extensions.futures`: `RecursiveGraph`, `GraphShape`, `Edge`, `FailureOrigin`, `Evaluation`, `CycleError`, `BusyStepError`, `UnavailableInputError`, `unpack`, and the graph helpers `dependency_graph`, `iter_postorder`, `snapshot`, and `validate`. `flow` and `flow_runner` are imported as their own packages (`from sequence_extensions.flow import node, FlowExecutor`).
 
 ## Package exports
 
@@ -47,6 +47,7 @@ from sequence_extensions.futures import (
     dependency_graph,
     iter_postorder,
     snapshot,
+    unpack,
     validate,
 )
 

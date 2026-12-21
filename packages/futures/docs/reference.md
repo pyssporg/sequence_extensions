@@ -21,20 +21,23 @@ from sequence_extensions.futures import (
     dependency_graph,
     iter_postorder,
     snapshot,
+    unpack,
     validate,
 )
 ```
 
 Public modules:
 
-- `recursive_future.py` — `RecursiveFuture`, `AttemptPolicy`, `UnavailableInputError`
+- `recursive_future.py` — `RecursiveFuture`, `AttemptPolicy`, `UnavailableInputError`, `unpack`
 - `recursive_graph.py` — `RecursiveGraph`, `GraphShape`, `Edge`, `FailureOrigin`,
   `snapshot`, `iter_postorder`, `dependency_graph`, `validate`, `CycleError`
 - `recursive_pool.py` — `RecursivePool`, `Evaluation`, `BusyStepError`
 
 The old `node`, `pool`, `policy`, `shape`, and `mechanics` public module paths
 are removed. `mechanics` helpers are gone; `normalise_exception` is private
-core/flow behaviour and container substitution lives in flow's `gather`.
+core/flow behaviour. Containers are opaque values: use `unpack` (below) for
+list-like futures fan-in; flow's `gather` provides flow-level shape-preserving
+container substitution.
 
 ## `RecursiveFuture` — one step
 
@@ -146,6 +149,46 @@ Execution:
 - Passing another `RecursiveFuture` (or `concurrent.futures.Future`) as an
   argument declares a dependency only; it starts nothing. `RecursiveFuture` is
   not a graph view: use `RecursiveGraph` for traversal/shape/validation/origin.
+
+## Containers and `unpack`
+
+Containers are opaque values. Futures nested inside a `list`, `tuple`, `dict`,
+`set`, or `frozenset` are not dependency edges and are never scheduled or
+resolved by evaluation; a returned container is committed as one result with
+the future objects still inside it. Only a top-level `RecursiveFuture` (or plain
+`concurrent.futures.Future`) argument or return value forms a declared or
+returned edge. Direct `run()` does not follow returned work; pool evaluation
+follows returned `RecursiveFuture`/plain futures recursively.
+
+`unpack(iterable)` returns one `RecursiveFuture` step that collects an iterable
+of futures into a **list** of their resolved values in iteration order:
+
+```python
+from sequence_extensions.futures import RecursiveFuture, RecursivePool, unpack
+
+# 1. Collect a list of futures directly.
+values = pool.result(unpack([build_a(), build_b()]))
+
+# 2. Return the collector from a step body.
+producer = RecursiveFuture(lambda: [build_a(), build_b()])
+consumer = RecursiveFuture(lambda items: unpack(items))
+# or use unpack itself as the step over a producer returning a container:
+consumer = RecursiveFuture(unpack, producer)
+```
+
+Guidelines:
+
+- Use `unpack` for list/tuple-like fan-in. It does not recurse into nested
+  containers; nest `unpack(unpack([...]))` calls or write one collect step.
+- For `dict`/`set` shapes, write an explicit collect step that receives the
+  keys/template and the futures as separate arguments; do not expect a container
+  argument to become edges automatically.
+- In flow, `gather(...)` is the flow-level container fan-in that creates a node;
+  `unpack` is the futures-level list collector and can be returned from a flow
+  node body when a plain futures list collector is wanted.
+- Never rely on a future stored inside a container running indirectly: if it
+  should run, expose it through `unpack`, as a declared argument, or as the
+  step's returned future.
 
 ## `RecursiveGraph` — read-only relationships
 

@@ -44,7 +44,7 @@ The public types and operations sit over the futures library; the six-name surfa
   a `flow-plan/3` document, binds root inputs, applies scope and settings, and syncs futures via `NodeFuture.sync`. It validates
   the declared graph with the public `validate` helper and occurrence `argument_deps()` before returning. `resolve(graph,
   node=None)` validates the graph and evaluates the `auto_resolve` frontier or target through
-  `RecursivePool.submit(future, follow_returned=False)`, expanding lazy children through futures; it returns a provisional snapshot
+  `RecursivePool.submit(future)`, expanding lazy children through futures with the target's raw result kept pending by flow's resolve envelope; it returns a provisional snapshot
   dict mapping resolved `FlowNode` occurrences to values (explicit target: all complete nodes; frontier: nodes whose raw result has
   no returned references), stores nothing on nodes, and writes no log. `enable_auto_resolve` marks one node; `override`/`reset_overrides`
   target a future handle, uniquely matching `@node` function, or root and sync the occurrence future (futures invalidation; graph

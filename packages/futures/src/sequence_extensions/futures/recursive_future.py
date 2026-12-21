@@ -12,9 +12,23 @@ from ._internal.policy import AttemptPolicy
 from ._internal.state import StepState
 from ._internal.step import StepInterface
 
-__all__ = ["AttemptPolicy", "RecursiveFuture", "UnavailableInputError"]
+__all__ = ["AttemptPolicy", "RecursiveFuture", "UnavailableInputError", "unpack"]
 
 _UNSET = object()
+
+
+def _collect_values(*values):
+    return list(values)
+
+
+_collect_values.__name__ = "collect"
+
+
+def unpack(futures):
+    """Return one step collecting an iterable of futures into a list of results."""
+    if isinstance(futures, (str, bytes)) or not hasattr(futures, "__iter__"):
+        raise TypeError("unpack() expects an iterable of futures")
+    return RecursiveFuture(_collect_values, *futures)
 
 
 def _declared_states(dependencies):
