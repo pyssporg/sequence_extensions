@@ -32,6 +32,7 @@ class Entry:
         self.dependency_values = {}
         self.execution_started = False
         self.worker_future = None
+        self.notified = False
 
 
 class EvaluationTransitions:
@@ -361,6 +362,16 @@ class Evaluation:
     def _entry_resolved_locked(self, entry) -> None:
         self._resolution.drop_entry(entry)
         self._release_claim(entry)
+        if entry.notified or not entry.resolved.done():
+            return
+        entry.notified = True
+        seen = read_future(entry.resolved)
+        status = {"value": "ok", "error": "error", "cancelled": "cancelled"}[seen.kind]
+        origin = entry.origin
+        step = entry.step
+        self._notifications.append(
+            lambda: step.fire_resolved(status, seen.value, seen.error, origin)
+        )
 
     def _entry_resolved(self, entry) -> None:
         with self._locked():

@@ -50,6 +50,7 @@ RecursiveFuture(
     on_start=None,
     on_end=None,
     on_error=None,
+    on_resolved=None,
     guard=None,
     **kwargs,
 )
@@ -62,9 +63,15 @@ exclusive. `on_attempt(attempt, status, error, duration)` reports each attempt
 isolated. Lifecycle hooks `on_start(step)`, `on_end(step)`, and
 `on_error(step, error)` are likewise wrapped so hook exceptions do not alter the
 run; `guard(step)` runs before a not-yet-done `result()`/`exception()` blocks and
-may raise to reject the wait. `process=True` runs one attempt per fresh spawn
-child; thread-mode timeout cannot preempt the body, process-mode timeout kills
-the child.
+may raise to reject the wait. `on_resolved(step, status, value, error, origin)`
+fires once per node per pool `Evaluation` when that node's resolved outcome
+commits: `status` is `"ok"` with the resolved `value` (returned work followed),
+`"error"` with the normalized `error`, or `"cancelled"` with `error=None`;
+`origin` is the public `FailureOrigin` behind a failure or cancellation cause,
+else `None`. It fires outside the evaluation lock after outcome delivery,
+exceptions are swallowed, and direct `run()` never fires it. `process=True` runs
+one attempt per fresh spawn child; thread-mode timeout cannot preempt the body,
+process-mode timeout kills the child.
 
 Inspection: `name`, `function`, `arguments`, `dependencies`,
 `declared_dependencies`, `returned_dependency`, `policy`, `revision`,
@@ -109,7 +116,8 @@ edges):
   original `on_attempt`; bumps revision, invalidates target outcome/failure
   origin, returns self.
 
-`on_attempt`, lifecycle hooks, `guard`, and `process` remain construction-only.
+`on_attempt`, lifecycle hooks, `on_resolved`, `guard`, and `process` remain
+construction-only.
 An execution snapshots the policy at start: a running attempt keeps its start
 policy, and the next execution uses the new policy. Downstream invalidation
 clears cached outcomes/failure origin/execution refs on transitive dependents

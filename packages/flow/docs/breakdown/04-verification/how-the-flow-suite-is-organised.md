@@ -16,7 +16,7 @@ without it, a green suite is mistaken for evidence that the changed behaviour is
 
 ---
 
-The package suite is `packages/flow/tests/`. The current snapshot is **302 tests** (278 outside
+The package suite is `packages/flow/tests/`. The current snapshot is **303 tests** (279 outside
 the 24 example tests in `test_examples.py`); refresh the number with
 `pytest packages/flow --collect-only -q` in the workspace virtualenv. The committed e2e golden
 fixture guard is active.
@@ -33,8 +33,8 @@ fixture guard is active.
 - `test_process_failure.py` proves worker death, unpicklable exception transport, child kill, parent-written timeout record, and complete `run_end`.
 - `test_acceptance.py` proves the benchmark campaign end to end.
 - `test_hardening.py` proves serialization corner cases, iterative retries, strict JSON, fire-and-forget `failed_nodes`, gather mapping/tuple shapes, unbound future failure, and the generic guard hook.
-- `test_settle.py` proves returned-work resolution through completion views, drain of fast/slow/fire-and-forget work, retried attempt records, graph records matching the file, detached dispatch-failure logging, and returned-timeout settlement.
-- `test_finalize.py` proves pending-attempt finalization, completion-view cause resolution for occurrence/gather dependencies, and child-record replay.
+- `test_settle.py` proves returned-work resolution through futures' `on_resolved` outcomes, drain of fast/slow/fire-and-forget work, retried attempt records, graph records matching the file, detached dispatch-failure logging, and returned-timeout settlement.
+- `test_finalize.py` proves pending-attempt finalization, resolved-outcome cause resolution for occurrence/gather dependencies, returned-work logging, and child-record replay.
 - `test_cancellation.py` proves cooperative cancellation before/during a run, cancellation wakeup for a gated body, no raise, complete cancelled log, per-run isolation, post-timeout reuse, and failure-origin lookup through cancelled intermediates.
 - `test_persistent_futures.py` proves one persistent `RecursiveFuture` per occurrence with no flow rebuild across resolve/run, policy override, process mode, gather futures, and outcome clearing between runs.
 

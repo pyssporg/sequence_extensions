@@ -35,82 +35,23 @@ class RecordGroup:
         self.pending = None
 
 
-class _CompletionView:
-    """Completion view of one occurrence future, following returned work."""
+class ResolvedOutcome:
+    """One occurrence's resolved outcome recorded from futures' on_resolved hook."""
 
-    def __init__(self, node):
-        self.node = node
-        self._resolved = None
+    __slots__ = ("status", "value", "error", "origin")
 
-    def _state(self):
-        if self._resolved is not None:
-            return self._resolved
-        future = self.node._future
-        if future is None:
-            self._resolved = ("pending", None)
-        else:
-            self._resolved = _resolve_future(future, set())
-        return self._resolved
-
-    def done(self) -> bool:
-        return self._state()[0] != "pending"
-
-    def cancelled(self) -> bool:
-        return self._state()[0] == "cancelled"
-
-    def exception(self):
-        kind, value = self._state()
-        if kind == "error":
-            return value
-        if kind == "cancelled":
-            raise concurrent.futures.CancelledError()
-        if kind == "pending":
-            raise RuntimeError("completion is not done")
-        return None
+    def __init__(self, status, value, error, origin):
+        self.status = status
+        self.value = value
+        self.error = error
+        self.origin = origin
 
     def result(self):
-        kind, value = self._state()
-        if kind == "value":
-            return value
-        if kind == "error":
-            raise value
-        if kind == "cancelled":
-            raise concurrent.futures.CancelledError()
-        raise RuntimeError("completion is not done")
-
-
-def _resolve_future(future, seen):
-    marker = id(future)
-    if marker in seen:
-        return ("error", concurrent.futures.InvalidStateError("returned-work cycle"))
-    seen.add(marker)
-    if isinstance(future, RecursiveFuture):
-        if not future.done():
-            return ("pending", None)
-        if future.cancelled():
-            return ("cancelled", future.failure_origin)
-        try:
-            value = future.result()
-        except BaseException as exc:
-            return ("error", exc)
-        return _resolve_returned(value, seen)
-    if isinstance(future, concurrent.futures.Future):
-        if not future.done():
-            return ("pending", None)
-        if future.cancelled():
-            return ("cancelled", None)
-        try:
-            value = future.result()
-        except BaseException as exc:
-            return ("error", exc)
-        return _resolve_returned(value, seen)
-    return ("value", future)
-
-
-def _resolve_returned(value, seen):
-    if isinstance(value, (RecursiveFuture, concurrent.futures.Future)):
-        return _resolve_future(value, seen)
-    return ("value", value)
+        if self.status == "ok":
+            return self.value
+        if self.status == "error":
+            raise self.error
+        raise concurrent.futures.CancelledError()
 
 
 class Pass:
@@ -128,7 +69,7 @@ class Pass:
         self.final_errors = {}
         self.dispatch_errors = {}
         self.node_call_args = {}
-        self._views = {}
+        self.resolved = {}
         self._evaluation = None
         self._eager = {}
         executor = getattr(ctx, "executor", None)
@@ -178,15 +119,40 @@ class Pass:
         with self._lock:
             return self.futures.get(node, node._future if node is not None else None)
 
-    def view_for(self, node):
-        view = self._views.get(node)
-        if view is None:
-            view = _CompletionView(node)
-            self._views[node] = view
-        return view
+    def resolved_for(self, node):
+        with self._lock:
+            return self.resolved.get(node)
 
-    def completion_for(self, node):
-        return self.view_for(node)
+    def on_future_resolved(self, node, status, value, error, origin):
+        with self._lock:
+            self.resolved[node] = ResolvedOutcome(status, value, error, origin)
+
+    @staticmethod
+    def _fallback_outcome(future):
+        if isinstance(future, (RecursiveFuture, concurrent.futures.Future)):
+            if future.cancelled():
+                origin = getattr(future, "failure_origin", None)
+                return ResolvedOutcome("cancelled", None, None, origin)
+            if not future.done():
+                return None
+            try:
+                value = future.result()
+            except BaseException as error:
+                return ResolvedOutcome("error", None, error, None)
+            if isinstance(value, (RecursiveFuture, concurrent.futures.Future)):
+                return ResolvedOutcome("cancelled", None, None, None)
+            return ResolvedOutcome("ok", value, None, None)
+        return None
+
+    def record_fallback_outcomes(self):
+        """Record raw-future outcomes for nodes with no on_resolved callback."""
+        with self._lock:
+            for node, future in self.futures.items():
+                if node in self.resolved:
+                    continue
+                outcome = Pass._fallback_outcome(future)
+                if outcome is not None:
+                    self.resolved[node] = outcome
 
     def run_node_body(self, node, args, kwargs):
         eager = bool(getattr(_EAGER, "active", False))

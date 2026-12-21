@@ -244,7 +244,37 @@ def test_policy_validation_and_mutually_exclusive_options():
         RecursiveFuture(lambda: None, timeout=1, policy=AttemptPolicy())
     with pytest.raises(TypeError):
         RecursiveFuture(lambda: None, on_start=3)
+    with pytest.raises(TypeError):
+        RecursiveFuture(lambda: None, on_resolved=3)
     assert AttemptPolicy().retries == 0
+
+
+def test_on_resolved_fires_only_for_pool_evaluation():
+    events = []
+    step = RecursiveFuture(lambda: 1, on_resolved=lambda *args: events.append(args))
+    assert step.run() == 1
+    assert events == []
+    with RecursivePool(1) as pool:
+        assert pool.result(step) == 1
+    assert len(events) == 1
+    assert events[0][0] is step and events[0][1:4] == ("ok", 1, None)
+    assert events[0][4] is None
+
+
+def test_on_resolved_callback_exception_is_isolated_and_repeats_per_evaluation():
+    def noisy(*_args):
+        raise RuntimeError("ignored")
+
+    assert RecursiveFuture(lambda: 1, on_resolved=noisy).run() == 1
+    node = RecursiveFuture(lambda: 1, on_resolved=noisy)
+    events = []
+    observed = RecursiveFuture(lambda: 2, on_resolved=lambda *args: events.append(args[1]))
+    with RecursivePool(1) as pool:
+        assert pool.result(node) == 1
+        assert pool.result(node) == 1
+        assert pool.result(observed) == 2
+        assert pool.result(observed) == 2
+    assert events == ["ok", "ok"]
 
 
 def test_override_policy_changes_effective_policy_and_preserves_on_attempt():

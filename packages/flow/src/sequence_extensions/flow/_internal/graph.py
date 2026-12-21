@@ -202,24 +202,14 @@ class FlowNode:
         )
         ctx = Context.current_context()
         pass_ = ctx.pass_obj if ctx is not None else None
-        future = None
-        completion = None
-        if pass_ is not None:
-            future = pass_.future_for(self)
-            completion_for = getattr(pass_, "completion_for", None)
-            if callable(completion_for):
-                completion = completion_for(self)
+        resolved = pass_.resolved_for(self) if pass_ is not None else None
         if Context.in_node_body():
-            if completion is not None and not completion.done():
+            if resolved is None and not self._has_value:
                 raise RuntimeError(message)
-            if not self._has_value:
-                raise RuntimeError(message)
-        if completion is not None:
-            return ChildResult.unwrap(completion.result())
+        if resolved is not None:
+            return ChildResult.unwrap(resolved.result())
         if self._has_value:
             return self._value
-        if future is not None:
-            return ChildResult.unwrap(future.result())
         if self._error is not None:
             raise self._error
         raise RuntimeError(f"node {self.name!r} has no value yet; resolve or run the graph first")
@@ -270,6 +260,12 @@ class FlowNode:
         if pass_ is None:
             return
         pass_.on_future_attempt(self, attempt, status, error, duration)
+
+    def _record_future_resolved(self, _step, status, value, error, origin):
+        pass_ = self._active_pass
+        if pass_ is None:
+            return
+        pass_.on_future_resolved(self, status, value, error, origin)
 
     def _spec(self, name):
         for spec in self._specs:

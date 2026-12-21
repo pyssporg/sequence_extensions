@@ -25,7 +25,7 @@ The package is three public modules (`recursive_future.py`, `recursive_graph.py`
 | Dependency failure | Dependents cancel transitively and never run; independent branches continue; the error reaches the caller |
 | Ownership | Evaluations claim steps on reach; a non-force evaluation reaching an owned step rejects with `BusyStepError`, keeping results; `run()` claims nothing and may overlap |
 | Force | `force=True` reruns reachable steps once per evaluation; busy root defers until release; current run unaffected |
-| Exact result vs resolved | `result`/`run` are the body result, possibly returned; evaluation resolves returned `RecursiveFuture`/plain `Future` chains recursively at root and dependencies, plain futures value-only |
+| Exact result vs resolved | `result`/`run` are the body result, possibly returned; evaluation resolves returned `RecursiveFuture`/plain `Future` chains recursively at root and dependencies, plain futures value-only; each node's resolved outcome is reported once per evaluation through its `on_resolved` hook |
 | Reuse | Unchanged steps reuse outcomes; input/policy override/reset or clearing invalidates target and bumps revision; input/policy changes eagerly clear transitive dependents across declared and returned edges; next evaluation reruns changed steps and dependents |
 | Failure origin | Origin survives only while the cancelled outcome is current; clearing, input/policy invalidation, or new execution clears it on target and invalidated dependents; direct cancellation has none |
 | Shape | Snapshot walks declared dependencies or caller `dependencies=` lookup plus last returned `RecursiveFuture` edge; read-only, deterministic, no plain futures |

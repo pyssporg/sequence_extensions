@@ -30,6 +30,7 @@ class StepInterface:
         on_start,
         on_end,
         on_error,
+        on_resolved=None,
     ):
         self.node = node
         self.state = state
@@ -37,6 +38,7 @@ class StepInterface:
         self.on_start = on_start
         self.on_end = on_end
         self.on_error = on_error
+        self.on_resolved = on_resolved
         with state.lock:
             state.policy = policy
             state.default_policy = policy
@@ -93,6 +95,9 @@ class StepInterface:
         if error is not None:
             _safe_hook(self.on_error, self.node, error)
         _safe_hook(self.on_end, self.node)
+
+    def fire_resolved(self, status, value, error, origin) -> None:
+        _safe_hook(self.on_resolved, self.node, status, value, error, origin)
 
     # ------------------------------------------------------------ #
     # Arguments

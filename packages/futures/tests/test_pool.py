@@ -38,6 +38,67 @@ def test_evaluate_dependency_graph_dependency_order_and_shared_once():
     assert calls == ["shared"]
 
 
+def test_on_resolved_reports_each_node_resolved_outcome_once():
+    events = []
+
+    def observe(label):
+        def hook(step, status, value, error, origin):
+            events.append((label, status, value, error, origin))
+        return hook
+
+    leaf = RecursiveFuture(lambda: 2, on_resolved=observe("leaf")).set_name("leaf")
+    composite = RecursiveFuture(
+        lambda: leaf, on_resolved=observe("composite")
+    ).set_name("composite")
+    root = RecursiveFuture(
+        lambda x: x + 1, composite, on_resolved=observe("root")
+    ).set_name("root")
+    with RecursivePool(2) as pool:
+        assert pool.result(root) == 3
+    labels = ("leaf", "composite", "root")
+    counts = {label: sum(1 for event in events if event[0] == label) for label in labels}
+    assert counts == {"leaf": 1, "composite": 1, "root": 1}
+    by_label = {
+        label: (status, value, error, origin)
+        for label, status, value, error, origin in events
+    }
+    assert by_label == {
+        "leaf": ("ok", 2, None, None),
+        "composite": ("ok", 2, None, None),
+        "root": ("ok", 3, None, None),
+    }
+
+
+def test_on_resolved_reports_error_and_cancelled_origin():
+    events = []
+
+    def observe(step, status, value, error, origin):
+        events.append((step.name, status, value, error, origin))
+
+    def boom():
+        raise ValueError("boom")
+
+    failed = RecursiveFuture(boom, on_resolved=observe).set_name("failed")
+    dependent = RecursiveFuture(
+        lambda x: x, failed, on_resolved=observe
+    ).set_name("dependent")
+    with RecursivePool(2) as pool:
+        evaluation = pool.submit(dependent)
+        with pytest.raises(concurrent.futures.CancelledError):
+            evaluation.result()
+    by_name = {
+        name: (status, value, error, origin)
+        for name, status, value, error, origin in events
+    }
+    status, value, error, origin = by_name["failed"]
+    assert status == "error" and value is None and isinstance(error, ValueError)
+    assert origin is not None and origin.step is failed
+    status, value, error, origin = by_name["dependent"]
+    assert status == "cancelled" and value is None and error is None
+    assert origin is not None and origin.step is failed
+    assert isinstance(origin.error, ValueError)
+
+
 def test_bound_concurrency():
     # CP-066
     active = 0

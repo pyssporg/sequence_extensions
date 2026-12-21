@@ -112,6 +112,7 @@ class NodeFuture:
             retries=int(policy["retries"]),
             retry_delay=float(policy["retry_delay_seconds"]),
             on_attempt=node._record_future_attempt,
+            on_resolved=node._record_future_resolved,
             guard=AttemptExecution.deadlock_guard,
             **default_kwargs,
         )

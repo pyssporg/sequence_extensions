@@ -228,7 +228,9 @@ class RunSession(OperationSession):
                 if node is root or node in attempted:
                     continue
                 future = node._future
-                if future is None or future.done() or future.cancelled():
+                if future is None:
+                    continue
+                if self.pass_.resolved_for(node) is not None:
                     continue
                 if self.ctx.cancelled.is_set():
                     return
@@ -326,6 +328,7 @@ class RunSession(OperationSession):
                 timed_out = any(state.timed_out for state in root_state)
                 if self.executor._owned_pool is not None:
                     pass_.cancel_all(exclude=root, mark_cancelled=False)
+                    pass_.record_fallback_outcomes()
                     run_failed = True
                 elif not timed_out:
                     self._drain_detached(root)

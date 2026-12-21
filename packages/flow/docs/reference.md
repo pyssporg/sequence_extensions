@@ -78,9 +78,10 @@ futures `override_policy`/`reset_policy`, input mutation uses futures
 future is rebuilt. `run` submits the root future once to `RecursivePool`;
 nested no-dependency submissions start as bounded eagerly-aware flow threads to
 preserve `.submit()` fire-and-forget and body-wait behavior; detached/dynamic
-work drains, `on_attempt` hooks assemble records, completion views follow
-returned futures, `failure_origin` supplies skip causes, and the cancellation
-watcher cancels futures, events, and the evaluation. `Pass` is an
+work drains, `on_attempt` hooks assemble records, the `on_resolved` callback
+records each node's resolved outcome with returned work already followed, failure
+origins on those outcomes supply skip causes, and the cancellation watcher
+cancels futures, events, and the evaluation. `Pass` is an
 observer/runtime, not a per-node scheduler.
 
 ## Public surface
@@ -113,16 +114,16 @@ and inside an active graph it registers and returns one occurrence. `.submit(...
 is a compatibility alias that requires an active graph; bare calls inside a
 process worker are rejected. The occurrence owns one persistent
 `RecursiveFuture(..., process=..., timeout=..., retries=..., retry_delay=...,
-on_attempt=..., guard=...)` created with the real call arguments; the thread
+on_attempt=..., on_resolved=..., guard=...)` created with the real call arguments; the thread
 wrapper preserves the original signature, and process mode uses the picklable
 `ProcessBody` exposing it. `NodeFuture.sync` keeps the future aligned with the
 occurrence's arguments and policy through futures `override`,
 `override_arguments`, and `override_policy`; `process=True` dispatches through
 the child-process attempt engine. Graph evaluation (`run`/`resolve`) lets
-futures resolve the graph; completion views follow returned futures and a
-returned future's failure cause comes from public
-`RecursiveFuture.failure_origin`. A blocking `.result()` on an incomplete future
-inside a node body raises with guidance instead of deadlocking.
+futures resolve the graph; `run` consumes the `on_resolved` callback for
+resolved node outcomes and takes failure and cancellation causes from the
+recorded origin, with no completion view in flow. A blocking `.result()` on an
+incomplete future inside a node body raises with guidance instead of deadlocking.
 
 ### `FlowExecutor`
 
@@ -153,9 +154,9 @@ resolution, policy override, and downstream invalidation. Flow keeps the run
 envelope: audit, policy precedence, plan, log, occurrence identity, process
 records, and cancellation. `Pass` is an observer/runtime over the futures graph;
 nested no-dependency submissions start as bounded eagerly-aware flow threads,
-detached work drains, completion views follow returned futures, `failure_origin`
-supplies skip causes, and the cancellation watcher cancels futures, events, and
-the evaluation. `Finalize`, `AttemptRecords`, and `AttemptExecution` adapt
+detached work drains, the `on_resolved` callback records resolved node outcomes
+(returned work followed) whose origins supply skip causes, and the cancellation
+watcher cancels futures, events, and the evaluation. `Finalize`, `AttemptRecords`, and `AttemptExecution` adapt
 records and process replay. The graph is mutable state passed in; the executor
 never stores it.
 
@@ -195,8 +196,8 @@ Each `nodes` entry is private occurrence metadata (the unexported `FlowNode` in
 `auto_resolve`, `value`, `provisional`, `result()`, `dependents`. `dependents`
 returns direct dependents whose arguments or returned references depend on this
 node. `params` and `policy` expose current effective values. `result()` returns
-the node's completion view during a run (returned work resolved to its final
-value), otherwise its settled value; outside a graph with no value it raises
+the node's recorded resolved outcome during a run (returned work resolved to its
+final value), otherwise its settled value; outside a graph with no value it raises
 `RuntimeError`, and inside a node body an incomplete future raises the guard
 error with guidance. `auto_resolve` is a writable boolean property.
 

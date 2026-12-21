@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import concurrent.futures
 from types import SimpleNamespace
 
 import pytest
 
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 from sequence_extensions.flow._internal.execution.finalize import Finalize
+from sequence_extensions.flow._internal.execution.pass_engine import ResolvedOutcome
 from sequence_extensions.flow._internal.execution.process import ChildFailure, ChildResult
 
 
@@ -83,39 +83,37 @@ def test_dependency_error_for_node_reads_future_states_and_node_errors():
         leaf_node = graph.find("leaf")
         boom_node = graph.find("boom")
 
-        def pass_with_completion(completion):
+        def pass_with_resolved(resolved):
             return SimpleNamespace(
                 final_errors={},
-                futures={boom_node: object()},
-                completion_for=lambda node: completion if node is boom_node else None,
+                resolved={boom_node: resolved} if resolved is not None else {},
             )
 
-        cancelled = concurrent.futures.Future()
-        assert cancelled.cancel()
+        cancelled = ResolvedOutcome("cancelled", None, None, None)
         assert (
-            Finalize.dependency_error_for_node(leaf_node, pass_with_completion(cancelled))
+            Finalize.dependency_error_for_node(leaf_node, pass_with_resolved(cancelled))
             is None
         )
 
-        pending = concurrent.futures.Future()
+        pending = None
         assert (
-            Finalize.dependency_error_for_node(leaf_node, pass_with_completion(pending))
+            Finalize.dependency_error_for_node(leaf_node, pass_with_resolved(pending))
             is None
         )
 
-        failed = concurrent.futures.Future()
         failure = ValueError("future failure")
-        failed.set_exception(failure)
+        failed = ResolvedOutcome("error", None, failure, None)
         assert (
-            Finalize.dependency_error_for_node(leaf_node, pass_with_completion(failed))
+            Finalize.dependency_error_for_node(leaf_node, pass_with_resolved(failed))
             is failure
         )
 
         child_error = ValueError("child failure")
-        child_failed = concurrent.futures.Future()
-        child_failed.set_exception(ChildFailure(child_error, [], {}))
+        child_failed = ResolvedOutcome(
+            "error", None, ChildFailure(child_error, [], {}), None
+        )
         assert (
-            Finalize.dependency_error_for_node(leaf_node, pass_with_completion(child_failed))
+            Finalize.dependency_error_for_node(leaf_node, pass_with_resolved(child_failed))
             is child_error
         )
 
@@ -145,7 +143,7 @@ def test_finalize_pending_without_state_accepts_only_child_results():
         pending=SimpleNamespace(state=None, attempt=1),
         entries=[],
     )
-    inner_pending = concurrent.futures.Future()
+    inner_pending = None
     Finalize.finalize_pending(None, None, inner_pending, group1)
     assert group1.entries == []
 
@@ -153,8 +151,7 @@ def test_finalize_pending_without_state_accepts_only_child_results():
         pending=SimpleNamespace(state=None, attempt=1),
         entries=[],
     )
-    inner_plain = concurrent.futures.Future()
-    inner_plain.set_result(5)
+    inner_plain = ResolvedOutcome("ok", 5, None, None)
     Finalize.finalize_pending(None, None, inner_plain, group2)
     assert group2.entries == []
 
@@ -162,13 +159,15 @@ def test_finalize_pending_without_state_accepts_only_child_results():
         pending=SimpleNamespace(state=None, attempt=2),
         entries=[],
     )
-    inner_child = concurrent.futures.Future()
-    inner_child.set_result(
+    inner_child = ResolvedOutcome(
+        "ok",
         ChildResult(
             value=7,
             records=[{"record": "node", "node": "leaf", "attempt": 1, "status": "ok"}],
             draft={"record": "node", "node": "leaf", "attempt": 0, "status": "ok"},
-        )
+        ),
+        None,
+        None,
     )
     Finalize.finalize_pending(node_leaf, None, inner_child, group3)
     assert [entry["attempt"] for entry in group3.entries] == [1, 2]
@@ -198,7 +197,7 @@ def test_returned_node_failure_cause_reaches_parent_record(tmp_path):
     assert records[-1]["failed_nodes"] == [["composite", "boom"]]
 
 
-def test_returned_dependency_error_reads_ref_completion_exception():
+def test_returned_dependency_error_reads_ref_resolved_error():
     @node
     def leaf():
         return 1
@@ -210,22 +209,31 @@ def test_returned_dependency_error_reads_ref_completion_exception():
     with FlowExecutor(log=None) as flow:
         leaf_node = flow.construct(root).find("leaf")
     holder = SimpleNamespace(_return_refs=[leaf_node])
-    error = ValueError("returned completion")
+    error = ValueError("returned outcome")
 
-    completed = concurrent.futures.Future()
-    completed.set_exception(error)
-    pass_ = SimpleNamespace(
-        final_errors={},
-        futures={leaf_node: object()},
-        completion_for=lambda node: completed if node is leaf_node else None,
-    )
+    completed = ResolvedOutcome("error", None, error, None)
+    pass_ = SimpleNamespace(final_errors={}, resolved={leaf_node: completed})
     assert Finalize.returned_dependency_error(holder, pass_) is error
 
-    cancelled = concurrent.futures.Future()
-    assert cancelled.cancel()
-    pass_ = SimpleNamespace(
-        final_errors={},
-        futures={leaf_node: object()},
-        completion_for=lambda node: cancelled if node is leaf_node else None,
-    )
+    cancelled = ResolvedOutcome("cancelled", None, None, None)
+    pass_ = SimpleNamespace(final_errors={}, resolved={leaf_node: cancelled})
     assert Finalize.returned_dependency_error(holder, pass_) is None
+
+
+def test_returned_work_resolved_value_is_logged_without_handle(tmp_path):
+    @node
+    def leaf():
+        return 41
+
+    @node
+    def composite():
+        return leaf.submit()
+
+    with FlowExecutor(log=tmp_path) as flow:
+        run = flow.run(flow.construct(composite))
+    assert run.result == 41
+    records = RunLog.records(run.log)
+    by_name = {r["node"]: r for r in records if r.get("record") == "node"}
+    assert by_name["leaf"]["result"] == 41
+    assert by_name["composite"]["result"] == 41
+    assert records[-1]["result"] == 41

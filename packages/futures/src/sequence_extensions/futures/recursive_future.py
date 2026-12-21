@@ -52,6 +52,7 @@ class RecursiveFuture(FutureBase):
         on_start=None,
         on_end=None,
         on_error=None,
+        on_resolved=None,
         guard=None,
         **kwargs,
     ):
@@ -77,6 +78,7 @@ class RecursiveFuture(FutureBase):
             ("on_start", on_start),
             ("on_end", on_end),
             ("on_error", on_error),
+            ("on_resolved", on_resolved),
             ("guard", guard),
         ):
             if hook is not None and not callable(hook):
@@ -99,6 +101,7 @@ class RecursiveFuture(FutureBase):
             on_start=on_start,
             on_end=on_end,
             on_error=on_error,
+            on_resolved=on_resolved,
         )
         invalidation.replace_declared(state, _declared_states(state.dependencies))
 

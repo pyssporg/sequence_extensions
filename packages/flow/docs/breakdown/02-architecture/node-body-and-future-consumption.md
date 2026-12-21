@@ -18,8 +18,8 @@ body and which fan-out shape is supported; without it, a body deadlocks or break
 
 A node call (and its `.submit()` compatibility alias) yields a fresh `RecursiveFuture` handle, not its value; inside an
 active graph it registers an occurrence, while outside a graph the handle is a detached root. Argument handles resolve
-before a dependent body runs, and a returned handle, future, or container becomes the node's returned work resolved
-through its completion view, with no mid-body await. A body receives resolved arguments, may call or submit
+before a dependent body runs, and a returned handle, future, or container becomes the node's returned work, resolved
+recursively by futures and reported through `on_resolved`, with no mid-body await. A body receives resolved arguments, may call or submit
 nodes, and cannot read a pending node's value in place, a deliberate contract, not a missing feature. `.result()` on an
 incomplete future in a body raises guidance instead of deadlocking (the `RecursiveFuture` guard hook enforces this); it cannot
 iterate a node handle either, so fan-out width is fixed when the body runs. `gather` creates a future-backed node
