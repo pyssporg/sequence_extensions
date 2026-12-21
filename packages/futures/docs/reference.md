@@ -129,7 +129,10 @@ reuse semantics are unchanged. `clear_state()` stays local: it clears the stored
 outcome, cancellation intent/origin, and blocks late settlement without stopping
 running work, changing inputs/declared edges, or invalidating dependents. A
 mutation's failure-origin clear reaches the target and invalidated dependents;
-`failure_origin` survives only while the cancelled outcome is current.
+`failure_origin` survives only while the non-success outcome is current: a failed
+outcome reports `FailureOrigin(self, exception)`, a cancelled outcome reports its
+propagated cause (`None` for direct cancellation), and success or no outcome
+reports `None`.
 
 Execution:
 
@@ -159,9 +162,10 @@ for arbitrary non-future nodes (used by flow's own DAG validation).
   `to_dict()` returns JSON-friendly data. These honor `dependencies=` for
   arbitrary nodes, matching iteration and validation.
 - `failure_origin(node)` returns the `FailureOrigin(step, error)` behind a
-  currently-cancelled step, or `None`. Origins survive only while that step's
-  recorded outcome is current; clearing/invalidating/new execution removes it.
-  Direct cancellation has no dependency origin.
+  failed or cancelled step, or `None`: a failed step reports itself, and a
+  cancelled step reports the failed step that cancelled it. Origins survive only
+  while that step's recorded outcome is current; clearing/invalidating/new
+  execution removes it. Direct cancellation has no dependency origin.
 
 Module helpers: `iter_postorder(nodes, deps_of, *, visiting=None)`,
 `dependency_graph(roots)`, `validate(roots, dependencies=None)`,

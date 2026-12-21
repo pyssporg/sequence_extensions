@@ -183,6 +183,48 @@ def test_failure_origin_reports_no_origin_for_unrelated_node():
     assert RecursiveGraph(node).failure_origin(node) is None
 
 
+def test_failure_origin_reports_failed_step_itself():
+    # CP-105
+    error = ValueError("failed")
+    release = threading.Event()
+
+    def bad():
+        release.wait(2)
+        raise error
+
+    failed = RecursiveFuture(bad).set_name("failed")
+    dependent = RecursiveFuture(lambda value: value, failed).set_name("dependent")
+    with RecursivePool(2) as pool:
+        evaluation = pool.submit(dependent)
+        with pytest.raises(ValueError) as raised:
+            failed.result(timeout=2)
+        assert raised.value is error
+        release.set()
+        with pytest.raises(concurrent.futures.CancelledError):
+            evaluation.result(timeout=2)
+    origin = RecursiveGraph(failed).failure_origin(failed)
+    assert origin is not None and origin.step is failed and origin.error is error
+    assert dependent.cancelled()
+    dependent_origin = RecursiveGraph(dependent).failure_origin(dependent)
+    assert dependent_origin is not None and dependent_origin.step is failed
+    assert failed.clear_state() is failed
+    assert failed.failure_origin is None
+    ok = RecursiveFuture(lambda: 1)
+    assert ok.run() == 1
+    assert ok.failure_origin is None
+    direct_error = RuntimeError("direct")
+
+    def direct_bad():
+        raise direct_error
+
+    direct = RecursiveFuture(direct_bad).set_name("direct")
+    with pytest.raises(RuntimeError, match="direct"):
+        direct.run()
+    direct_origin = direct.failure_origin
+    assert direct_origin is not None
+    assert direct_origin.step is direct and direct_origin.error is direct_error
+
+
 def test_graph_supports_arbitrary_nodes_through_all_views():
     # CP-102, CP-098, CP-088
     leaf = _PlainNode("leaf")

@@ -4,7 +4,7 @@ import concurrent.futures
 
 from ._internal import invalidation
 from ._internal.arguments import Arguments
-from ._internal.core import FutureBase, function_name
+from ._internal.core import FailureOrigin, FutureBase, function_name
 from ._internal.engine import run_attempts
 from ._internal.errors import UnavailableInputError
 from ._internal.outcome import normalise_exception
@@ -185,12 +185,17 @@ class RecursiveFuture(FutureBase):
 
     @property
     def failure_origin(self):
-        """The failed step behind the current cancellation, when one exists."""
+        """The failed step and error behind the current non-success outcome."""
         with self._state.lock:
             outcome = self._state.outcome
-            if outcome is None or not outcome.cancelled():
+            if outcome is None or not outcome.done():
                 return None
-            return self._state.failure_origin
+            if outcome.cancelled():
+                return self._state.failure_origin
+            error = outcome.exception()
+            if error is None:
+                return None
+            return FailureOrigin(self, error)
 
     def __str__(self):
         return f"[RecursiveFuture] {self.name} done={self.done()}"

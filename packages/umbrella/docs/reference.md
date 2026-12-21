@@ -87,7 +87,7 @@ __version__ = "4.0.0"
 | `CycleError` | `ValueError`: the declared graph or returned work is cyclic |
 | `GraphShape` | Read-only shape snapshot: `roots`, `nodes`, `edges`, `dependents`, `render()`, and `to_dict()` |
 | `Edge` | One scheduler-direction edge (`source` depends on or returns `target`; `kind` is `"declared"` or `"returned"`) |
-| `FailureOrigin` | `(step, error)` behind a currently cancelled step; `None` for direct cancellation or no current outcome |
+| `FailureOrigin` | `(step, error)` behind a failed or cancelled step: a failed step reports itself, a cancelled step reports the step that cancelled it; `None` for direct cancellation, success, or no current outcome |
 | `Evaluation` | One pool evaluation handle: `result`, `exception`, `done`, `cancelled`, `add_done_callback`, and `cancel` |
 | `BusyStepError` | `RuntimeError`: a pool evaluation reached a step owned by another pool evaluation, so the later whole evaluation is rejected |
 | `UnavailableInputError` | `RuntimeError`: a direct `run()` received a pending, failed, or cancelled future input, and the body does not run |

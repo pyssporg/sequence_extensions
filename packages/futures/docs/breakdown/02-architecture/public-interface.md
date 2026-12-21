@@ -26,7 +26,7 @@ The futures distribution exposes 15 names across three public modules: `recursiv
 | `AttemptPolicy` | both | Frozen attempt options: timeout, retries, retry_delay, on_attempt |
 | `GraphShape` | package | Read-only shape snapshot: roots, nodes, edges, dependents, render, to_dict |
 | `Edge` | package | Shape edge (`declared` or `returned`); source depends on or returns target |
-| `FailureOrigin` | package | Failed step and error behind a cancellation |
+| `FailureOrigin` | package | Failed step and error behind a failure or cancellation |
 | `snapshot` | package | Alias of `GraphShape.snapshot(roots, dependencies=None)` |
 | `iter_postorder` | package | Deterministic post-order traversal with caller dependency lookup |
 | `dependency_graph` | package | Declared dependency map for reachable future steps |
