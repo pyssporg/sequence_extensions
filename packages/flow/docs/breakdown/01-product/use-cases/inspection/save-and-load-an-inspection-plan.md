@@ -3,7 +3,7 @@ id: CP-055
 type: capability
 title: Save and load an inspection plan
 summary: Persist the opened scope, inputs, and step settings; restore them later
-date: 2026-12-10
+date: 2026-12-21
 status: current
 ---
 
@@ -15,7 +15,7 @@ The program author resuming an inspection uses this capability to save its plan 
 
 ---
 
-A caller saves the inspected flow as a plan and later rebuilds it from that plan in a later session. The plan is the portable inspection state: which steps were opened, the inputs, and the settings each step will run with. It carries no inspection values. Loading restores the same opened scope and inputs; the opened-step rule is (Control what an inspection may execute) `CP-049`, and the run boundary is (Inspect a flow before a run) `CP-045`.
+A caller saves the inspected flow as a plan and later loads it from that plan in a later session. The plan is the portable inspection state: which steps were opened, the inputs, and the settings each step will run with. It carries no inspection values. Loading restores the same opened scope and inputs; the opened-step rule is (Control what an inspection may execute) `CP-049`, and the run boundary is (Inspect a flow before a run) `CP-045`.
 
 **The request** is "save this inspection so I can load it later."
 

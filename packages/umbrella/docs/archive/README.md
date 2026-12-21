@@ -59,6 +59,8 @@ Records live in the cold-storage archive; extract one with `bdf archive read <ID
   GraphPool.__exit__ cancels only the pool's own nodes (the global _LIVE_NODES sweep is removed) and GraphPool.bind(gf) becomes the public bind-without-results; the flow layer drops its private _bind_graph call
 - **DR-019** — Stress-hardening pass — fail-safe settlement, iterative retries, canonical logs · accepted · 2026-10-22 · `DR-019`
   harden the engine against adversarial probes by settling every attempt, retrying iteratively, uniquely aliasing process nodes, canonicalizing strict logs, and counting repeated diff records
+- **DR-022** — Flow runs on the futures graph substrate · accepted · 2026-12-21 · `DR-022`
+  Futures owns graph scheduling, policy override, argument introspection, and downstream invalidation; flow is the audit run layer with private occurrence metadata and six public names
 
 ### Verification
 

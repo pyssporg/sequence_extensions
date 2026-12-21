@@ -1,12 +1,15 @@
-"""Node parameter specs: the settable surface and call layout of a FlowNode."""
+"""Node parameter specs: the settable surface derived from futures binding."""
 
 from __future__ import annotations
 
-import inspect
+from sequence_extensions.futures import RecursiveFuture
 
 from .config.context import Context
-from .config.options import UNSET, OptionChecks
+from .config.options import UNSET
+from .occurrences import occurrence_of
 from .policy import POLICY_KEYS
+
+_SKIP_KINDS = frozenset({"var_positional", "var_keyword"})
 
 
 class ParamSpec:
@@ -71,32 +74,32 @@ class Params:
     @staticmethod
     def build_param_specs(nf, args, kwargs):
         target = getattr(nf, "fn", nf)
-        sig = OptionChecks.try_signature(target)
-        if sig is None:
-            return [], [], {}
-        infos = OptionChecks.signature_parameters(sig)
-        try:
-            bound = sig.bind_partial(*args, **kwargs)
-        except TypeError:
-            bound = None
-        bound_args = dict(bound.arguments) if bound is not None else {}
+        records = RecursiveFuture.describe_call(target, *args, **kwargs)
         parent_ids = Params.parent_param_value_ids()
         specs = []
-        for name, p, ann in infos:
-            supplied = name in bound_args
-            has_default = p.default is not inspect.Parameter.empty
+        bound_args = {}
+        for item in records:
+            if item["kind"] in _SKIP_KINDS:
+                continue
+            name = item["name"]
+            supplied = item["supplied"]
+            has_default = item["has_default"]
+            default = item["default"]
+            annotation = item["type"]
             if supplied:
-                value = bound_args[name]
-                if getattr(value, "is_flow_node", False):
+                value = item["value"]
+                bound_args[name] = value
+                occurrence = occurrence_of(value)
+                if occurrence is not None:
                     spec = ParamSpec(
                         name,
-                        ann,
+                        annotation,
                         False,
                         None,
                         has_default,
                         value=None,
                         has_value=False,
-                        dependency=value,
+                        dependency=occurrence,
                         settable=False,
                         read_only=True,
                         reason="supplied by another step",
@@ -105,9 +108,9 @@ class Params:
                     propagated = id(value) in parent_ids
                     spec = ParamSpec(
                         name,
-                        ann,
+                        annotation,
                         not has_default,
-                        None if not has_default else p.default,
+                        None if not has_default else default,
                         has_default,
                         value=value,
                         settable=propagated,
@@ -117,18 +120,18 @@ class Params:
             elif has_default:
                 spec = ParamSpec(
                     name,
-                    ann,
+                    annotation,
                     False,
-                    p.default,
+                    default,
                     True,
-                    value=p.default,
+                    value=default,
                     settable=True,
                     read_only=False,
                 )
             else:
                 spec = ParamSpec(
                     name,
-                    ann,
+                    annotation,
                     True,
                     None,
                     False,
@@ -139,9 +142,11 @@ class Params:
                 )
             specs.append(spec)
         positional_names = [
-            name
-            for name, p in sig.parameters.items()
-            if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+            item["name"]
+            for item in sorted(
+                (record for record in records if record["positional_index"] is not None),
+                key=lambda record: record["positional_index"],
+            )
         ]
         layout = [
             positional_names[i] if i < len(positional_names) else None
@@ -164,74 +169,15 @@ class Params:
         return {field: getattr(nf, field, UNSET) for field in POLICY_KEYS}
 
     @staticmethod
-    def build_execution_call(node, resolve_dependency):
-        """Build (args, kwargs) using current parameter values and dependencies."""
-        args = []
-        kwargs = {}
-        specs = {spec.name: spec for spec in node._specs}
-        if node._kind == "gather":
-            args.append(node._gather_template)
-            for dep in node._gather_deps:
-                args.append(
-                    resolve_dependency(dep) if getattr(dep, "is_flow_node", False) else dep
-                )
-            return args, kwargs
-
-        for index, raw in enumerate(node._call_args):
-            pname = node._layout[index] if index < len(node._layout) else None
-            if pname is not None and pname in specs:
-                spec = specs[pname]
-                if spec.dependency is not None:
-                    value = resolve_dependency(spec.dependency)
-                elif spec.has_value:
-                    value = spec.value
-                else:
-                    value = raw
-                args.append(value)
-            else:
-                if getattr(raw, "is_flow_node", False):
-                    args.append(resolve_dependency(raw))
-                else:
-                    args.append(raw)
-        for key, raw in node._call_kwargs.items():
-            spec = specs.get(key)
-            if spec is not None:
-                if spec.dependency is not None:
-                    value = resolve_dependency(spec.dependency)
-                elif spec.has_value:
-                    value = spec.value
-                else:
-                    value = raw
-                kwargs[key] = value
-            else:
-                kwargs[key] = (
-                    resolve_dependency(raw) if getattr(raw, "is_flow_node", False) else raw
-                )
-        layout_names = {name for name in node._layout if name is not None}
-        for spec in node._specs:
-            if spec.name in node._call_kwargs:
-                continue
-            if spec.name in layout_names:
-                continue
-            if spec.dependency is not None:
-                kwargs[spec.name] = resolve_dependency(spec.dependency)
-            elif (spec.overridden or spec.plan_bound) and spec.has_value:
-                kwargs[spec.name] = spec.value
-        return args, kwargs
-
-    @staticmethod
     def runtime_args_map(node, args, kwargs):
         fn = getattr(node._function, "fn", None)
         if fn is None:
             return {}
-        sig = OptionChecks.try_signature(fn)
-        if sig is None:
-            return {}
-        try:
-            bound = sig.bind_partial(*args, **kwargs)
-        except (TypeError, ValueError):
-            return {}
-        return dict(bound.arguments)
+        return {
+            item["name"]: item["value"]
+            for item in RecursiveFuture.describe_call(fn, *args, **kwargs)
+            if item["supplied"]
+        }
 
     @staticmethod
     def resubmit(node, nf, args, kwargs, *, parent_attempt=None):

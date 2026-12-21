@@ -23,6 +23,13 @@ class Finalize:
     @staticmethod
     def dependency_error_for_node(node, pass_):
         """Nearest failed argument dependency's exception behind ``node``."""
+        future = getattr(node, "_future", None)
+        origin = getattr(future, "failure_origin", None) if future is not None else None
+        if origin is not None:
+            error = origin.error
+            if isinstance(error, ChildFailure):
+                return error.error
+            return normalise_exception(error)
         pending = list(node.argument_deps())
         seen = set()
         while pending:
@@ -35,8 +42,24 @@ class Finalize:
                 continue
             if dep in pass_.final_errors:
                 return pass_.final_errors[dep]
-            future = pass_.futures.get(dep)
-            if future is not None:
+            dep_future = getattr(dep, "_future", None)
+            dep_origin = (
+                getattr(dep_future, "failure_origin", None)
+                if dep_future is not None
+                else None
+            )
+            if dep_origin is not None:
+                error = dep_origin.error
+                if isinstance(error, ChildFailure):
+                    return error.error
+                return normalise_exception(error)
+            if dep._error is not None:
+                return dep._error
+            if (
+                dep_future is not None
+                and pass_.futures.get(dep) is not None
+                and hasattr(pass_, "completion_for")
+            ):
                 inner = Finalize._completion(pass_, dep)
                 if inner is None:
                     continue
@@ -50,21 +73,29 @@ class Finalize:
                     if isinstance(exc, ChildFailure):
                         return exc.error
                     return normalise_exception(exc)
-            else:
-                if dep._error is not None:
-                    return dep._error
-                if not dep._has_value:
-                    pending.extend(dep.argument_deps())
+            elif not dep._has_value:
+                pending.extend(dep.argument_deps())
         return None
 
     @staticmethod
     def returned_dependency_error(node, pass_):
-        """Failure behind a returned flow-node bridge, when it was cancelled."""
+        """Failure behind a returned flow-node future, when it was cancelled."""
         refs = getattr(node, "_return_refs", ())
         for ref in refs:
             error = pass_.final_errors.get(ref)
             if error is not None:
                 return error
+            ref_future = getattr(ref, "_future", None)
+            origin = (
+                getattr(ref_future, "failure_origin", None)
+                if ref_future is not None
+                else None
+            )
+            if origin is not None:
+                err = origin.error
+                if isinstance(err, ChildFailure):
+                    return err.error
+                return normalise_exception(err)
             error = Finalize.dependency_error_for_node(ref, pass_)
             if error is not None:
                 return error
@@ -75,7 +106,9 @@ class Finalize:
             if inner is not None and inner.done() and not inner.cancelled():
                 error = inner.exception()
                 if error is not None:
-                    return error
+                    if isinstance(error, ChildFailure):
+                        return error.error
+                    return normalise_exception(error)
         return None
 
     @staticmethod
@@ -294,6 +327,21 @@ class Finalize:
             group = pass_.groups.get(node)
             if group is not None and group.entries:
                 continue
+            dispatch_error = getattr(pass_, "dispatch_errors", {}).get(node)
+            if dispatch_error is not None:
+                lines.append(
+                    Records.skipped_record(
+                        run_id=pass_.ctx.run_id,
+                        node=node.name,
+                        path=node.path,
+                        instance=node.instance,
+                        parent_attempt=node._parent_attempt,
+                        reason="dispatch failed",
+                        dependencies=AttemptRecords.dependency_identities_for_log(node),
+                        error=normalise_exception(dispatch_error),
+                    )
+                )
+                continue
             future = pass_.futures.get(node)
             inner = Finalize._completion(pass_, node) if future is not None else None
             if (
@@ -370,5 +418,7 @@ class Finalize:
                     if inner.exception() is not None:
                         out.add(tuple(node.path))
             if node in pass_.final_errors:
+                out.add(tuple(node.path))
+            if node in getattr(pass_, "dispatch_errors", {}):
                 out.add(tuple(node.path))
         return tuple(sorted(out))

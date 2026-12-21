@@ -1,11 +1,14 @@
-"""FlowGraph and FlowNode: the mutable graph value."""
+"""FlowGraph and FlowNode: the mutable graph value and occurrence metadata."""
 
 from __future__ import annotations
+
+import functools
 
 from .config.context import Context
 from .containers import walk_containers
 from .execution.outcome import ChildResult
 from .node_policy import NodePolicy
+from .occurrences import occurrence_of
 
 
 class GraphNodes:
@@ -15,9 +18,10 @@ class GraphNodes:
     def flatten_nodes(value, out, seen=None, depth=0):
         if depth > 200:
             return
-        if isinstance(value, FlowNode):
-            if value not in out:
-                out.append(value)
+        node = occurrence_of(value)
+        if node is not None:
+            if node not in out:
+                out.append(node)
             return
         if isinstance(value, (list, tuple, set, frozenset)):
             if seen is None:
@@ -62,10 +66,11 @@ class GraphNodes:
 
         def leaf(item):
             nonlocal complete
-            if isinstance(item, FlowNode):
-                refs.append(item)
-                if item._has_value:
-                    return item._value
+            node = occurrence_of(item)
+            if node is not None:
+                refs.append(node)
+                if node._has_value:
+                    return node._value
                 complete = False
                 return None
             return item
@@ -73,7 +78,7 @@ class GraphNodes:
         resolved = walk_containers(
             value,
             leaf=leaf,
-            is_leaf=lambda item: isinstance(item, FlowNode),
+            is_leaf=lambda item: occurrence_of(item) is not None,
             mapping_types=(dict,),
             set_fallback=True,
         )
@@ -81,7 +86,7 @@ class GraphNodes:
 
 
 class FlowNode:
-    """One node occurrence in a :class:`FlowGraph`."""
+    """Metadata record for one node occurrence in a :class:`FlowGraph`."""
 
     is_flow_node = True
 
@@ -126,12 +131,17 @@ class FlowNode:
         self._gather_template = None
         self._gather_deps = []
         self._future = None
-        self._future_config = None
+        self._future_process = False
+        self._process_body = None
+        self._synced_arguments = None
         self._active_pass = None
+        self._eager_children = []
         self._pending_result = None
         self._pending_result_set = False
-        if function is not None or kind == "gather":
-            self._configure_initial_future()
+        if function is not None:
+            from .execution.node_future import NodeFuture
+
+            self._configure_initial_future(process=NodeFuture.creation_process(self))
 
     def __repr__(self):
         return (
@@ -240,16 +250,20 @@ class FlowNode:
     def effective_policy(self):
         return NodePolicy.effective(self)
 
-    def _configure_initial_future(self):
+    def _configure_initial_future(self, *, process=False):
         from .execution.node_future import NodeFuture
 
-        return NodeFuture.build(self, process=False)
+        return NodeFuture.build(self, process=process)
 
-    def _execute_future_body(self, *args, **kwargs):
-        pass_ = self._active_pass
-        if pass_ is None:
-            raise RuntimeError(f"node {self.name!r} has no active execution pass")
-        return pass_.run_node_body(self, args, kwargs)
+    def _future_body_function(self):
+        @functools.wraps(self._function.fn)
+        def run_body(*args, **kwargs):
+            pass_ = self._active_pass
+            if pass_ is None:
+                raise RuntimeError(f"node {self.name!r} has no active execution pass")
+            return pass_.run_node_body(self, args, kwargs)
+
+        return run_body
 
     def _record_future_attempt(self, attempt, status, error, duration):
         pass_ = self._active_pass
@@ -267,24 +281,30 @@ class FlowNode:
         deps = []
         if self._kind == "gather":
             for dep in self._gather_deps:
-                if isinstance(dep, FlowNode) and dep not in deps:
-                    deps.append(dep)
+                node = occurrence_of(dep)
+                if node is not None and node not in deps:
+                    deps.append(node)
             return deps
         for spec in self._specs:
-            if spec.dependency is not None and spec.dependency not in deps:
-                deps.append(spec.dependency)
+            if spec.dependency is not None:
+                node = occurrence_of(spec.dependency)
+                if node is not None and node not in deps:
+                    deps.append(node)
         return deps
 
     def dependency_param_pairs(self):
         pairs = []
         if self._kind == "gather":
             for dep in self._gather_deps:
-                if isinstance(dep, FlowNode):
-                    pairs.append((dep, None))
+                node = occurrence_of(dep)
+                if node is not None:
+                    pairs.append((node, None))
             return pairs
         for spec in self._specs:
             if spec.dependency is not None:
-                pairs.append((spec.dependency, spec.name))
+                node = occurrence_of(spec.dependency)
+                if node is not None:
+                    pairs.append((node, spec.name))
         return pairs
 
     def set_value(self, value, *, provisional):
@@ -320,6 +340,17 @@ class FlowGraph:
     # Public members
     # ------------------------------------------------------------ #
     def find(self, name, *, path=None, instance=None):
+        if not isinstance(name, str):
+            node = occurrence_of(name)
+            if node is not None:
+                if node.graph is not self and node not in self.nodes:
+                    raise ValueError("target node does not belong to this graph")
+                if path is not None and tuple(path) != tuple(node.path):
+                    raise ValueError(f"unknown node {name!r}")
+                if instance is not None and node.instance != instance:
+                    raise ValueError(f"unknown node {name!r}")
+                return node
+            raise TypeError(f"find() expects a node name or handle, got {name!r}")
         matches = []
         for node in self.nodes:
             if node.name != name:
@@ -373,10 +404,11 @@ class FlowGraph:
     def lookup_target_node(self, target):
         if target is None:
             return self._root
-        if isinstance(target, FlowNode):
-            if target.graph is not self and target not in self.nodes:
+        node = occurrence_of(target)
+        if node is not None:
+            if node.graph is not self and node not in self.nodes:
                 raise ValueError("target node does not belong to this graph")
-            return target
+            return node
         if getattr(target, "is_node_function", False):
             matches = [node for node in self.nodes if node._function is target]
             if not matches:
@@ -403,18 +435,11 @@ class FlowGraph:
                     reverse[ref].append(node)
         return reverse
 
-    @staticmethod
-    def _clear_future_state(node):
-        future = getattr(node, "_future", None)
-        if future is not None:
-            future.clear_state()
-
     def invalidate(self, node, *, rebuild):
         reverse = self.reverse_dependents()
         node.clear_value()
         node._needs_rebuild = bool(rebuild)
         node._return_refs = []
-        FlowGraph._clear_future_state(node)
         stack = [node]
         seen = {node}
         while stack:
@@ -424,7 +449,6 @@ class FlowGraph:
                     continue
                 seen.add(dependent)
                 dependent.clear_value()
-                FlowGraph._clear_future_state(dependent)
                 stack.append(dependent)
 
     def prune_descendants(self, node):

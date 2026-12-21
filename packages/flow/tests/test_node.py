@@ -8,7 +8,8 @@ import time
 
 import pytest
 
-from sequence_extensions.flow import FlowExecutor, FlowNode, gather, node
+from sequence_extensions.flow import FlowExecutor, gather, node
+from sequence_extensions.flow._internal.occurrences import occurrence_of
 from sequence_extensions.futures import RecursiveFuture
 
 
@@ -29,11 +30,15 @@ def test_node_bare_empty_parameterized_and_metadata():
     first = bare(1)
     second = bare(1)
     other = empty(2)
-    assert isinstance(first, FlowNode) and isinstance(second, FlowNode)
-    assert isinstance(other, FlowNode)
+    assert isinstance(first, RecursiveFuture) and isinstance(second, RecursiveFuture)
+    assert isinstance(other, RecursiveFuture)
     assert first is not second and first is not other
-    assert first.name == "bare" and first.path == ("bare",) and first.instance == 1
-    assert other.name == "empty"
+    assert first.name == "bare" and other.name == "empty"
+    first_node = occurrence_of(first)
+    second_node = occurrence_of(second)
+    assert first_node is not second_node
+    assert first_node.path == ("bare",) and first_node.instance == 1
+    assert occurrence_of(other).name == "empty"
     assert calls == []
     assert bare.__name__ == "bare"
     assert bare.__doc__ == "doc"
@@ -77,7 +82,7 @@ def test_node_calls_are_lazy_and_run_executes_policy():
         calls["n"] += 1
         return 1
 
-    assert isinstance(where(), FlowNode)
+    assert isinstance(where(), RecursiveFuture)
     assert calls["n"] == 0
     with FlowExecutor(max_workers=1, log=None) as flow:
         run = flow.run(flow.construct(where()))
@@ -149,7 +154,7 @@ def test_node_timeout_and_retry_budget():
     assert attempts["n"] == 3
 
 
-def test_submit_requires_active_graph_and_returns_flow_node():
+def test_submit_requires_active_graph_and_returns_future_handle():
     @node
     def f():
         return 1
@@ -164,13 +169,15 @@ def test_submit_requires_active_graph_and_returns_flow_node():
     @node
     def campaign():
         n = unit.submit()
-        assert isinstance(n, FlowNode)
+        assert isinstance(n, RecursiveFuture)
         assert n.name == "unit"
-        assert n.path == ("campaign", "unit")
+        assert occurrence_of(n).path == ("campaign", "unit")
         return n
 
     with FlowExecutor(log=None) as flow:
-        run = flow.run(flow.construct(campaign))
+        graph = flow.construct(campaign)
+        assert graph.find("unit").path == ("campaign", "unit")
+        run = flow.run(graph)
     assert run.result == 1
 
 
@@ -280,7 +287,7 @@ def test_blocking_on_future_inside_body_raises_guard(tmp_path):
             flow.run(flow.construct(root))
 
 
-def test_iterating_a_flow_node_inside_a_body_raises(tmp_path):
+def test_iterating_a_node_handle_inside_a_body_raises(tmp_path):
     @node
     def leaf(x):
         return x
@@ -294,7 +301,7 @@ def test_iterating_a_flow_node_inside_a_body_raises(tmp_path):
         return outer.submit()
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
-        with pytest.raises(RuntimeError, match="not iterable"):
+        with pytest.raises(TypeError, match="not iterable"):
             flow.run(flow.construct(root))
 
 

@@ -994,3 +994,39 @@ def test_base_exception_from_body_is_wrapped_in_runtime_error():
 
     with pytest.raises(RuntimeError, match="SystemExit"):
         RecursiveFuture(exit_now).run()
+
+
+def test_parameters_introspection_reports_supplied_values_and_dependencies():
+    def combine(a: int, b=2, *, c: str = "x"):
+        return a, b, c
+
+    dep = RecursiveFuture(lambda: 10)
+    node = RecursiveFuture(combine, dep, c="y")
+    specs = {item["name"]: item for item in node.parameters}
+    assert specs["a"]["type"] == "int" and specs["a"]["required"] is True
+    assert specs["a"]["supplied"] is True and specs["a"]["dependency"] is True
+    assert specs["a"]["value"] is dep
+    assert specs["b"]["has_default"] is True and specs["b"]["supplied"] is False
+    assert specs["b"]["value"] == 2 and specs["b"]["dependency"] is False
+    assert specs["c"]["supplied"] is True and specs["c"]["value"] == "y"
+    assert specs["c"]["kind"] == "keyword_only"
+    node.override(b=5)
+    assert {item["name"]: item for item in node.parameters}["b"]["value"] == 5
+    node.reset_input("b")
+    assert {item["name"]: item for item in node.parameters}["b"]["supplied"] is False
+    descriptors = RecursiveFuture.describe_parameters(combine)
+    assert [item["name"] for item in descriptors] == ["a", "b", "c"]
+
+
+def test_describe_call_maps_positional_keyword_and_dependencies():
+    dep = RecursiveFuture(lambda: 3)
+
+    def combine(a: int, b=2, *, c="x"):
+        return a, b, c
+
+    specs = {item["name"]: item for item in RecursiveFuture.describe_call(combine, dep, c="y")}
+    assert specs["a"]["supplied"] is True and specs["a"]["dependency"] is True
+    assert specs["a"]["value"] is dep and specs["a"]["type"] == "int"
+    assert specs["b"]["supplied"] is False and specs["b"]["value"] == 2
+    assert specs["c"]["supplied"] is True and specs["c"]["value"] == "y"
+    assert specs["c"]["dependency"] is False

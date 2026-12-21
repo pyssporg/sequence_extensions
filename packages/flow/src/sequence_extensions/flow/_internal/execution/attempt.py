@@ -9,6 +9,7 @@ from sequence_extensions.flow._internal.normalise import normalise_exception
 
 from ..config.context import Context
 from ..node_policy import NodePolicy
+from ..occurrences import occurrence_of
 from ..params import Params
 from ..recording.attempts import AttemptRecording
 from ..recording.records import Records
@@ -119,17 +120,18 @@ class AttemptRecords:
         seen = set()
 
         def visit(dep):
-            if not getattr(dep, "is_flow_node", False):
+            occurrence = occurrence_of(dep)
+            if occurrence is None:
                 return
-            marker = id(dep)
+            marker = id(occurrence)
             if marker in seen:
                 return
             seen.add(marker)
-            if dep._kind == "gather":
-                for child in dep.argument_deps():
+            if occurrence._kind == "gather":
+                for child in occurrence.argument_deps():
                     visit(child)
                 return
-            found.append(dep)
+            found.append(occurrence)
 
         for dep in node.argument_deps():
             visit(dep)

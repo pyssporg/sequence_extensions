@@ -141,6 +141,45 @@ class RecursiveFuture(FutureBase):
         with self._state.lock:
             return self._state.policy
 
+    @staticmethod
+    def describe_parameters(function) -> tuple:
+        """Return descriptor mappings for a callable's parameters."""
+        return Arguments.describe_parameters(function)
+
+    @staticmethod
+    def describe_call(function, *args, **kwargs) -> tuple:
+        """Return parameter descriptors with values supplied by a call."""
+        return RecursiveFuture._parameter_records(
+            function, Arguments.build_arguments(args, kwargs)
+        )
+
+    @staticmethod
+    def _parameter_records(function, arguments) -> tuple:
+        bound = Arguments.bound_parameters(function, arguments)
+        out = []
+        for descriptor in Arguments.describe_parameters(function):
+            item = dict(descriptor)
+            name = item["name"]
+            supplied = name in bound
+            if supplied:
+                value = bound[name]
+            elif item["has_default"]:
+                value = item["default"]
+            else:
+                value = None
+            item["supplied"] = supplied
+            item["value"] = value
+            item["dependency"] = supplied and RecursiveFuture.is_dependency(value)
+            out.append(item)
+        return tuple(out)
+
+    @property
+    def parameters(self) -> tuple:
+        """Return this step's parameter descriptors with current bound values."""
+        with self._state.lock:
+            arguments = dict(self._state.arguments)
+        return RecursiveFuture._parameter_records(self.function, arguments)
+
     @property
     def failure_origin(self):
         """The failed step behind the current cancellation, when one exists."""

@@ -68,13 +68,24 @@ the child.
 
 Inspection: `name`, `function`, `arguments`, `dependencies`,
 `declared_dependencies`, `returned_dependency`, `policy`, `revision`,
-`generation`, `failure_origin`, `done()`, `cancelled()`, `succeeded()`,
-`result(timeout=None)`, `exception(timeout=None)`, `add_done_callback(fn)`
-(callback receives the step; callback exceptions are isolated). `policy` returns
-the current frozen `AttemptPolicy`. `arguments` returns a fresh dict snapshot and
-`dependencies` a fresh list snapshot; mutating the returned container does not
-affect the step — use the override/reset methods to change inputs. An unrun,
-cleared, or invalidated step raises `RuntimeError` on `result()`/`exception()`.
+`generation`, `failure_origin`, `parameters`, `done()`, `cancelled()`,
+`succeeded()`, `result(timeout=None)`, `exception(timeout=None)`,
+`add_done_callback(fn)` (callback receives the step; callback exceptions are
+isolated). `policy` returns the current frozen `AttemptPolicy`. `arguments`
+returns a fresh dict snapshot and `dependencies` a fresh list snapshot; mutating
+the returned container does not affect the step — use the override/reset methods
+to change inputs. An unrun, cleared, or invalidated step raises `RuntimeError` on
+`result()`/`exception()`.
+
+Argument introspection: `RecursiveFuture.describe_parameters(function)` returns a
+tuple of fresh dict descriptors with `name`, `kind`, `type`, `has_default`,
+`default`, `required`, and `positional_index`;
+`RecursiveFuture.describe_call(function, *args, **kwargs)` adds `supplied`,
+`value`, and `dependency`; the read-only `parameters` property returns the call
+form for the step's current arguments. A supplied argument maps to its parameter
+name, an unsupplied value falls back to a declared default or `None`, and a
+supplied dependency value sets `dependency`. Overrides and resets update
+`parameters`; uninspectable callables return an empty tuple.
 
 Input and policy mutation (each bumps revision and invalidates the stored
 outcome and failure origin on the target; input override/reset and policy

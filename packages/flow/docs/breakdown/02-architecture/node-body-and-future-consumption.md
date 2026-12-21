@@ -16,12 +16,12 @@ body and which fan-out shape is supported; without it, a body deadlocks or break
 
 ---
 
-A node call (and its `.submit()` compatibility alias) yields a fresh `FlowNode` handle, not its value; inside an
+A node call (and its `.submit()` compatibility alias) yields a fresh `RecursiveFuture` handle, not its value; inside an
 active graph it registers an occurrence, while outside a graph the handle is a detached root. Argument handles resolve
 before a dependent body runs, and a returned handle, future, or container becomes the node's returned work resolved
-through its bridge completion future, with no mid-body await. A body receives resolved arguments, may call or submit
+through its completion view, with no mid-body await. A body receives resolved arguments, may call or submit
 nodes, and cannot read a pending node's value in place, a deliberate contract, not a missing feature. `.result()` on an
-incomplete node in a body raises guidance instead of deadlocking (the `RecursiveFuture` guard hook enforces this); it cannot
+incomplete future in a body raises guidance instead of deadlocking (the `RecursiveFuture` guard hook enforces this); it cannot
 iterate a node handle either, so fan-out width is fixed when the body runs. `gather` creates a future-backed node
 that resolves handles inside a value, preserving its shape, so fan-in stays future-first.
 
@@ -37,6 +37,7 @@ fan-out node as an argument; the list resolves before the fan-out body runs, and
     def campaign(cases_dir, tolerance, out_dir):
         return verdict(fan_out(list_cases(cases_dir), tolerance, out_dir), out_dir)
 
-Locked by `packages/flow/tests/test_node.py:237` (`test_blocking_on_future_inside_body_raises_guard`,
-`test_iterating_a_flow_node_inside_a_body_raises`) and `packages/flow/tests/test_nested.py:18`
-(`test_nesting_and_composite_fanout_on_one_worker`, `test_gather_preserves_container_shape`). The owning engine leaf is `INFO-011`.
+Locked by `packages/flow/tests/test_node.py:268` (`test_blocking_on_future_inside_body_raises_guard`,
+`test_iterating_a_node_handle_inside_a_body_raises`), `packages/flow/tests/test_nested.py:18`
+(`test_nesting_and_composite_fanout_on_one_worker`), and `packages/flow/tests/test_nested.py:72`
+(`test_gather_preserves_container_shape`). The owning engine leaf is `INFO-011`.

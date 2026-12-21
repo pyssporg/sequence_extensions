@@ -1,4 +1,4 @@
-"""Flow package public surface: exactly the seven IMP-040 names."""
+"""Flow package public surface: six names after FlowNode became private metadata."""
 
 
 def test_flow_public_surface_pinned():
@@ -8,7 +8,6 @@ def test_flow_public_surface_pinned():
         "node",
         "gather",
         "FlowGraph",
-        "FlowNode",
         "FlowExecutor",
         "Run",
         "RunLog",
@@ -21,6 +20,7 @@ def test_old_public_names_are_gone():
     import sequence_extensions.flow as flow
 
     for name in (
+        "FlowNode",
         "execute_flow",
         "plan_document",
         "apply_override",

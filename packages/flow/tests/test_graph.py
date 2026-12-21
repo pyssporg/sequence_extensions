@@ -7,9 +7,10 @@ from collections import namedtuple
 
 import pytest
 
-from sequence_extensions.flow import FlowExecutor, FlowGraph, FlowNode, gather, node
+from sequence_extensions.flow import FlowExecutor, FlowGraph, gather, node
 from sequence_extensions.flow._internal.config.context import Context
-from sequence_extensions.flow._internal.graph import GraphNodes
+from sequence_extensions.flow._internal.graph import FlowNode, GraphNodes
+from sequence_extensions.flow._internal.occurrences import occurrence_of
 from sequence_extensions.flow._internal.params import ParamSpec
 from sequence_extensions.flow._internal.planning.resolution import NodeResolver
 from sequence_extensions.futures import CycleError
@@ -160,6 +161,9 @@ def test_substitute_refs_handles_all_containers_and_fallbacks():
         flow.resolve(graph, one)  # value already present
 
         resolved, complete, refs = GraphNodes.substitute_refs(one)
+        assert (resolved, complete, refs) == (1, True, [one])
+
+        resolved, complete, refs = GraphNodes.substitute_refs(one._future)
         assert (resolved, complete, refs) == (1, True, [one])
 
         resolved, complete, refs = GraphNodes.substitute_refs([one, one, two])
@@ -383,8 +387,42 @@ def test_override_target_forms_reject_foreign_ambiguous_and_bad_targets():
             flow.enable_auto_resolve(other, leaf)
         with pytest.raises(ValueError, match="does not belong"):
             flow.override(graph, other.find("leaf", instance=1), params={"x": 2})
+        with pytest.raises(ValueError, match="does not belong"):
+            flow.override(
+                graph, other.find("leaf", instance=1)._future, params={"x": 2}
+            )
         with pytest.raises(TypeError, match="unsupported node target"):
             flow.override(graph, 123)
+
+
+def test_handle_lookup_and_executor_operations_accept_future_handles():
+    @node
+    def leaf(x=1):
+        return x
+
+    @node
+    def root():
+        return leaf.submit()
+
+    with FlowExecutor(log=None) as flow:
+        handle = root()
+        graph = flow.construct(handle)
+        assert graph._root is occurrence_of(handle)
+        assert graph._root._future is handle
+        flow.resolve(graph, graph._root)
+        leaf_node = graph.find("leaf")
+        leaf_handle = leaf_node._future
+        assert occurrence_of(leaf_handle) is leaf_node
+        assert graph.find(leaf_handle) is leaf_node
+        assert graph.lookup_target_node(leaf_handle) is leaf_node
+        assert flow.enable_auto_resolve(graph, leaf_handle) is leaf_node
+        flow.override(graph, leaf_handle, params={"x": 5})
+        assert leaf_node.params == {"x": 5}
+        flow.resolve(graph, leaf_handle)
+        assert leaf_node.value == 5
+        flow.reset_overrides(graph, leaf_handle)
+        assert leaf_node.params == {"x": 1}
+        assert flow.run(graph).result == 1
 
 
 def test_override_invalidates_diamond_dependents_once():

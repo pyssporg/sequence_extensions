@@ -96,7 +96,7 @@ rebuild_node_function = NodePickling.rebuild_node_function
 
 
 class NodeFunction:
-    """The callable ``@node`` returns: one lazy ``FlowNode`` per call."""
+    """The callable ``@node`` returns: one lazy ``RecursiveFuture`` handle per call."""
 
     is_node_function = True
 
@@ -144,7 +144,7 @@ class NodeFunction:
         return NodePickling.reduce_node_function(self)
 
     def __call__(self, *args, **kwargs):
-        """Return a fresh lazy ``FlowNode`` handle; the body never runs here.
+        """Return the occurrence's lazy ``RecursiveFuture`` handle; the body never runs here.
 
         Outside an active graph the handle is a detached root that can seed
         ``FlowExecutor.construct``.  Inside a node body it registers one
@@ -157,10 +157,11 @@ class NodeFunction:
             )
         ctx = Context.current_context()
         if ctx is None or ctx.graph is None:
-            return NodeResolver.build_root_node(self, args, kwargs)
+            root = NodeResolver.build_root_node(self, args, kwargs)
+            return root._future
         node = NodeResolver.submit_node(ctx.graph, self, args, kwargs, ctx)
         ctx.executor.on_submitted(node, ctx)
-        return node
+        return node._future
 
     def submit(self, *args, **kwargs):
         """Compatibility alias: add a node occurrence to the current flow graph."""
@@ -176,7 +177,7 @@ class NodeFunction:
             )
         node = NodeResolver.submit_node(ctx.graph, self, args, kwargs, ctx)
         ctx.executor.on_submitted(node, ctx)
-        return node
+        return node._future
 
     @staticmethod
     def node(

@@ -49,7 +49,7 @@ needs a network, simulator, or service.
    `plan_validation_refusal()` shows the schema refusal for `flow-plan/2`;
    `read_only_param_refusal()` shows the override refusal for a code-bound
    parameter.
-4. **`graph_members.py` — `FlowGraph` and `FlowNode`.** `graph_members()` reads
+4. **`graph_members.py` — `FlowGraph` and occurrence metadata.** `graph_members()` reads
    `nodes`, `find` by path and instance, `params`, `policy`, `auto_resolve`,
    `value`, `provisional`, `result()`, `dependents`, `has_unresolved_nodes`, `blocked_frontier`, and the
    in-memory `records` after a run.

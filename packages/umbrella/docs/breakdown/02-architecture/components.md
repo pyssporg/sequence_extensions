@@ -3,7 +3,7 @@ id: INFO-003
 type: info
 title: Components
 summary: Cross-package decomposition of the five import packages — responsibilities, stable interfaces, and data flow; engine internals live in the package breakdowns
-date: 2026-11-13
+date: 2026-12-21
 status: current
 ---
 
@@ -20,13 +20,13 @@ The workspace decomposes into five import packages — `ext`, `futures`, `flow`,
 | Package | Responsibility |
 | --- | --- |
 | `ext` | Functional helpers over `list`, `dict`, and generators |
-| `futures` | Dependency graphs, a bounded pool, and a bounded child-process attempt |
-| `flow` | The audit-first engine: policy, run boundary, run log, planning |
+| `futures` | Dependency graphs, bounded evaluation, override, invalidation, process attempts |
+| `flow` | Run layer: policy precedence, log, planning, process envelope, occurrence metadata |
 | `flow_runner` | The headless run API and `flow-runner` CLI over `flow` |
 | `seq_ext_gui` | The optional local web GUI, isolated in subprocesses |
 | `sequence_extensions` | The umbrella root facade: one install and one import root |
 
-The stable interfaces are `list_ext`, `dict_ext`, `gen_ext`, and `KeyValueTuple` for `ext`; the three public surfaces (`RecursiveFuture`, `RecursiveGraph`, `RecursivePool`), value types (`AttemptPolicy`, `Evaluation`, `GraphShape`, `Edge`, `FailureOrigin`), graph helpers (`iter_postorder`, `dependency_graph`, `validate`, `snapshot`), and errors (`CycleError`, `BusyStepError`, `UnavailableInputError`) for `futures`, with the umbrella re-exporting only `RecursiveFuture`, `RecursivePool`, and `AttemptPolicy`; the seven `sequence_extensions.flow` public names (`node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, `RunLog`) for `flow`; `run_flow`, `resolve_flow`, `HeadlessRun`, `HeadlessInspection`, their helpers, and the CLI for `flow_runner`; and the engine headless API plus the `flow-plan/3` JSON Schema for the GUI.
+The stable interfaces are `list_ext`, `dict_ext`, `gen_ext`, and `KeyValueTuple` for `ext`; the three public surfaces (`RecursiveFuture`, `RecursiveGraph`, `RecursivePool`), value types (`AttemptPolicy`, `Evaluation`, `GraphShape`, `Edge`, `FailureOrigin`), graph helpers (`iter_postorder`, `dependency_graph`, `validate`, `snapshot`), and errors (`CycleError`, `BusyStepError`, `UnavailableInputError`) for `futures`, with the umbrella re-exporting only `RecursiveFuture`, `RecursivePool`, and `AttemptPolicy`; the six `sequence_extensions.flow` public names (`node`, `gather`, `FlowGraph`, `FlowExecutor`, `Run`, `RunLog`) for `flow`; `run_flow`, `resolve_flow`, `HeadlessRun`, `HeadlessInspection`, their helpers, and the CLI for `flow_runner`; and the engine headless API plus the `flow-plan/3` JSON Schema for the GUI. Futures owns graph scheduling, dependency and returned-work resolution, policy override, and downstream invalidation; flow owns audit, policy precedence, plan, run log, identity, process envelope, and occurrence metadata.
 
 ## Data flow
 

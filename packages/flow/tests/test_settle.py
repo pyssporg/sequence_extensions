@@ -100,7 +100,7 @@ def test_graph_records_match_written_log(tmp_path):
     assert graph.records == RunLog.records(run.log)
 
 
-def test_dispatch_failure_settles_child_future(tmp_path):
+def test_dispatch_failure_of_detached_work_logs_skipped_dispatch_failed(tmp_path):
     class FailingDispatchPool(RecursivePool):
         def submit(self, graph_future):
             if graph_future.name == "child":
@@ -108,12 +108,17 @@ def test_dispatch_failure_settles_child_future(tmp_path):
             return super().submit(graph_future)
 
     @node
-    def child():
+    def source():
         return 1
 
     @node
+    def child(x):
+        return x
+
+    @node
     def root():
-        child.submit()
+        u = source.submit()
+        child.submit(u)
         return "ok"
 
     with FailingDispatchPool(max_workers=1) as pool:

@@ -25,4 +25,5 @@ summary: Completed improvement records that explain shipped changes while leavin
 - **IMP-052** [Control what a flow inspection executes](control-what-a-flow-inspection-executes.md) — Example that opens one chosen node while other bodies stay unexecuted
 - **IMP-053** [Save and load an inspection plan](save-and-load-an-inspection-plan.md) — Example that exports, checks, and reloads an inspection plan for a full run
 - **IMP-054** [Flow graph and executor split example](flow-graph-and-executor-split-example.md) — Worked example that constructs, resolves, overrides, exports, and runs a flow graph through the executor
+- **IMP-055** [Flow as a run layer over the futures graph](flow-as-a-run-layer-over-the-futures-graph.md) — Flow reuses futures for graph scheduling, policy override, and downstream invalidation; flow keeps audit, plan, identity, and adapters
 <!-- pb:index:end -->

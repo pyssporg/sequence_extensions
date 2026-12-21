@@ -287,7 +287,7 @@ def test_process_dispatch_failure_is_logged_as_skipped_dispatch_failed(tmp_path,
     original = RecursivePool.submit
 
     def failing_submit(pool, graph_future, *, force=False):
-        if graph_future.name == "_plain":
+        if graph_future.name == "campaign":
             raise RuntimeError("process dispatch broke")
         return original(pool, graph_future, force=force)
 
@@ -297,17 +297,15 @@ def test_process_dispatch_failure_is_logged_as_skipped_dispatch_failed(tmp_path,
             flow.run(flow.construct(campaign))
     records = _read_log(tmp_path)
     nodes = _node_records(records)
-    plain = next(r for r in nodes if r["node"] == "_plain")
-    assert plain["status"] == "skipped"
-    assert plain["reason"] == "dispatch failed"
-    assert plain["error"] == {
-        "type": "RuntimeError",
-        "message": "process dispatch broke",
-    }
     campaign = next(r for r in nodes if r["node"] == "campaign")
-    assert campaign["status"] == "error"
+    assert campaign["status"] == "skipped"
+    assert campaign["reason"] == "dispatch failed"
     assert campaign["error"] == {
         "type": "RuntimeError",
         "message": "process dispatch broke",
     }
     assert records[-1]["record"] == "run_end" and records[-1]["status"] == "error"
+    assert records[-1]["error"] == {
+        "type": "RuntimeError",
+        "message": "process dispatch broke",
+    }

@@ -7,6 +7,7 @@ from collections.abc import Mapping
 
 from ..config.context import Context
 from ..containers import walk_containers
+from ..occurrences import occurrence_of
 from ..planning.resolution import NodeResolver
 from .container_substitute import resolve_containers
 
@@ -49,7 +50,7 @@ class Gather:
 
     @staticmethod
     def is_flow_node(value) -> bool:
-        return bool(getattr(value, "is_flow_node", False))
+        return occurrence_of(value) is not None
 
     @staticmethod
     def is_dependency(value) -> bool:
@@ -128,7 +129,7 @@ class Gather:
 
     @staticmethod
     def gather(value):
-        """Return a node handle for ``value`` with its futures replaced by results."""
+        """Return the gather occurrence's future handle for ``value``."""
         ctx = Context.current_context()
         if ctx is None or ctx.graph is None:
             raise RuntimeError("gather() requires an active flow graph")
@@ -142,7 +143,7 @@ class Gather:
             template = Gather.scan_template(value, deps)
         node = NodeResolver.gather_node(ctx.graph, template, deps, ctx)
         ctx.executor.on_submitted(node, ctx)
-        return node
+        return node._future
 
 
 gather = Gather.gather

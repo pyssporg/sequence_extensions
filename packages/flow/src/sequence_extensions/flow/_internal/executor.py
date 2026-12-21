@@ -13,8 +13,10 @@ from .config.options import (
     DEFAULT_MAX_WORKERS,
     OptionChecks,
 )
+from .execution.node_future import NodeFuture
 from .execution.session import OperationSession, ResolveSession, RunSession
-from .graph import FlowGraph, FlowNode, GraphNodes
+from .graph import FlowGraph, GraphNodes
+from .occurrences import occurrence_of
 from .params import Params
 from .planning.binding import PlanBinding
 from .planning.document import PlanDocument
@@ -131,10 +133,13 @@ class FlowExecutor:
         return graph
 
     def construct(self, node, *args, plan=None, **kwargs):
-        lazy_root = isinstance(node, FlowNode)
+        root_node = occurrence_of(node)
+        lazy_root = root_node is not None
+        if lazy_root:
+            node = root_node
         if not lazy_root and not getattr(node, "is_node_function", False):
             raise TypeError(
-                f"construct() expects a @node function or a lazy FlowNode root, got {node!r}"
+                f"construct() expects a @node function or a lazy node handle, got {node!r}"
             )
         if Context.current_context() is not None:
             raise RuntimeError(
@@ -171,6 +176,7 @@ class FlowExecutor:
             root.graph = graph
             if decoded is not None:
                 PlanBinding.prepare_plan(graph, nf, decoded, root._specs)
+            NodeFuture.sync(root, force=True)
             root._runtime_param_values = NodeResolver.runtime_args_map(
                 root, root_args, root_kwargs
             )
@@ -194,6 +200,7 @@ class FlowExecutor:
         root.graph = graph
         if decoded is not None:
             PlanBinding.prepare_plan(graph, node, decoded, root._specs)
+        NodeFuture.sync(root, force=True)
         root._runtime_param_values = NodeResolver.runtime_args_map(root, args, kwargs)
         return self._expand_construct_root(graph, root, node, args, kwargs)
 

@@ -54,7 +54,6 @@ from sequence_extensions.flow import (
     node,
     gather,
     FlowGraph,
-    FlowNode,
     FlowExecutor,
     Run,
     RunLog,
@@ -93,10 +92,9 @@ __version__ = "4.0.0"
 | `BusyStepError` | `RuntimeError`: a pool evaluation reached a step owned by another pool evaluation, so the later whole evaluation is rejected |
 | `UnavailableInputError` | `RuntimeError`: a direct `run()` received a pending, failed, or cancelled future input, and the body does not run |
 | `dependency_graph`, `iter_postorder`, `snapshot`, `validate` | Module helpers for the declared dependency mapping, deterministic post-order walk, shape snapshot, and declared-cycle validation |
-| `node` | Decorator: retry, backoff, timeout, and `auto_resolve` policy around a function; callable inline and `.submit()` |
-| `gather` | Resolve a container of node/future dependencies into one value, preserving container shape |
-| `FlowGraph` | Mutable graph value: `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes` |
-| `FlowNode` | One node occurrence: `name`, `path`, `instance`, `params`, `policy`, `auto_resolve`, `value`, `provisional`, `dependents`, `result()` |
+| `node` | Decorator: retry, backoff, timeout, and `auto_resolve` policy around a function; calls return lazy `RecursiveFuture` handles and `.submit()` remains a compatibility alias |
+| `gather` | Resolve a container of future dependencies into one future/value, preserving container shape |
+| `FlowGraph` | Mutable graph value and occurrence metadata: `nodes` (unexported occurrence records), `find`, `records`, `blocked_frontier`, `has_unresolved_nodes` |
 | `FlowExecutor` | Executor service: `construct`, `resolve`, `enable_auto_resolve`, `override`, `reset_overrides`, `export_plan`, `run(cancel=...)`; owns its pool and log settings |
 | `Run` | One run's account: `result`, `run_id`, `node`, `status`, `log`, `duration_ms`, `attempt`, `started`, `ended`, `error`, `failed_nodes` |
 | `RunLog` | JSON-lines run-log writer and reader (`records`, `filter`, `summarize`) |

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from sequence_extensions.flow import FlowExecutor, FlowNode, gather, node
+from sequence_extensions.flow import FlowExecutor, gather, node
+from sequence_extensions.flow._internal.occurrences import occurrence_of
+from sequence_extensions.futures import RecursiveFuture
 
 
 @node(retries=0)
@@ -51,18 +53,22 @@ def _example():
 def test_node_calls_return_fresh_detached_lazy_handles():
     calls, add, _scale, _inner, _outer, flow = _example()
     handle = flow()
-    assert isinstance(handle, FlowNode)
+    assert isinstance(handle, RecursiveFuture)
     assert handle is not flow()
-    assert handle.graph is None
-    assert handle.identity_key() == ("flow", ("flow",), 1)
-    assert handle.value is None
+    root = occurrence_of(handle)
+    assert root.graph is None
+    assert root.identity_key() == ("flow", ("flow",), 1)
+    assert root.value is None
     assert calls == []
 
     one = add(1, 2)
     two = add(1, 2)
     assert one is not two
-    assert one._future is not two._future
-    assert one.identity_key() == two.identity_key() == ("add", ("add",), 1)
+    one_node = occurrence_of(one)
+    two_node = occurrence_of(two)
+    assert one_node is not two_node
+    assert one_node._future is one and two_node._future is two
+    assert one_node.identity_key() == two_node.identity_key() == ("add", ("add",), 1)
     assert calls == []
 
 
@@ -71,10 +77,11 @@ def test_construct_lazy_root_auto_resolve_false_is_one_node_without_body():
     handle = flow()
     with FlowExecutor(log=None) as flow_executor:
         graph = flow_executor.construct(handle)
-    assert graph._root is handle
+    assert graph._root is occurrence_of(handle)
+    assert graph._root._future is handle
     assert [node_item.name for node_item in graph.nodes] == ["flow"]
     assert calls == []
-    assert handle.value is None
+    assert graph._root.value is None
 
 
 def test_resolve_root_materializes_direct_children_without_leaf_bodies(tmp_path):
@@ -185,9 +192,14 @@ def test_calls_inside_a_body_are_fresh_occurrences_with_stable_identity():
     def root():
         first = leaf(1)
         second = leaf(1)
+        assert isinstance(first, RecursiveFuture) and isinstance(second, RecursiveFuture)
         assert first is not second
-        assert first.instance == 1 and second.instance == 2
-        assert first.path == second.path == ("root", "leaf")
+        first_node = occurrence_of(first)
+        second_node = occurrence_of(second)
+        assert first_node is not second_node
+        assert first_node.instance == 1 and second_node.instance == 2
+        assert first_node.path == second_node.path == ("root", "leaf")
+        assert first_node._future is first and second_node._future is second
         return gather([first, second])
 
     with FlowExecutor(log=None) as flow_executor:

@@ -8,7 +8,7 @@ One distribution, four sections:
    dependency-graph future/pool plus the process-attempt engine.
 
 * :mod:`sequence_extensions.flow` — the flow engine: ``@node``, ``gather``,
-  ``FlowGraph``, ``FlowNode``, ``FlowExecutor``, ``Run``, and ``RunLog``.
+  ``FlowGraph``, ``FlowExecutor``, ``Run``, and ``RunLog``.
   Import it as its own package.
 * :mod:`sequence_extensions.flow_runner` — the headless run API and CLI; the
   optional GUI (``seq_ext_gui``, ``gui`` extra) sits behind that boundary.

@@ -1,4 +1,4 @@
-"""FlowGraph and FlowNode public members."""
+"""FlowGraph public members and occurrence metadata."""
 
 from __future__ import annotations
 

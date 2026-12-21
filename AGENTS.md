@@ -38,13 +38,15 @@ dependency order:
   holds the list, dict, and generator helpers.
 - `packages/futures` -> `sequence_extensions.futures` (dist
   `sequence-extensions-futures`) holds the futures library: the `RecursiveFuture` step surface,
-  the read-only `RecursiveGraph` surface, and the `RecursivePool` evaluation
-  surface.
+  the read-only `RecursiveGraph` surface, the `RecursivePool` evaluation
+  surface, and the graph substrate — scheduling, dependency and returned-work
+  resolution, policy override, and downstream invalidation.
 - `packages/flow` -> `sequence_extensions.flow` + `sequence_extensions.schemas`
-  (dist `sequence-extensions-engine`) holds the seven-name flow surface
-  (`@node`, `gather`, `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`,
-  `RunLog`), the run log, process-backed execution, and the published
-  `flow-plan/3` JSON Schema.
+  (dist `sequence-extensions-engine`) holds the six-name flow surface
+  (`@node`, `gather`, `FlowGraph`, `FlowExecutor`, `Run`, `RunLog`), the run
+  layer over the futures graph (audit, policy precedence, plan, log, identity,
+  process envelope, occurrence metadata), process-backed execution, and the
+  published `flow-plan/3` JSON Schema.
 - `packages/runner` -> `sequence_extensions.flow_runner` (dist
   `sequence-extensions-runner`, script `flow-runner`) holds the public headless
   run API (`headless.py`) and the CLI over it.
@@ -83,7 +85,7 @@ distribution.
   `HeadlessInspection` — plus `find_nodes` from `sequence_extensions.flow_runner`,
   and the flow public
   surface as exported by `sequence_extensions.flow`: `node`, `gather`,
-  `FlowGraph`, `FlowNode`, `FlowExecutor`, `Run`, and `RunLog`. Never copy
+  `FlowGraph`, `FlowExecutor`, `Run`, and `RunLog`. Never copy
   engine logic into the GUI. The `flow-plan/3` shape belongs to the engine:
   validate against its published JSON Schema (`schema.py` loads
   `sequence_extensions/schemas/flow-plan-3.schema.json`), never re-declare the

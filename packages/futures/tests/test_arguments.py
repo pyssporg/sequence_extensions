@@ -119,3 +119,36 @@ def test_reset_named_keyword_varargs_unknown_and_inspectable_fallback():
     assert Arguments.reset_named(
         type, {0: 1, "meta": 2}, {0: 1, "meta": 0}, "meta"
     ) == {0: 1, "meta": 0}
+
+
+def test_describe_parameters_and_bound_parameters():
+    def example(a: int, /, b: str, c=3, *args, d, e=None, **extra):
+        return a, b, c, args, d, e, extra
+
+    descriptors = Arguments.describe_parameters(example)
+    assert [item["name"] for item in descriptors] == ["a", "b", "c", "args", "d", "e", "extra"]
+    assert {item["name"]: item["kind"] for item in descriptors} == {
+        "a": "positional_only",
+        "b": "positional_or_keyword",
+        "c": "positional_or_keyword",
+        "args": "var_positional",
+        "d": "keyword_only",
+        "e": "keyword_only",
+        "extra": "var_keyword",
+    }
+    by_name = {item["name"]: item for item in descriptors}
+    assert by_name["a"]["type"] == "int" and by_name["b"]["type"] == "str"
+    assert by_name["a"]["required"] is True and by_name["c"]["has_default"] is True
+    assert by_name["c"]["default"] == 3 and by_name["e"]["default"] is None
+    assert by_name["a"]["positional_index"] == 0 and by_name["c"]["positional_index"] == 2
+    assert by_name["d"]["positional_index"] is None
+
+    assert Arguments.bound_parameters(example, {0: 1, 1: "x", "c": 4, "d": 5}) == {
+        "a": 1,
+        "b": "x",
+        "c": 4,
+        "d": 5,
+    }
+    assert Arguments.bound_parameters(_var_kw, {0: 1, "extra": 2}) == {"a": 1, "extra": 2}
+    assert Arguments.bound_parameters(type, {0: 1, "meta": 2}) == {"meta": 2}
+    assert Arguments.describe_parameters(type) == ()

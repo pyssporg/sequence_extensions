@@ -68,6 +68,59 @@ class Arguments:
         return kinds, positional_index, has_var_kwargs
 
     @staticmethod
+    def describe_parameters(function) -> tuple:
+        """Return parameter descriptors for callable ``function``."""
+        try:
+            signature = inspect.signature(function)
+        except (TypeError, ValueError):
+            return ()
+        out = []
+        position = 0
+        for parameter in signature.parameters.values():
+            annotation = parameter.annotation
+            type_name = (
+                getattr(annotation, "__name__", str(annotation))
+                if annotation is not inspect.Parameter.empty
+                else ""
+            )
+            positional = parameter.kind in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            )
+            has_default = parameter.default is not inspect.Parameter.empty
+            out.append(
+                {
+                    "name": parameter.name,
+                    "kind": parameter.kind.name.lower(),
+                    "type": type_name,
+                    "has_default": has_default,
+                    "default": parameter.default if has_default else None,
+                    "required": not has_default,
+                    "positional_index": position if positional else None,
+                }
+            )
+            if positional:
+                position += 1
+        return tuple(out)
+
+    @staticmethod
+    def bound_parameters(function, arguments) -> dict:
+        """Map supplied argument slots to parameter names for ``function``."""
+        layout = Arguments._parameter_layout(function)
+        if layout is None:
+            return {key: value for key, value in arguments.items() if not isinstance(key, int)}
+        kinds, positional_index, has_var_kwargs = layout
+        positional_names = sorted(positional_index, key=positional_index.get)
+        bound = {}
+        for key, value in arguments.items():
+            if isinstance(key, int):
+                if 0 <= key < len(positional_names):
+                    bound[positional_names[key]] = value
+            elif key in kinds or has_var_kwargs:
+                bound[key] = value
+        return bound
+
+    @staticmethod
     def _unknown_parameter_error(function, name) -> TypeError:
         function_name = getattr(function, "__name__", None)
         owner = f"function {function_name!r}" if function_name else "the function"

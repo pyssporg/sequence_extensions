@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import multiprocessing
 import threading
 import time
@@ -31,6 +32,24 @@ class Identity:
         self.name = name
         self.path = tuple(path)
         self.instance = int(instance)
+
+
+class ProcessBody:
+    """Picklable process-mode body exposing the original node signature."""
+
+    def __init__(self, node_fn, header):
+        self.node_fn = node_fn
+        self.header = header
+
+    @property
+    def __signature__(self):
+        try:
+            return inspect.signature(self.node_fn.fn)
+        except (TypeError, ValueError):
+            raise AttributeError("__signature__") from None
+
+    def __call__(self, *args, **kwargs):
+        return ProcessChild.run_child_attempt(self.header, *args, **kwargs)
 
 
 class ProcessChild:

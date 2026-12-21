@@ -7,6 +7,7 @@ import weakref
 from ..config.context import Context
 from ..config.options import UNSET, OptionChecks
 from ..graph import FlowNode
+from ..occurrences import occurrence_of
 from ..params import Params
 from ..policy import POLICY_KEYS
 
@@ -54,6 +55,9 @@ class NodeResolver:
         if entry is not None and key not in overlay.applied:
             NodeResolver.apply_plan_entry(node, entry)
             overlay.applied.add(key)
+            from ..execution.node_future import NodeFuture
+
+            NodeFuture.sync(node, Context.current_context())
 
     @staticmethod
     def apply_plan_entry(node, entry):
@@ -136,6 +140,10 @@ class NodeResolver:
             )
             NodeResolver.apply_plan_if_pending(graph, existing)
             existing.clear_value()
+            from ..execution.node_future import NodeFuture
+
+            existing._active_pass = getattr(ctx, "pass_obj", None)
+            NodeFuture.sync(existing, ctx)
             return existing
 
         specs, layout, _bound = Params.build_param_specs(nf, args, kwargs)
@@ -154,8 +162,12 @@ class NodeResolver:
             declared_policy=Params._declared_policy(nf),
         )
         node._parent_attempt = Context.current_node_attempt()
+        node._active_pass = getattr(ctx, "pass_obj", None)
         graph.add_node(node)
         NodeResolver.apply_plan_if_pending(graph, node)
+        from ..execution.node_future import NodeFuture
+
+        NodeFuture.sync(node, ctx)
         return node
 
     @staticmethod
@@ -165,10 +177,18 @@ class NodeResolver:
         instance = NodeResolver.next_instance("gather", path, ctx)
         key = ("gather", path, instance)
         existing = graph.node_by_identity(key)
+        normalized = []
+        for dep in deps:
+            node = occurrence_of(dep)
+            normalized.append(node if node is not None else dep)
         if existing is not None:
             existing._gather_template = template
-            existing._gather_deps = list(deps)
+            existing._gather_deps = list(normalized)
             existing.clear_value()
+            from ..execution.node_future import NodeFuture
+
+            existing._active_pass = getattr(ctx, "pass_obj", None)
+            NodeFuture.sync(existing, ctx, force=True)
             return existing
         node = FlowNode(
             graph,
@@ -184,10 +204,15 @@ class NodeResolver:
             auto_resolve=False,
         )
         node._gather_template = template
-        node._gather_deps = list(deps)
+        node._gather_deps = list(normalized)
         node._parent_attempt = Context.current_node_attempt()
+        node._active_pass = getattr(ctx, "pass_obj", None)
         graph.add_node(node)
+        node._configure_initial_future(process=False)
         NodeResolver.apply_plan_if_pending(graph, node)
+        from ..execution.node_future import NodeFuture
+
+        NodeFuture.sync(node, ctx)
         return node
 
     @staticmethod
@@ -241,6 +266,9 @@ class NodeResolver:
             target.auto_resolve = auto_resolve
         if params or policy_override:
             graph.invalidate(target, rebuild=True)
+            from ..execution.node_future import NodeFuture
+
+            NodeFuture.sync(target, Context.current_context(), force=True)
         return target
 
     @staticmethod
@@ -253,4 +281,7 @@ class NodeResolver:
                 spec.plan_bound = False
         target._override_policy.clear()
         graph.invalidate(target, rebuild=True)
+        from ..execution.node_future import NodeFuture
+
+        NodeFuture.sync(target, Context.current_context(), force=True)
         return target
