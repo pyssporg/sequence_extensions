@@ -32,13 +32,14 @@ def selective_expansion(
         )
         root = graph.find("inspect_pipeline")
         initial_nodes = [node.name for node in graph.nodes if node is not root]
-        flow.resolve(graph)
+        snapshot = flow.resolve(graph)
+        prepare = graph.find("prepare_data")
         return {
             "initial_nodes": initial_nodes,
             "auto_resolve": graph.find("expand_branches").auto_resolve,
             "expanded_branches": _branch_count(graph),
             "expanded_node_count": sum(1 for node in graph.nodes if node is not root),
-            "prepare_value": graph.find("prepare_data").value,
+            "prepare_value": snapshot.get(prepare),
         }
     finally:
         flow.close_owned_pool()
@@ -72,7 +73,7 @@ def override_and_resolve(
 
         target = graph.find("simulate", instance=1)
         flow.override(graph, target, params={"gain": branch_gain})
-        flow.resolve(graph, target)
+        snapshot = flow.resolve(graph, target)
 
         simulation = json.loads(
             (Path(out_dir) / "simulation_0" / "simulation.json").read_text(encoding="utf-8")
@@ -82,8 +83,8 @@ def override_and_resolve(
             "initial_branches": initial_branches,
             "override_branches": override_branches,
             "branch_gain": simulation["model"]["gain"],
-            "branch_provisional": target.provisional,
-            "unresolved_branch_value": unresolved.value,
+            "branch_provisional": target in snapshot,
+            "unresolved_branch_value": snapshot.get(unresolved),
         }
     finally:
         flow.close_owned_pool()

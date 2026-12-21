@@ -12,7 +12,7 @@ def inspect_frontier(*, workers: int = 1, limit: int = 2) -> dict:
     with FlowExecutor(max_workers=workers, log=None) as flow:
         graph = flow.construct(campaign, limit)
         flow.enable_auto_resolve(graph, graph.find("expand"))
-        flow.resolve(graph)
+        snapshot = flow.resolve(graph)
         prepare = graph.find("prepare", instance=1)
         blocked = [
             (node.name, [dep.name for dep in missing]) for node, missing in graph.blocked_frontier
@@ -21,9 +21,11 @@ def inspect_frontier(*, workers: int = 1, limit: int = 2) -> dict:
             "blocked": blocked,
             "evaluate_blocked": any(name == "evaluate" for name, _ in blocked),
             "partial": graph.has_unresolved_nodes,
-            "prepare_provisional": prepare.provisional,
-            "prepare_value": prepare.value,
-            "train_values": [node.value for node in graph.nodes if node.name == "train"],
+            "prepare_provisional": prepare in snapshot,
+            "prepare_value": snapshot.get(prepare),
+            "train_values": [
+                snapshot.get(node) for node in graph.nodes if node.name == "train"
+            ],
         }
 
 
@@ -35,15 +37,15 @@ def open_one_node(*, workers: int = 1, limit: int = 2) -> dict:
         flow.resolve(graph)
         train_one = graph.find("train", instance=1)
         train_two = graph.find("train", instance=2)
-        flow.resolve(graph, train_one)
+        snapshot = flow.resolve(graph, train_one)
         blocked = [
             (node.name, [dep.name for dep in missing]) for node, missing in graph.blocked_frontier
         ]
         return {
             "evaluate_blocked": any(name == "evaluate" for name, _ in blocked),
-            "train_one_provisional": train_one.provisional,
-            "train_one_value": train_one.value,
-            "train_two_value": train_two.value,
+            "train_one_provisional": train_one in snapshot,
+            "train_one_value": snapshot.get(train_one),
+            "train_two_value": snapshot.get(train_two),
         }
 
 
@@ -56,12 +58,12 @@ def auto_resolve_one(*, workers: int = 1, limit: int = 2) -> dict:
         train_one = graph.find("train", instance=1)
         train_two = graph.find("train", instance=2)
         flow.enable_auto_resolve(graph, train_one)
-        flow.resolve(graph)
+        snapshot = flow.resolve(graph)
         return {
             "train_one_auto_resolve": train_one.auto_resolve,
-            "train_one_value": train_one.value,
+            "train_one_value": snapshot.get(train_one),
             "train_two_auto_resolve": train_two.auto_resolve,
-            "train_two_value": train_two.value,
+            "train_two_value": snapshot.get(train_two),
         }
 
 

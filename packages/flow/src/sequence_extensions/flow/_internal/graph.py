@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import functools
 
-from .config.context import Context
 from .containers import walk_containers
 from .execution.outcome import ChildResult
 from .node_policy import NodePolicy
@@ -60,7 +59,39 @@ class GraphNodes:
         return out
 
     @staticmethod
-    def substitute_refs(value):
+    def resolved_value(node, visiting=None, cache=None):
+        """Return ``(value, complete)`` for one node from its future raw outcome."""
+        if cache is None:
+            cache = {}
+        if node in cache:
+            return cache[node]
+        if visiting is None:
+            visiting = set()
+        if node in visiting:
+            return (None, False)
+        future = getattr(node, "_future", None)
+        if future is None or not future.done():
+            result = (None, False)
+            cache[node] = result
+            return result
+        visiting.add(node)
+        try:
+            try:
+                raw = ChildResult.unwrap(future.result())
+            except BaseException:
+                result = (None, False)
+            else:
+                resolved, complete, _refs = GraphNodes.substitute_refs(
+                    raw, lambda ref: GraphNodes.resolved_value(ref, visiting, cache)
+                )
+                result = (resolved, complete)
+        finally:
+            visiting.discard(node)
+        cache[node] = result
+        return result
+
+    @staticmethod
+    def substitute_refs(value, resolver):
         refs = []
         complete = True
 
@@ -69,8 +100,9 @@ class GraphNodes:
             node = occurrence_of(item)
             if node is not None:
                 refs.append(node)
-                if node._has_value:
-                    return node._value
+                resolved, done = resolver(node)
+                if done:
+                    return resolved
                 complete = False
                 return None
             return item
@@ -120,11 +152,6 @@ class FlowNode:
         self._declared_policy = dict(declared_policy or {})
         self._plan_policy = None
         self._override_policy = {}
-        self._value = None
-        self._has_value = False
-        self._provisional = False
-        self._error = None
-        self._needs_rebuild = False
         self._parent_attempt = None
         self._return_refs = []
         self._runtime_param_values = {}
@@ -135,8 +162,6 @@ class FlowNode:
         self._process_body = None
         self._synced_arguments = None
         self._active_pass = None
-        self._pending_result = None
-        self._pending_result_set = False
         if function is not None:
             from .execution.node_future import NodeFuture
 
@@ -145,7 +170,7 @@ class FlowNode:
     def __repr__(self):
         return (
             f"<FlowNode {self._name!r} path={self._path!r} "
-            f"instance={self._instance} valued={self._has_value}>"
+            f"instance={self._instance}>"
         )
 
     # ------------------------------------------------------------ #
@@ -185,33 +210,6 @@ class FlowNode:
         if not isinstance(value, bool):
             raise ValueError("auto_resolve must be true or false")
         self._auto_resolve = value
-
-    @property
-    def value(self):
-        return self._value if self._has_value else None
-
-    @property
-    def provisional(self):
-        return self._provisional
-
-    def result(self):
-        message = (
-            "blocked on an incomplete future inside a node body; return the future "
-            "instead (or submit a dependent node)"
-        )
-        ctx = Context.current_context()
-        pass_ = ctx.pass_obj if ctx is not None else None
-        resolved = pass_.resolved_for(self) if pass_ is not None else None
-        if Context.in_node_body():
-            if resolved is None and not self._has_value:
-                raise RuntimeError(message)
-        if resolved is not None:
-            return ChildResult.unwrap(resolved.result())
-        if self._has_value:
-            return self._value
-        if self._error is not None:
-            raise self._error
-        raise RuntimeError(f"node {self.name!r} has no value yet; resolve or run the graph first")
 
     def __iter__(self):
         raise RuntimeError("a flow node is not iterable; pass it as an argument or use gather(...)")
@@ -302,24 +300,6 @@ class FlowNode:
                     pairs.append((node, spec.name))
         return pairs
 
-    def set_value(self, value, *, provisional):
-        self._value = value
-        self._has_value = True
-        self._provisional = bool(provisional)
-        self._error = None
-        self._needs_rebuild = False
-        self._pending_result = None
-        self._pending_result_set = False
-
-    def clear_value(self):
-        self._value = None
-        self._has_value = False
-        self._provisional = False
-        self._error = None
-        self._pending_result = None
-        self._pending_result_set = False
-
-
 class FlowGraph:
     """Nodes, edges, auto_resolve, records, and blocked frontier."""
 
@@ -330,6 +310,7 @@ class FlowGraph:
         if root is not None:
             self._by_identity[root.identity_key()] = root
         self._records: list[dict] = []
+        self._rebuild_nodes: set[FlowNode] = set()
 
     # ------------------------------------------------------------ #
     # Public members
@@ -369,15 +350,23 @@ class FlowGraph:
 
     @property
     def has_unresolved_nodes(self):
-        return any(not node._has_value for node in self.nodes)
+        cache = {}
+        return any(
+            not GraphNodes.resolved_value(node, cache=cache)[1] for node in self.nodes
+        )
 
     @property
     def blocked_frontier(self):
+        cache = {}
         out = []
         for node in self.nodes:
-            if node._has_value:
+            if GraphNodes.resolved_value(node, cache=cache)[1]:
                 continue
-            missing = tuple(dep for dep in node.argument_deps() if not dep._has_value)
+            missing = tuple(
+                dep
+                for dep in node.argument_deps()
+                if not GraphNodes.resolved_value(dep, cache=cache)[1]
+            )
             if missing:
                 out.append((node, missing))
         return out
@@ -419,32 +408,16 @@ class FlowGraph:
             )
         raise TypeError(f"unsupported node target {target!r}")
 
-    def reverse_dependents(self):
-        reverse = {node: [] for node in self.nodes}
-        for node in self.nodes:
-            for dep in node.argument_deps():
-                if dep in reverse and node not in reverse[dep]:
-                    reverse[dep].append(node)
-            for ref in node._return_refs:
-                if ref in reverse and node not in reverse[ref]:
-                    reverse[ref].append(node)
-        return reverse
+    def needs_rebuild(self, node):
+        return node in self._rebuild_nodes
+
+    def clear_rebuild(self, node):
+        self._rebuild_nodes.discard(node)
 
     def invalidate(self, node, *, rebuild):
-        reverse = self.reverse_dependents()
-        node.clear_value()
-        node._needs_rebuild = bool(rebuild)
         node._return_refs = []
-        stack = [node]
-        seen = {node}
-        while stack:
-            current = stack.pop()
-            for dependent in reverse.get(current, ()):
-                if dependent in seen:
-                    continue
-                seen.add(dependent)
-                dependent.clear_value()
-                stack.append(dependent)
+        if rebuild:
+            self._rebuild_nodes.add(node)
 
     def prune_descendants(self, node):
         prefix = node._path
@@ -466,6 +439,7 @@ class FlowGraph:
         self.nodes = kept
         for other in removed:
             self._by_identity.pop(other.identity_key(), None)
+            self._rebuild_nodes.discard(other)
         for other in kept:
             other._return_refs = [ref for ref in other._return_refs if ref not in removed_set]
         node._return_refs = []

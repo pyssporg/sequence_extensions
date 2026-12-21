@@ -58,7 +58,6 @@ def test_node_calls_return_fresh_detached_lazy_handles():
     root = occurrence_of(handle)
     assert root.graph is None
     assert root.identity_key() == ("flow", ("flow",), 1)
-    assert root.value is None
     assert calls == []
 
     one = add(1, 2)
@@ -81,7 +80,7 @@ def test_construct_lazy_root_auto_resolve_false_is_one_node_without_body():
     assert graph._root._future is handle
     assert [node_item.name for node_item in graph.nodes] == ["flow"]
     assert calls == []
-    assert graph._root.value is None
+    assert graph.has_unresolved_nodes is True
 
 
 def test_resolve_root_materializes_direct_children_without_leaf_bodies(tmp_path):
@@ -89,11 +88,11 @@ def test_resolve_root_materializes_direct_children_without_leaf_bodies(tmp_path)
     handle = flow()
     with FlowExecutor(log=None) as flow_executor:
         graph = flow_executor.construct(handle)
-        flow_executor.resolve(graph, graph._root)
+        snapshot = flow_executor.resolve(graph, graph._root)
         assert calls == ["flow"]
         names = [node_item.name for node_item in graph.nodes]
         assert names == ["flow", "add", "scale", "outer"]
-        assert all(node_item.value is None for node_item in graph.nodes)
+        assert snapshot == {}
         assert graph.find("add").path == ("flow", "add")
         assert graph.find("scale").path == ("flow", "scale")
         assert graph.find("outer").path == ("flow", "outer")
@@ -107,34 +106,34 @@ def test_resolving_lazy_nodes_one_at_a_time_settles_returned_handles():
         graph = flow_executor.construct(flow())
         flow_executor.resolve(graph, graph._root)
 
-        flow_executor.resolve(graph, graph.find("add"))
-        assert graph.find("add").value == 3
-        flow_executor.resolve(graph, graph.find("scale"))
-        assert graph.find("scale").value == 9
+        add_node = graph.find("add")
+        assert flow_executor.resolve(graph, add_node)[add_node] == 3
+        scale_node = graph.find("scale")
+        assert flow_executor.resolve(graph, scale_node)[scale_node] == 9
 
         outer = graph.find("outer")
-        flow_executor.resolve(graph, outer)
-        assert outer.value is None
+        snapshot = flow_executor.resolve(graph, outer)
+        assert outer not in snapshot
         outer_inner = graph.find("inner", path=("flow", "outer", "inner"))
         outer_add = graph.find("add", path=("flow", "outer", "add"))
-        assert outer_inner.value is None
+        assert outer_inner not in snapshot
 
-        flow_executor.resolve(graph, outer_inner)
-        assert outer_inner.value is None
+        snapshot = flow_executor.resolve(graph, outer_inner)
+        assert outer_inner not in snapshot
         inner_add = graph.find("add", path=("flow", "outer", "inner", "add"))
         inner_scale = graph.find("scale", path=("flow", "outer", "inner", "scale"))
-        assert inner_add.value is None
-        flow_executor.resolve(graph, inner_add)
-        assert inner_add.value == 10
-        flow_executor.resolve(graph, inner_scale)
-        assert inner_scale.value == 20
-        assert outer_inner.value == 20
-        assert outer_add.value is None
+        assert inner_add not in snapshot
+        snapshot = flow_executor.resolve(graph, inner_add)
+        assert snapshot[inner_add] == 10
+        snapshot = flow_executor.resolve(graph, inner_scale)
+        assert snapshot[inner_scale] == 20
+        assert snapshot[outer_inner] == 20
+        assert outer_add not in snapshot
 
-        flow_executor.resolve(graph, outer_add)
-        assert outer_add.value == 30
-        assert outer.value == 30
-        assert graph._root.value == 30
+        snapshot = flow_executor.resolve(graph, outer_add)
+        assert snapshot[outer_add] == 30
+        assert snapshot[outer] == 30
+        assert snapshot[graph._root] == 30
         assert graph.has_unresolved_nodes is False
         assert "flow" in calls and "outer" in calls and "inner" in calls
 
@@ -175,11 +174,11 @@ def test_auto_resolve_true_expands_construct_and_resolves_frontier():
         graph = flow_executor.construct(handle)
         assert [node_item.name for node_item in graph.nodes] == ["root", "leaf"]
         assert calls == ["root"]
-        flow_executor.resolve(graph)
-        assert graph.find("leaf").value == 2
-        assert graph._root.value is None
-        flow_executor.resolve(graph, graph._root)
-        assert graph._root.value == 2
+        snapshot = flow_executor.resolve(graph)
+        assert snapshot[graph.find("leaf")] == 2
+        assert graph._root not in snapshot
+        snapshot = flow_executor.resolve(graph, graph._root)
+        assert snapshot[graph._root] == 2
     assert calls.count("leaf") == 1
 
 

@@ -215,7 +215,7 @@ class FlowExecutor:
         if not isinstance(graph, FlowGraph):
             raise TypeError(f"resolve() expects a FlowGraph, got {graph!r}")
         FlowExecutor._validate_graph(graph)
-        ResolveSession(self, graph).resolve(node)
+        return ResolveSession(self, graph).resolve(node)
 
     def enable_auto_resolve(self, graph, node):
         if not isinstance(graph, FlowGraph):

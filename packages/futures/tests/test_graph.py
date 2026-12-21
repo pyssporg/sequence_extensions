@@ -186,10 +186,8 @@ def test_failure_origin_reports_no_origin_for_unrelated_node():
 def test_failure_origin_reports_failed_step_itself():
     # CP-105
     error = ValueError("failed")
-    release = threading.Event()
 
     def bad():
-        release.wait(2)
         raise error
 
     failed = RecursiveFuture(bad).set_name("failed")
@@ -199,7 +197,6 @@ def test_failure_origin_reports_failed_step_itself():
         with pytest.raises(ValueError) as raised:
             failed.result(timeout=2)
         assert raised.value is error
-        release.set()
         with pytest.raises(concurrent.futures.CancelledError):
             evaluation.result(timeout=2)
     origin = RecursiveGraph(failed).failure_origin(failed)

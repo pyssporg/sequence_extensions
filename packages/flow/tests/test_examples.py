@@ -146,7 +146,6 @@ def test_graph_members_example(tmp_path):
     assert node["auto_resolve"] is True
     assert node["value"] == {"case": "c0"}
     assert node["provisional"] is True
-    assert node["result"] == {"case": "c0"}
     assert node["children"] == ["train"]
     records = RunLog.records(result["log"])
     assert len(records) == graph["record_count"]

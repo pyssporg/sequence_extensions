@@ -59,10 +59,14 @@ the root body when it is `True`; `construct(campaign, args...)` over a bare
 eagerly. Each `construct` validates the declared graph with the public
 `validate` helper, raising `CycleError` on a declared cycle before the declared
 nodes are evaluated; `resolve` and `run` also validate the graph at entry.
-`resolve` expands and materializes lazy children and settles returned handles
-one level at a time, or resolves the `auto_resolve` frontier; `run` evaluates
-lazily as bodies register child handles, clears provisional values, and writes a
-complete JSON-lines log. Node handles passed as arguments are real futures and
+`resolve` expands and materializes lazy children, evaluates occurrence futures
+through `RecursivePool.submit(future, follow_returned=False)`, and returns a
+provisional snapshot mapping resolved `FlowNode` occurrences to values (no run
+log, no values stored on nodes); an explicit target's snapshot includes every
+node with a complete value, while the `auto_resolve` frontier omits nodes whose
+raw result holds returned references, which stay pending. `run` evaluates lazily
+as bodies register child handles, clears each occurrence's persistent-future
+state, and writes a complete JSON-lines log. Node handles passed as arguments are real futures and
 declared dependency edges; `gather(value)` returns a lazy handle that resolves
 the handles inside a container and preserves its shape. A node may return a
 value, a handle, a `RecursiveFuture` or plain `Future`, or a container of
@@ -77,8 +81,11 @@ signature; process mode uses picklable `ProcessBody` exposing the original
 signature). `resolve` and `run` reuse that future: policy override/reset uses
 futures `override_policy`/`reset_policy`, input mutation uses futures
 `override`/`reset_input`/`override_arguments`/`reset_arguments`, and no flow
-future is rebuilt. `run` submits the root future once to `RecursivePool`; every
-node that executes is reachable through returned work, argument dependencies, or
+future is rebuilt; overrides invalidate through futures, while graph
+rebuild/prune metadata remains for dynamic descendants. `resolve` submits each
+occurrence future with `follow_returned=False` (dependency entries still follow
+returned work normally); `run` submits the root future once to `RecursivePool`.
+Every node that executes is reachable through returned work, argument dependencies, or
 `gather`, and a dropped handle is an unexecuted occurrence. `on_attempt` hooks
 assemble records, the `on_resolved` callback records each node's resolved
 outcome with returned work already followed, failure origins on those outcomes
@@ -176,12 +183,12 @@ never stores it.
 | Operation | Contract |
 | --- | --- |
 | `construct(node, *args, plan=None, **kwargs)` | Return a `FlowGraph` and validate its declared graph via the public `validate` helper, raising `CycleError` on a cycle. A lazy future-handle root takes no extra arguments and yields a root-only graph when `auto_resolve=False` and expands the root body when `auto_resolve=True`; a bare `@node` function with arguments remains the compatibility path that runs the root body eagerly. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, bind root inputs, apply its scope and settings, and sync occurrence futures through `NodeFuture.sync`. |
-| `resolve(graph, node=None)` | Validate the graph, then run the `auto_resolve` frontier or resolve one node: expanding/materializing lazy children, invoking each occurrence's persistent `RecursiveFuture.run()` with settled dependency values, and settling returned handles one level at a time, recursively resolving unvalued or stale argument dependencies before the target. Updates provisional metadata in place, recomputes after fan-out, writes no run log. |
+| `resolve(graph, node=None)` | Validate the graph, then evaluate the `auto_resolve` frontier or one target through `RecursivePool.submit(future, follow_returned=False)`: expansion/materialization happens through occurrence futures, dependency entries follow returned work normally, and the root's raw returned handles stay pending. Return a provisional snapshot dict mapping resolved `FlowNode` occurrences to values; explicit target snapshots include all complete nodes, frontier snapshots omit nodes with returned references. Write no run log and store nothing on nodes. |
 | `enable_auto_resolve(graph, node)` | Mark only that node for inspection resolution. |
-| `override(graph, node, *, params=None, policy=None, auto_resolve=None)` | Target one node by future handle, uniquely matching `@node` function, or the root (`node=None`); a bare name is refused and must go through `graph.find(name, ...)`. Refuse any read-only parameter with its reason; validate `auto_resolve` as a boolean (`auto_resolve must be true or false`) and set that occurrence's flag. Parameter and policy changes invalidate the node's metadata subtree and sync its future through `NodeFuture.sync` to futures input/policy overrides, which invalidate transitive dependents. Policy keys are `retries`, `retry_delay_seconds`, `timeout`, `save_payloads`. |
-| `reset_overrides(graph, node)` | Restore declared/base parameters and policy, invalidating the same subtree and syncing the occurrence's future through `NodeFuture.sync`. |
+| `override(graph, node, *, params=None, policy=None, auto_resolve=None)` | Target one node by future handle, uniquely matching `@node` function, or the root (`node=None`); a bare name is refused and must go through `graph.find(name, ...)`. Refuse any read-only parameter with its reason; validate `auto_resolve` as a boolean (`auto_resolve must be true or false`) and set that occurrence's flag. Parameter and policy changes sync its future through `NodeFuture.sync` to futures input/policy overrides, which invalidate transitive dependents; the graph marks the node for dynamic-descendant rebuild/prune metadata. Policy keys are `retries`, `retry_delay_seconds`, `timeout`, `save_payloads`. |
+| `reset_overrides(graph, node)` | Restore declared/base parameters and policy, syncing the occurrence's future through `NodeFuture.sync`; the graph marks the same rebuild/prune metadata. |
 | `export_plan(graph, path=None, *, values=False)` | Return (and optionally write) a `flow-plan/3` graph document. Default omits per-node parameter values; `values=True` keeps bound values. |
-| `run(graph, *, cancel=None)` | Validate the graph, evaluate lazily as bodies register child handles, execute all reachable work (returned work, argument dependencies, and `gather`; a dropped handle is an unexecuted occurrence), ignore `auto_resolve`, clear provisional values, write a complete log. `Run.result` is the root's actual final value after returned work resolves. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
+| `run(graph, *, cancel=None)` | Validate the graph, evaluate lazily as bodies register child handles, execute all reachable work (returned work, argument dependencies, and `gather`; a dropped handle is an unexecuted occurrence), ignore `auto_resolve`, clear each occurrence's persistent-future state, write a complete log. `Run.result` is the root's actual final value after returned work resolves. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
 
 Policy precedence is explicit code override (`override(policy=...)`), then
 plan policy, then an `@node` keyword, then the built-in default, applied field
@@ -199,20 +206,20 @@ settable.
 `records`, `blocked_frontier`, `has_unresolved_nodes`. `nodes` lists the root and
 every discovered occurrence metadata record. `find` selects by node name or
 future handle and optional path/instance identity. `records` is the complete
-in-memory log of the last run. `blocked_frontier` pairs stopped nodes with their
-unresolved dependencies; `has_unresolved_nodes` is true while any node lacks a
-value.
+in-memory log of the last run. `blocked_frontier` pairs nodes without a complete
+futures-derived value with their unresolved argument dependencies;
+`has_unresolved_nodes` is true while any node lacks a complete value from its
+futures outcome.
 
 Each `nodes` entry is private occurrence metadata (the unexported `FlowNode` in
 `_internal/graph.py`, mapped from its future handle by
 `_internal/occurrences.py`): `name`, `path`, `instance`, `params`, `policy`,
-`auto_resolve`, `value`, `provisional`, `result()`, `dependents`. `dependents`
-returns direct dependents whose arguments or returned references depend on this
-node. `params` and `policy` expose current effective values. `result()` returns
-the node's recorded resolved outcome during a run (returned work resolved to its
-final value), otherwise its settled value; outside a graph with no value it raises
-`RuntimeError`, and inside a node body an incomplete future raises the guard
-error with guidance. `auto_resolve` is a writable boolean property.
+`auto_resolve`, `dependents`. Metadata carries no value, provisional flag, or
+error; resolution state is derived from each node's futures outcome through
+`GraphNodes.resolved_value`, and `resolve` returns the provisional snapshot
+dict. `dependents` returns direct dependents whose arguments or returned
+references depend on this node. `params` and `policy` expose current effective
+values. `auto_resolve` is a writable boolean property.
 
 ### `gather`
 

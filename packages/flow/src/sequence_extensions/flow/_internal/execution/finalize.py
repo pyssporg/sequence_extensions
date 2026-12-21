@@ -63,8 +63,6 @@ class Finalize:
             )
             if dep_origin is not None:
                 return Finalize._origin_error(dep_origin)
-            if dep._error is not None:
-                return dep._error
             if dep_resolved is not None:
                 if dep_resolved.status == "cancelled":
                     pending.extend(dep.argument_deps())
@@ -76,7 +74,7 @@ class Finalize:
                     if isinstance(error, ChildFailure):
                         return error.error
                     return normalise_exception(error)
-            elif not dep._has_value:
+            else:
                 pending.extend(dep.argument_deps())
         return None
 
@@ -196,18 +194,6 @@ class Finalize:
     def finalize_run(graph, pass_, *, run_failed=False):
         for node in sorted(graph.nodes, key=lambda node: -len(node.path)):
             if node._kind == "gather":
-                future = pass_.futures.get(node)
-                if future is not None:
-                    resolved = Finalize._resolved(pass_, node)
-                    if resolved is not None and resolved.status == "ok":
-                        try:
-                            value = ChildResult.unwrap(resolved.value)
-                        except BaseException:
-                            pass
-                        else:
-                            node.set_value(value, provisional=False)
-                    elif resolved is not None and resolved.status == "error":
-                        node._error = normalise_exception(resolved.error)
                 continue
             future = pass_.futures.get(node)
             if future is None:
@@ -218,23 +204,11 @@ class Finalize:
             group = pass_.groups.get(node)
             if group is not None and group.pending is not None:
                 Finalize.finalize_pending(node, pass_, resolved, group)
-            if resolved.status == "ok":
-                try:
-                    value = ChildResult.unwrap(resolved.value)
-                except BaseException:
-                    pass
-                else:
-                    if node not in pass_.final_errors:
-                        node.set_value(value, provisional=False)
-            elif resolved.status == "error":
+            if resolved.status == "error":
                 exc = resolved.error
                 if isinstance(exc, ChildFailure):
                     exc = exc.error
                 pass_.final_errors.setdefault(node, normalise_exception(exc))
-            if node in pass_.final_errors:
-                node._error = pass_.final_errors[node]
-                if node._has_value:
-                    node.clear_value()
 
         root = graph._root
         root_future = pass_.futures.get(root)
@@ -243,7 +217,7 @@ class Finalize:
         if root_future is not None:
             resolved = Finalize._resolved(pass_, root)
             if resolved is None:
-                root.set_value(result_value, provisional=False)
+                pass
             elif resolved.status == "cancelled":
                 if not pass_.ctx.cancelled.is_set():
                     cause = Finalize.dependency_error_for_node(root, pass_)
@@ -268,12 +242,6 @@ class Finalize:
                     error = normalise_exception(exc)
             if root in pass_.final_errors:
                 error = pass_.final_errors[root]
-            if error is not None:
-                root._error = error
-                if root._has_value:
-                    root.clear_value()
-            else:
-                root.set_value(result_value, provisional=False)
         if pass_.ctx.cancelled.is_set():
             error = None
         return result_value, error

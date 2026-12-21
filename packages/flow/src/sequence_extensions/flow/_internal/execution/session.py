@@ -11,12 +11,10 @@ from sequence_extensions.flow._internal.normalise import normalise_exception
 
 from ..config.context import FlowContext
 from ..graph import GraphNodes
-from ..occurrences import occurrence_of
 from ..recording.records import Records
 from ..recording.runlog import RunLog
 from ..run import Run
 from .finalize import Finalize
-from .node_future import NodeFuture
 from .outcome import ChildResult
 from .pass_engine import Pass
 
@@ -58,7 +56,7 @@ class OperationSession:
 
 
 class ResolveSession(OperationSession):
-    """Resolve auto-resolve or explicitly targeted nodes with provisional values."""
+    """Resolve auto-resolve or explicitly targeted nodes; return a provisional snapshot."""
 
     def __init__(self, executor, graph):
         root_name = graph._root.name
@@ -71,13 +69,13 @@ class ResolveSession(OperationSession):
         )
 
     def resolve(self, node=None):
+        explicit = node is not None
         self.pass_.prepare_nodes(self.graph.nodes, clear=False)
-        if node is not None:
+        if explicit:
             target = self.graph.lookup_target_node(node)
-            if not target._has_value or target._needs_rebuild:
-                self.resolve_one(target, set())
-            self.settle_pending(self.graph)
-            return
+            if not self._complete(target):
+                self._evaluate(target)
+            return self._snapshot(settle_pending=True)
         attempted = set()
         while True:
             candidates = [
@@ -85,98 +83,68 @@ class ResolveSession(OperationSession):
                 for candidate in self.graph.nodes
                 if candidate.auto_resolve
                 and candidate not in attempted
-                and (not candidate._has_value or candidate._needs_rebuild)
+                and not self._complete(candidate)
             ]
             if not candidates:
                 break
             candidate = candidates[0]
             attempted.add(candidate)
-            self.resolve_one(candidate, set())
+            self._evaluate(candidate)
+        return self._snapshot(settle_pending=False)
 
     @staticmethod
-    def settle_pending(graph):
-        changed = True
-        while changed:
-            changed = False
-            for node in list(graph.nodes):
-                if not node._pending_result_set or node._needs_rebuild:
-                    continue
-                resolved, complete, refs = GraphNodes.substitute_refs(node._pending_result)
-                node._return_refs = refs
-                if complete:
-                    node.set_value(resolved, provisional=True)
-                    changed = True
+    def _complete(node):
+        return GraphNodes.resolved_value(node)[1]
 
-    def _resolve_pending_refs(self, node, resolving):
-        _resolved, _complete, refs = GraphNodes.substitute_refs(node._pending_result)
-        node._return_refs = refs
-        for ref in refs:
-            ref_node = occurrence_of(ref)
-            if (
-                ref_node is not None
-                and ref_node in self.graph.nodes
-                and (not ref_node._has_value or ref_node._needs_rebuild)
-            ):
-                self.resolve_one(ref_node, resolving, require_value=True)
-
-    def resolve_one(self, node, resolving, *, require_value=False):
-        if node in resolving:
+    def _evaluate(self, node):
+        self.pass_.register_node(node, sync=True)
+        future = node._future
+        if future is None:
             return
-        resolving.add(node)
-        try:
-            if (
-                not node._has_value
-                and not node._needs_rebuild
-                and node._pending_result_set
-            ):
-                if require_value:
-                    self._resolve_pending_refs(node, resolving)
-                resolved, complete, refs = GraphNodes.substitute_refs(node._pending_result)
-                node._return_refs = refs
-                if complete:
-                    node.set_value(resolved, provisional=True)
-                return
-            for dep in node.argument_deps():
-                dep_node = occurrence_of(dep)
-                if dep_node is not None and (not dep_node._has_value or dep_node._needs_rebuild):
-                    self.resolve_one(dep_node, resolving, require_value=True)
-            future = self.pass_.register_node(node, sync=True)
-            overrides = {}
-            for spec in node._specs:
-                if spec.dependency is None:
-                    continue
-                dep_node = occurrence_of(spec.dependency)
-                if dep_node is not None and dep_node._has_value:
-                    overrides[spec.name] = dep_node._value
-            if overrides:
-                future.override(**overrides)
-            try:
-                result = future.run()
-                result = ChildResult.unwrap(result)
-            except BaseException as exc:
-                node._error = normalise_exception(exc)
-                node.clear_value()
-                NodeFuture.sync(node, self.ctx, force=True)
-                raise
-            NodeFuture.sync(node, self.ctx, force=True)
-            resolved, complete, refs = GraphNodes.substitute_refs(result)
-            node._return_refs = refs
-            if complete:
-                node.set_value(resolved, provisional=True)
+        if future.done():
+            if future.cancelled() or future.exception() is not None:
+                future.clear_state()
             else:
-                node.clear_value()
-                node._pending_result = result
-                node._pending_result_set = True
-                if require_value:
-                    self._resolve_pending_refs(node, resolving)
-                    resolved, complete, refs = GraphNodes.substitute_refs(
-                        node._pending_result
-                    )
-                    node._return_refs = refs
-                    if complete:
-                        node.set_value(resolved, provisional=True)
-        finally:
-            resolving.discard(node)
+                return
+        evaluation = self.executor.ensure_pool().submit(future, follow_returned=False)
+        try:
+            evaluation.result()
+        except BaseException:
+            self._clear_failed_outcomes()
+            raise
+        self._refresh_return_refs()
+
+    def _clear_failed_outcomes(self):
+        for future in self.pass_.futures.values():
+            if future is None or not future.done():
+                continue
+            if future.cancelled() or future.exception() is not None:
+                future.clear_state()
+
+    def _refresh_return_refs(self):
+        for node in list(self.graph.nodes):
+            future = node._future
+            if future is None or not future.done() or future.cancelled():
+                continue
+            try:
+                raw = ChildResult.unwrap(future.result())
+            except BaseException:
+                continue
+            refs = []
+            GraphNodes.flatten_nodes(raw, refs)
+            node._return_refs = GraphNodes.unique_node_list(refs)
+
+    def _snapshot(self, *, settle_pending):
+        cache = {}
+        out = {}
+        for node in self.graph.nodes:
+            value, complete = GraphNodes.resolved_value(node, cache=cache)
+            if not complete:
+                continue
+            if not settle_pending and node._return_refs:
+                continue
+            out[node] = value
+        return out
 
 
 class RunSession(OperationSession):

@@ -22,8 +22,8 @@ def overview(
         graph = flow.construct(campaign, limit, 3, plan=None)
         flow.resolve(graph)
         train = graph.find("train", instance=1)
-        flow.resolve(graph, train)
-        transient_provisional = train.provisional
+        snapshot = flow.resolve(graph, train)
+        transient_provisional = train in snapshot
         flow.enable_auto_resolve(graph, train)
         flow.override(graph, train, params={"epochs": epochs})
         flow.resolve(graph)

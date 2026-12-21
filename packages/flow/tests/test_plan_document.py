@@ -319,9 +319,9 @@ def test_auto_resolve_export_plan_and_load(tmp_path):
         plan = flow.export_plan(graph)
         assert any(n["auto_resolve"] for n in plan["nodes"])
         loaded = flow.construct(campaign, plan=plan)
-        flow.resolve(loaded)
+        snapshot = flow.resolve(loaded)
         assert any(n.auto_resolve for n in loaded.nodes if n.name == "expand")
-        assert loaded.find("prepare", instance=1).value == {"case": "c0"}
+        assert snapshot[loaded.find("prepare", instance=1)] == {"case": "c0"}
 
 
 def test_override_sets_auto_resolve_and_rejects_non_bool(tmp_path):
@@ -360,9 +360,9 @@ def test_enable_auto_resolve_marks_only_one_node(tmp_path):
         flow.enable_auto_resolve(graph, leaf1)
         assert leaf1.auto_resolve is True
         assert graph.find("leaf", instance=2).auto_resolve is False
-        flow.resolve(graph)
-        assert leaf1.value == 1
-        assert graph.find("leaf", instance=2).value is None
+        snapshot = flow.resolve(graph)
+        assert snapshot[leaf1] == 1
+        assert graph.find("leaf", instance=2) not in snapshot
 
 
 def test_export_plan_values_and_plan_load_with_node_override(tmp_path):

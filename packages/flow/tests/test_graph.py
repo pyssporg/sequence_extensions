@@ -160,51 +160,52 @@ def test_substitute_refs_handles_all_containers_and_fallbacks():
         flow.resolve(graph, two)
         flow.resolve(graph, one)  # value already present
 
-        resolved, complete, refs = GraphNodes.substitute_refs(one)
+        resolve = GraphNodes.resolved_value
+        resolved, complete, refs = GraphNodes.substitute_refs(one, resolve)
         assert (resolved, complete, refs) == (1, True, [one])
 
-        resolved, complete, refs = GraphNodes.substitute_refs(one._future)
+        resolved, complete, refs = GraphNodes.substitute_refs(one._future, resolve)
         assert (resolved, complete, refs) == (1, True, [one])
 
-        resolved, complete, refs = GraphNodes.substitute_refs([one, one, two])
+        resolved, complete, refs = GraphNodes.substitute_refs([one, one, two], resolve)
         assert resolved == [1, 1, 2] and complete is True and refs == [one, two]
 
-        resolved, complete, refs = GraphNodes.substitute_refs((one, two))
+        resolved, complete, refs = GraphNodes.substitute_refs((one, two), resolve)
         assert resolved == (1, 2) and complete is True and refs == [one, two]
 
         pair = Pair(one, two)
-        resolved, complete, refs = GraphNodes.substitute_refs(pair)
+        resolved, complete, refs = GraphNodes.substitute_refs(pair, resolve)
         assert type(resolved) is Pair and resolved == Pair(1, 2)
         assert complete is True and refs == [one, two]
 
         bad_tuple = tuple.__new__(BadTuple, (one, two))
-        resolved, complete, refs = GraphNodes.substitute_refs(bad_tuple)
+        resolved, complete, refs = GraphNodes.substitute_refs(bad_tuple, resolve)
         assert type(resolved) is tuple and resolved == (1, 2)
         assert complete is True and refs == [one, two]
 
-        resolved, complete, refs = GraphNodes.substitute_refs({"a": one, "b": [two]})
+        resolved, complete, refs = GraphNodes.substitute_refs({"a": one, "b": [two]}, resolve)
         assert resolved == {"a": 1, "b": [2]} and complete is True
         assert refs == [one, two]
 
-        resolved, complete, refs = GraphNodes.substitute_refs({one, two})
+        resolved, complete, refs = GraphNodes.substitute_refs({one, two}, resolve)
         assert resolved == {1, 2} and complete is True and set(refs) == {one, two}
 
         bad_set = set.__new__(BadSet)
         set.add(bad_set, one)
-        resolved, complete, refs = GraphNodes.substitute_refs(bad_set)
+        resolved, complete, refs = GraphNodes.substitute_refs(bad_set, resolve)
         assert type(resolved) is set and resolved == {1}
         assert complete is True and refs == [one]
 
         graph.prune_descendants(graph._root)
         unresolved = FlowNode(graph, name="unresolved", path=("root", "unresolved"), instance=9)
-        resolved, complete, refs = GraphNodes.substitute_refs([one, unresolved])
+        resolved, complete, refs = GraphNodes.substitute_refs([one, unresolved], resolve)
         assert resolved == [1, None] and complete is False
         assert refs == [one, unresolved]
-        resolved, complete, _ = GraphNodes.substitute_refs({"k": unresolved})
+        resolved, complete, _ = GraphNodes.substitute_refs({"k": unresolved}, resolve)
         assert resolved == {"k": None} and complete is False
-        resolved, complete, _ = GraphNodes.substitute_refs((unresolved,))
+        resolved, complete, _ = GraphNodes.substitute_refs((unresolved,), resolve)
         assert resolved == (None,) and complete is False
-        resolved, complete, _ = GraphNodes.substitute_refs({unresolved})
+        resolved, complete, _ = GraphNodes.substitute_refs({unresolved}, resolve)
         assert resolved == {None} and complete is False
 
 
@@ -264,16 +265,13 @@ def test_result_outside_body_resolution_and_guard_message():
         graph = flow.construct(root)
         assert "incomplete future inside a node body" in root_guard_message["message"]
         leaf_node = graph.find("leaf")
-        with pytest.raises(RuntimeError, match="has no value yet"):
-            leaf_node.result()
 
         flow.enable_auto_resolve(graph, graph.find("leaf"))
-        flow.resolve(graph)
-        assert leaf_node.result() == 6
+        snapshot = flow.resolve(graph)
+        assert snapshot[leaf_node] == 6
 
         run = flow.run(graph)
         assert run.result == 6
-        assert graph.find("leaf").result() == 6
 
 
 def test_execution_call_resolves_variadic_keyword_and_future_kwargs():
@@ -418,8 +416,8 @@ def test_handle_lookup_and_executor_operations_accept_future_handles():
         assert flow.enable_auto_resolve(graph, leaf_handle) is leaf_node
         flow.override(graph, leaf_handle, params={"x": 5})
         assert leaf_node.params == {"x": 5}
-        flow.resolve(graph, leaf_handle)
-        assert leaf_node.value == 5
+        snapshot = flow.resolve(graph, leaf_handle)
+        assert snapshot[leaf_node] == 5
         flow.reset_overrides(graph, leaf_handle)
         assert leaf_node.params == {"x": 1}
         assert flow.run(graph).result == 1
@@ -476,15 +474,15 @@ def test_resolve_explicit_target_closes_prerequisite_chain_without_hang(tmp_path
 
     with FlowExecutor(log=tmp_path) as flow:
         graph = flow.construct(campaign)
-        _run_bounded(lambda: flow.resolve(graph, graph.find("root")))
+        snapshot = _run_bounded(lambda: flow.resolve(graph, graph.find("root")))
         assert calls == ["leaf", "middle", "root"]
         leaf_node = graph.find("leaf")
         middle_node = graph.find("middle")
         root_node = graph.find("root")
-        assert (leaf_node.value, leaf_node.provisional) == (4, True)
-        assert (middle_node.value, middle_node.provisional) == (5, True)
-        assert (root_node.value, root_node.provisional) == (15, True)
-        assert graph.find("campaign").value is None
+        assert (snapshot[leaf_node], leaf_node in snapshot) == (4, True)
+        assert (snapshot[middle_node], middle_node in snapshot) == (5, True)
+        assert (snapshot[root_node], root_node in snapshot) == (15, True)
+        assert graph.find("campaign") not in snapshot
         assert graph.has_unresolved_nodes is True
         assert graph.records == []
     assert list(tmp_path.iterdir()) == []
@@ -515,12 +513,12 @@ def test_resolve_auto_resolve_root_closes_prerequisite_chain(tmp_path):
     with FlowExecutor(log=tmp_path) as flow:
         graph = flow.construct(campaign)
         flow.enable_auto_resolve(graph, graph.find("root"))
-        _run_bounded(lambda: flow.resolve(graph))
+        snapshot = _run_bounded(lambda: flow.resolve(graph))
         assert calls == ["leaf", "middle", "root"]
-        assert graph.find("leaf").value == 2
-        assert graph.find("middle").value == 4
+        assert snapshot[graph.find("leaf")] == 2
+        assert snapshot[graph.find("middle")] == 4
         root_node = graph.find("root")
-        assert (root_node.value, root_node.provisional) == (7, True)
+        assert snapshot[root_node] == 7
         assert graph.records == []
     assert list(tmp_path.iterdir()) == []
 
@@ -549,15 +547,15 @@ def test_resolve_explicit_prerequisite_leaves_dependent_unresolved_then_resolves
 
     with FlowExecutor(log=tmp_path) as flow:
         graph = flow.construct(campaign)
-        _run_bounded(lambda: flow.resolve(graph, graph.find("middle")))
+        snapshot = _run_bounded(lambda: flow.resolve(graph, graph.find("middle")))
         assert calls == ["leaf", "middle"]
-        assert graph.find("leaf").value == 4
-        assert graph.find("middle").value == 5
+        assert snapshot[graph.find("leaf")] == 4
+        assert snapshot[graph.find("middle")] == 5
         root_node = graph.find("root")
-        assert root_node.value is None and root_node.provisional is False
+        assert root_node not in snapshot
         assert graph.has_unresolved_nodes is True
-        _run_bounded(lambda: flow.resolve(graph, root_node))
+        snapshot = _run_bounded(lambda: flow.resolve(graph, root_node))
         assert calls == ["leaf", "middle", "root"]
-        assert (root_node.value, root_node.provisional) == (15, True)
+        assert snapshot[root_node] == 15
         assert graph.records == []
     assert list(tmp_path.iterdir()) == []

@@ -385,26 +385,27 @@ class PlanRunner:
                         PlanRunner.locate_target(flow, graph, document, target)
                     graph = PlanRunner.override_graph(flow, graph, node, overrides)
                     if target_spec is None:
-                        flow.resolve(graph)
+                        snapshot = flow.resolve(graph)
                     else:
                         target_node = PlanRunner.locate_target(
                             flow, graph, document, target
                         )
-                        flow.resolve(graph, target_node)
+                        snapshot = flow.resolve(graph, target_node)
                     plan = flow.export_plan(graph, values=True)
                     snapshots = []
                     for entry in plan["nodes"]:
                         found = graph.find(
                             entry["name"], path=entry["path"], instance=entry["instance"]
                         )
+                        provisional = found in snapshot
                         snapshots.append(
                             {
                                 "name": found.name,
                                 "path": list(found.path),
                                 "instance": found.instance,
-                                "provisional": bool(found.provisional),
+                                "provisional": provisional,
                                 "value": (
-                                    json_safe(found.value) if found.provisional else None
+                                    json_safe(snapshot[found]) if provisional else None
                                 ),
                             }
                         )

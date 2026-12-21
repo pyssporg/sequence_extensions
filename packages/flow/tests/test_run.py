@@ -425,13 +425,13 @@ def test_run_clears_provisional_values_and_recomputes(tmp_path):
     with FlowExecutor(log=None) as flow:
         graph = flow.construct(campaign)
         flow.enable_auto_resolve(graph, graph.find("leaf"))
-        flow.resolve(graph)
-        assert graph.find("leaf").provisional is True
+        snapshot = flow.resolve(graph)
+        assert graph.find("leaf") in snapshot
         calls.clear()
         run = flow.run(graph)
         assert run.result == [1]
         assert calls == [1]
-        assert graph.find("leaf").provisional is False
+        assert graph.has_unresolved_nodes is False
 
 
 def test_fixed_clock_rejects_concurrent_same_path(tmp_path):

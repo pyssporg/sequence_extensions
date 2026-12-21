@@ -164,9 +164,8 @@ def test_process_retry_success_is_not_a_failed_node(tmp_path):
     with FlowExecutor(process_workers=1, log=tmp_path / "logs") as flow:
         graph = flow.construct(retry_root)
         run = flow.run(graph)
-    assert run.status == "ok" and run.result == 3
-    assert run.failed_nodes == ()
-    assert graph.find("_flaky").value == 3
+        assert run.status == "ok" and run.result == 3
+        assert run.failed_nodes == ()
 
 
 def test_process_dependency_skip_and_direct_call(tmp_path):

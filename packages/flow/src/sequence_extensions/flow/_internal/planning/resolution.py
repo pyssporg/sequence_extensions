@@ -139,7 +139,6 @@ class NodeResolver:
                 parent_attempt=Context.current_node_attempt(),
             )
             NodeResolver.apply_plan_if_pending(graph, existing)
-            existing.clear_value()
             from ..execution.node_future import NodeFuture
 
             existing._active_pass = getattr(ctx, "pass_obj", None)
@@ -184,7 +183,6 @@ class NodeResolver:
         if existing is not None:
             existing._gather_template = template
             existing._gather_deps = list(normalized)
-            existing.clear_value()
             from ..execution.node_future import NodeFuture
 
             existing._active_pass = getattr(ctx, "pass_obj", None)

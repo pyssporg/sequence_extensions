@@ -15,7 +15,7 @@ def graph_members(out_dir: Path, *, workers: int = 1, limit: int = 2) -> dict:
     with FlowExecutor(max_workers=workers, log=out_dir / "runs") as flow:
         graph = flow.construct(campaign, limit)
         flow.enable_auto_resolve(graph, graph.find("expand"))
-        flow.resolve(graph)
+        snapshot = flow.resolve(graph)
         expand = graph.find("expand", path=("campaign", "expand"), instance=1)
         prepare_one = graph.find("prepare", instance=1)
         prepare_two = graph.find("prepare", instance=2)
@@ -30,9 +30,8 @@ def graph_members(out_dir: Path, *, workers: int = 1, limit: int = 2) -> dict:
             "params": prepare_one.params,
             "path": list(prepare_one.path),
             "policy": prepare_one.policy,
-            "provisional": prepare_one.provisional,
-            "result": prepare_one.result(),
-            "value": prepare_one.value,
+            "provisional": prepare_one in snapshot,
+            "value": snapshot.get(prepare_one),
         }
         run = flow.run(graph)
         records = graph.records

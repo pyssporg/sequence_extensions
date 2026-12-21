@@ -36,7 +36,7 @@ needs a network, simulator, or service.
    record count. Artifact: `<out>/overview/inspection-plan.json` and
    `<out>/overview/runs/*.jsonl`.
 2. **`inspection.py` — pre-run inspection.** `inspect_frontier()` shows the
-   provisional `prepare` value, `has_unresolved_nodes`, and `blocked_frontier` nodes including the
+   provisional `prepare` value from the resolve snapshot, `has_unresolved_nodes`, and `blocked_frontier` nodes including the
    waiting `evaluate`; `open_one_node()` opens only `train` instance 1;
    `auto_resolve_one()` marks only one occurrence; `re_inspect_override_reset()`
    overrides `expand.limit` from 2 to 3 and resets back to 2, checking the
@@ -51,8 +51,8 @@ needs a network, simulator, or service.
    parameter.
 4. **`graph_members.py` — `FlowGraph` and occurrence metadata.** `graph_members()` reads
    `nodes`, `find` by path and instance, `params`, `policy`, `auto_resolve`,
-   `value`, `provisional`, `result()`, `dependents`, `has_unresolved_nodes`, `blocked_frontier`, and the
-   in-memory `records` after a run.
+   `dependents`, `has_unresolved_nodes`, `blocked_frontier`, the resolve
+   snapshot's `provisional`/`value` facts, and the in-memory `records` after a run.
 5. **`gather_shapes.py` — `gather` shape variants.** `gather_shapes()` resolves
    list, tuple, namedtuple, dict, set, frozenset, bare future, and iterable
    values in one fan-in.

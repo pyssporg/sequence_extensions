@@ -26,7 +26,8 @@ The public types and operations sit over the futures library; the six-name surfa
 - `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier;
   public members are `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes`. `find` accepts a name or a future
   handle; `nodes` exposes private occurrence metadata records by identity (`name`, `path`, `instance`) with `params`, `policy`,
-  `auto_resolve`, `value`, `provisional`, `dependents`, and `result` (the recorded resolved outcome during a run).
+  `auto_resolve`, and `dependents`. Resolution state comes from each node's futures outcome (`GraphNodes.resolved_value`); metadata
+  carries no values, provisional flags, or errors.
 - `FlowExecutor` owns the default pool, operations, and cancellation contract; `pool=` or `process_workers=` select execution,
   and a caller-owned pool is never closed. Each occurrence owns one persistent `RecursiveFuture` created with real call args
   (thread wrapper preserving signature; picklable process `ProcessBody` exposing it), reused across resolve/run passes and never
@@ -42,12 +43,14 @@ The public types and operations sit over the futures library; the six-name surfa
   function called with arguments remains the compatibility path that expands the root body. With `plan=`, it loads and validates
   a `flow-plan/3` document, binds root inputs, applies scope and settings, and syncs futures via `NodeFuture.sync`. It validates
   the declared graph with the public `validate` helper and occurrence `argument_deps()` before returning. `resolve(graph,
-  node=None)` validates the graph and runs the `auto_resolve` frontier or expands/materializes one node's lazy children using
-  `RecursiveFuture.run()` with settled dependency values and provisional metadata, settling returned handles one level at a
-  time and resolving unvalued or stale argument dependencies first; `enable_auto_resolve` marks one node; `override`/`reset_overrides`
-  target a future handle, uniquely matching `@node` function, or root and sync the occurrence future; `export_plan` writes or returns
+  node=None)` validates the graph and evaluates the `auto_resolve` frontier or target through
+  `RecursivePool.submit(future, follow_returned=False)`, expanding lazy children through futures; it returns a provisional snapshot
+  dict mapping resolved `FlowNode` occurrences to values (explicit target: all complete nodes; frontier: nodes whose raw result has
+  no returned references), stores nothing on nodes, and writes no log. `enable_auto_resolve` marks one node; `override`/`reset_overrides`
+  target a future handle, uniquely matching `@node` function, or root and sync the occurrence future (futures invalidation; graph
+  rebuild/prune metadata for dynamic descendants); `export_plan` writes or returns
   the document; `run(graph, *, cancel=None)` validates the graph, evaluates lazily as bodies register child handles, runs only returned/argument/gather-reachable work, ignores
-  `auto_resolve`, clears provisional values, and writes a complete log. A declared cycle raises `CycleError` before execution.
+  `auto_resolve`, clears each occurrence's persistent-future state, and writes a complete log. A declared cycle raises `CycleError` before execution.
 - `Run` carries `result`, `run_id`, `node`, `status` (`ok`/`error`/`cancelled`), `log`, `duration_ms`, `attempt`, `started`, `ended`,
   `error`, and `failed_nodes`; `result` is the root's actual final value after returned work resolves; failure raises the
   node's exception with `.run` attached, and cancellation returns `status="cancelled"` without raising.
@@ -60,4 +63,5 @@ The public types and operations sit over the futures library; the six-name surfa
   invalidation, plus the public surfaces flow calls (`run()`/`result()`, `validate`, `RecursivePool.submit`
   returning an `Evaluation`). Flow owns audit, policy precedence, plan, run log, identity, process envelope, occurrence metadata,
   override/reset/export, resolved-outcome recording through `on_resolved`, failure-cause resolution in `Finalize.dependency_error_for_node`, and process child
-  record replay. A generic `guard` hook rejects blocking on an incomplete future inside a body.
+  record replay. Run/finalize writes no values or errors onto occurrence metadata; `Run.result`, run-log node records, and
+  `failed_nodes` are unchanged. A generic `guard` hook rejects blocking on an incomplete future inside a body.

@@ -23,8 +23,8 @@ fixture guard is active.
 
 - `test_exports.py` pins the six-name public surface (`node`, `gather`, `FlowGraph`, `FlowExecutor`, `Run`, `RunLog`), the removed old names including `FlowNode`, and that `RunLog` has no comparison member.
 - `test_node.py` proves decoration, lazy `RecursiveFuture` handle calls, run-time policy execution, retry, timeout, `.submit()` alias semantics, blocking/iteration guards, plain-future return and dependency, metadata, and pickling.
-- `test_lazy_graph.py` proves lazy calls return fresh detached future handles, root-only versus expanded `construct` by `auto_resolve`, `resolve` expanding/materializing children and settling returned handles one level at a time, and lazy `run` including gather and process paths.
-- `test_run.py` proves run identity, log records, failures and skipped records, policy values/sources, owned/caller pools, concurrency bounds, fixed-clock reference mode, provisional clearing, and fixed-path exclusivity.
+- `test_lazy_graph.py` proves lazy calls return fresh detached future handles, root-only versus expanded `construct` by `auto_resolve`, `resolve` expanding/materializing children and returning snapshot values one level at a time, and lazy `run` including gather and process paths.
+- `test_run.py` proves run identity, log records, failures and skipped records, policy values/sources, owned/caller pools, concurrency bounds, fixed-clock reference mode, clearing of inspection state and recomputation, and fixed-path exclusivity.
 - `test_nested.py` proves nesting, gather shapes, returned containers of node handles, composite failure, per-node attempt timeout, and fixed-clock determinism.
 - `test_options.py` proves `FlowExecutor` keywords, defaults, validation, and disabled logging.
 - `test_runlog.py` proves serialization policy, writer thread safety, schema 4, abandon, and reference mode.

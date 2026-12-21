@@ -99,10 +99,6 @@ class Pass:
                 future = node._future
                 if future is not None:
                     future.clear_state()
-                node._pending_result = None
-                node._pending_result_set = False
-                if node._has_value and node._provisional:
-                    node.clear_value()
 
     def future_for(self, node):
         with self._lock:
@@ -122,9 +118,9 @@ class Pass:
         state = AttemptState.new_state(args, kwargs, states)
 
         def before():
-            if node._needs_rebuild:
+            if self.graph.needs_rebuild(node):
                 self.graph.prune_descendants(node)
-                node._needs_rebuild = False
+                self.graph.clear_rebuild(node)
 
         result = AttemptExecution.run_body(
             self.ctx,

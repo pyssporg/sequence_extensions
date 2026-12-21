@@ -117,12 +117,6 @@ def test_dependency_error_for_node_reads_future_states_and_node_errors():
             is child_error
         )
 
-        boom_node._error = RuntimeError("direct error")
-        pass_ = SimpleNamespace(final_errors={}, futures={})
-        assert isinstance(Finalize.dependency_error_for_node(leaf_node, pass_), RuntimeError)
-
-        boom_node._error = None
-        boom_node._has_value = False
         pass_ = SimpleNamespace(final_errors={}, futures={})
         assert Finalize.dependency_error_for_node(leaf_node, pass_) is None
 
