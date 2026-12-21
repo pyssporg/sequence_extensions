@@ -14,7 +14,8 @@ from .config.options import (
     OptionChecks,
 )
 from .execution.session import OperationSession, ResolveSession, RunSession
-from .graph import FlowGraph, GraphNodes
+from .graph import FlowGraph, FlowNode, GraphNodes
+from .params import Params
 from .planning.binding import PlanBinding
 from .planning.document import PlanDocument
 from .planning.resolution import NodeResolver, PlanError
@@ -98,38 +99,15 @@ class FlowExecutor:
     # ------------------------------------------------------------ #
     # construct
     # ------------------------------------------------------------ #
-    def construct(self, node, *args, plan=None, **kwargs):
-        if not getattr(node, "is_node_function", False):
-            raise TypeError(f"construct() expects a @node function, got {node!r}")
-        if Context.current_context() is not None:
-            raise RuntimeError(
-                "construct() is a top-level operation; a node body composes nodes "
-                "by submitting them and returning a future"
-            )
-        if Context.in_process_worker():
-            raise RuntimeError("construct() inside a process worker is not supported")
-        if plan is not None:
-            if args or kwargs:
-                raise ValueError("construct() with plan= gets its root inputs from the plan")
-            document = PlanDocument.validate_plan_document(PlanDocument.load_plan_document(plan))
-            decoded = PlanDocument.decode_plan(document)
-            args, kwargs = PlanBinding.root_inputs_from_plan(node, decoded)
-        else:
-            decoded = None
-        root = NodeResolver.build_root_node(node, args, kwargs)
-        graph = FlowGraph(root)
-        root.graph = graph
+    def _expand_construct_root(self, graph, root, nf, args, kwargs):
         operation = OperationSession(
             self,
             graph,
             mode="construct",
-            run_id=f"{node.name}-construct",
-            node_name=node.name,
+            run_id=f"{root.name}-construct",
+            node_name=root.name,
         )
         ctx = operation.ctx
-        if decoded is not None:
-            PlanBinding.prepare_plan(graph, node, decoded, root._specs)
-        root._runtime_param_values = NodeResolver.runtime_args_map(root, args, kwargs)
         result = None
         try:
             with Context.frame_scope():
@@ -141,7 +119,7 @@ class FlowExecutor:
                     process_worker=False,
                     in_body=True,
                 ):
-                    result = node.fn(*args, **kwargs)
+                    result = nf.fn(*args, **kwargs)
         except PlanError:
             raise
         except Exception:
@@ -151,6 +129,73 @@ class FlowExecutor:
         root._return_refs = refs
         FlowExecutor._validate_graph(graph)
         return graph
+
+    def construct(self, node, *args, plan=None, **kwargs):
+        lazy_root = isinstance(node, FlowNode)
+        if not lazy_root and not getattr(node, "is_node_function", False):
+            raise TypeError(
+                f"construct() expects a @node function or a lazy FlowNode root, got {node!r}"
+            )
+        if Context.current_context() is not None:
+            raise RuntimeError(
+                "construct() is a top-level operation; a node body composes nodes "
+                "by calling them and returning a handle"
+            )
+        if Context.in_process_worker():
+            raise RuntimeError("construct() inside a process worker is not supported")
+
+        if lazy_root:
+            if node.graph is not None:
+                raise ValueError("construct() expects a detached FlowNode root")
+            if args or kwargs:
+                raise ValueError("construct() with a FlowNode root takes no extra arguments")
+            root = node
+            nf = root._function
+            if nf is None or not getattr(nf, "is_node_function", False):
+                raise TypeError(f"FlowNode root {node!r} has no @node function")
+            if plan is not None:
+                document = PlanDocument.validate_plan_document(
+                    PlanDocument.load_plan_document(plan)
+                )
+                decoded = PlanDocument.decode_plan(document)
+                root_args, root_kwargs = PlanBinding.root_inputs_from_plan(nf, decoded)
+                specs, layout, _bound = Params.build_root_specs(nf, root_args, root_kwargs)
+                root._specs = specs
+                root._call_args = tuple(root_args)
+                root._call_kwargs = dict(root_kwargs)
+                root._layout = layout
+            else:
+                decoded = None
+                root_args, root_kwargs = root._call_args, root._call_kwargs
+            graph = FlowGraph(root)
+            root.graph = graph
+            if decoded is not None:
+                PlanBinding.prepare_plan(graph, nf, decoded, root._specs)
+            root._runtime_param_values = NodeResolver.runtime_args_map(
+                root, root_args, root_kwargs
+            )
+            if root.auto_resolve:
+                return self._expand_construct_root(
+                    graph, root, nf, root_args, root_kwargs
+                )
+            FlowExecutor._validate_graph(graph)
+            return graph
+
+        if plan is not None:
+            if args or kwargs:
+                raise ValueError("construct() with plan= gets its root inputs from the plan")
+            document = PlanDocument.validate_plan_document(PlanDocument.load_plan_document(plan))
+            decoded = PlanDocument.decode_plan(document)
+            args, kwargs = PlanBinding.root_inputs_from_plan(node, decoded)
+        else:
+            decoded = None
+        root = NodeResolver.build_root_node(node, args, kwargs)
+        graph = FlowGraph(root)
+        root.graph = graph
+        if decoded is not None:
+            PlanBinding.prepare_plan(graph, node, decoded, root._specs)
+        root._runtime_param_values = NodeResolver.runtime_args_map(root, args, kwargs)
+        return self._expand_construct_root(graph, root, node, args, kwargs)
 
     @staticmethod
     def _validate_graph(graph):

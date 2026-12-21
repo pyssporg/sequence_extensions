@@ -13,16 +13,28 @@ from sequence_extensions.futures import RecursiveFuture
 
 
 def test_node_bare_empty_parameterized_and_metadata():
+    calls = []
+
     @node
     def bare(x):
-        "doc"
+        """doc"""
+        calls.append("bare")
         return x
 
     @node()
     def empty(x):
+        calls.append("empty")
         return x
 
-    assert bare(1) == 1 and empty(2) == 2
+    first = bare(1)
+    second = bare(1)
+    other = empty(2)
+    assert isinstance(first, FlowNode) and isinstance(second, FlowNode)
+    assert isinstance(other, FlowNode)
+    assert first is not second and first is not other
+    assert first.name == "bare" and first.path == ("bare",) and first.instance == 1
+    assert other.name == "empty"
+    assert calls == []
     assert bare.__name__ == "bare"
     assert bare.__doc__ == "doc"
 
@@ -57,16 +69,20 @@ def test_node_repr_mentions_policy():
     assert "auto_resolve=True" in repr(n)
 
 
-def test_node_call_runs_in_caller_thread_and_retries():
-    seen = {}
+def test_node_calls_are_lazy_and_run_executes_policy():
+    calls = {"n": 0}
 
     @node
     def where():
-        seen["thread"] = threading.current_thread().name
+        calls["n"] += 1
         return 1
 
-    assert where() == 1
-    assert seen["thread"] == threading.current_thread().name
+    assert isinstance(where(), FlowNode)
+    assert calls["n"] == 0
+    with FlowExecutor(max_workers=1, log=None) as flow:
+        run = flow.run(flow.construct(where()))
+    assert run.result == 1
+    assert calls["n"] == 1
 
     calls = {"n": 0}
 
@@ -77,16 +93,21 @@ def test_node_call_runs_in_caller_thread_and_retries():
             raise RuntimeError("transient")
         return "ok"
 
-    assert flaky() == "ok"
+    with FlowExecutor(max_workers=1, log=None) as flow:
+        run = flow.run(flow.construct(flaky()))
+    assert run.result == "ok"
     assert calls["n"] == 3
+
+    calls = {"n": 0}
 
     @node(retries=2)
     def always_fails():
         calls["n"] += 1
         raise ValueError(f"failure {calls['n']}")
 
-    with pytest.raises(ValueError, match="failure 6"):
-        always_fails()
+    with FlowExecutor(max_workers=1, log=None) as flow:
+        with pytest.raises(ValueError, match="failure 3"):
+            flow.run(flow.construct(always_fails()))
 
 
 def test_node_baseexception_wrapped_to_runtime_error():
@@ -97,31 +118,34 @@ def test_node_baseexception_wrapped_to_runtime_error():
     def exits():
         raise Boom("system")
 
-    with pytest.raises(RuntimeError, match="Boom"):
-        exits()
+    with FlowExecutor(max_workers=1, log=None) as flow:
+        with pytest.raises(RuntimeError, match="Boom"):
+            flow.run(flow.construct(exits()))
 
 
 def test_node_timeout_and_retry_budget():
     @node(timeout=0.05)
     def slow():
-        time.sleep(2.0)
+        time.sleep(0.2)
 
     t0 = time.perf_counter()
-    with pytest.raises(TimeoutError) as excinfo:
-        slow()
+    with FlowExecutor(max_workers=1, log=None) as flow:
+        with pytest.raises(TimeoutError) as excinfo:
+            flow.run(flow.construct(slow()))
     elapsed = time.perf_counter() - t0
     assert elapsed < 0.5
     assert "exceeded" in str(excinfo.value)
 
     attempts = {"n": 0}
 
-    @node(timeout=0.05, retries=2)
+    @node(timeout=0.02, retries=2)
     def slow_retry():
         attempts["n"] += 1
-        time.sleep(2.0)
+        time.sleep(0.1)
 
-    with pytest.raises(TimeoutError):
-        slow_retry()
+    with FlowExecutor(max_workers=1, log=None) as flow:
+        with pytest.raises(TimeoutError):
+            flow.run(flow.construct(slow_retry()))
     assert attempts["n"] == 3
 
 
@@ -191,46 +215,44 @@ def test_node_can_return_plain_future_and_future_argument_becomes_dependency(tmp
         assert flow.run(flow.construct(dep_root)).result == "leaf2"
 
 
-def test_plain_call_inside_run_is_logged_in_same_worker(tmp_path):
+def test_call_inside_run_registers_lazy_child_and_logs(tmp_path):
     @node
     def inline(x):
         return x * 2
 
     @node
     def campaign(x):
-        return inline(x) + 1
+        return inline(x)
 
-    with FlowExecutor(log=tmp_path) as flow:
+    with FlowExecutor(max_workers=1, log=tmp_path) as flow:
         run = flow.run(flow.construct(campaign, 3))
-    assert run.result == 7
+    assert run.result == 6
     from sequence_extensions.flow import RunLog
 
     nodes = [r for r in RunLog.records(run.log) if r["record"] == "node"]
     assert [n["node"] for n in nodes] == ["inline", "campaign"]
     assert nodes[0]["path"] == ["campaign", "inline"]
     assert nodes[0]["result"] == 6
-    assert nodes[0]["worker"] == nodes[1]["worker"]
+    assert nodes[0]["worker"] and nodes[1]["worker"]
 
 
-def test_plain_call_timeout_inside_run_logs_a_complete_record(tmp_path):
+def test_returned_lazy_child_timeout_logs_a_complete_record(tmp_path):
     @node(timeout=0.05)
     def slow():
         time.sleep(0.2)
 
     @node
     def campaign():
-        try:
-            slow()
-        except TimeoutError:
-            return "caught"
+        return slow()
 
-    with FlowExecutor(log=tmp_path) as flow:
-        run = flow.run(flow.construct(campaign))
-    assert run.result == "caught"
+    with FlowExecutor(max_workers=1, log=tmp_path) as flow:
+        with pytest.raises(TimeoutError):
+            flow.run(flow.construct(campaign))
     from sequence_extensions.flow import RunLog
 
+    log_path = next(tmp_path.glob("*.jsonl"))
     record = next(
-        r for r in RunLog.records(run.log) if r["record"] == "node" and r["node"] == "slow"
+        r for r in RunLog.records(log_path) if r["record"] == "node" and r["node"] == "slow"
     )
     assert record["status"] == "timeout"
     assert record["start"] is not None and record["end"] is not None

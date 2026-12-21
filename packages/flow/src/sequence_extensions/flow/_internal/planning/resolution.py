@@ -124,6 +124,9 @@ class NodeResolver:
         key = (nf.name, path, instance)
         existing = graph.node_by_identity(key)
         if existing is not None:
+            # Re-expanding an existing graph reuses the occurrence at the same
+            # identity so overrides and the owned future survive; a new call in
+            # a new frame still allocates the next instance and is fresh.
             Params.resubmit(
                 existing,
                 nf,

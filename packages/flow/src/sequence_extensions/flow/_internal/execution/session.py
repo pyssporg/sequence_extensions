@@ -9,7 +9,7 @@ from pathlib import Path
 from sequence_extensions.flow._internal.normalise import normalise_exception
 
 from ..config.context import FlowContext
-from ..graph import GraphNodes
+from ..graph import FlowNode, GraphNodes
 from ..recording.records import Records
 from ..recording.runlog import RunLog
 from ..run import Run
@@ -72,6 +72,7 @@ class ResolveSession(OperationSession):
             target = self.graph.lookup_target_node(node)
             if not target._has_value or target._needs_rebuild:
                 self.resolve_one(target, pass_, pool)
+            self.settle_pending(self.graph)
             return
         attempted = set()
         while True:
@@ -88,40 +89,87 @@ class ResolveSession(OperationSession):
             attempted.add(candidate)
             self.resolve_one(candidate, pass_, pool)
 
-    def resolve_one(self, node, pass_, pool, _resolving=None):
+    @staticmethod
+    def settle_pending(graph):
+        changed = True
+        while changed:
+            changed = False
+            for node in list(graph.nodes):
+                if not node._pending_result_set or node._needs_rebuild:
+                    continue
+                resolved, complete, refs = GraphNodes.substitute_refs(node._pending_result)
+                node._return_refs = refs
+                if complete:
+                    node.set_value(resolved, provisional=True)
+                    changed = True
+
+    def _resolve_pending_refs(self, node, pass_, pool, resolving):
+        _resolved, _complete, refs = GraphNodes.substitute_refs(node._pending_result)
+        node._return_refs = refs
+        for ref in refs:
+            if (
+                isinstance(ref, FlowNode)
+                and ref in self.graph.nodes
+                and (not ref._has_value or ref._needs_rebuild)
+            ):
+                self.resolve_one(ref, pass_, pool, resolving, require_value=True)
+
+    def resolve_one(self, node, pass_, pool, _resolving=None, require_value=False):
         if _resolving is None:
             _resolving = set()
         if node in _resolving:
             return
         _resolving.add(node)
         try:
+            if (
+                not node._has_value
+                and not node._needs_rebuild
+                and node._pending_result_set
+            ):
+                if require_value:
+                    self._resolve_pending_refs(node, pass_, pool, _resolving)
+                resolved, complete, refs = GraphNodes.substitute_refs(node._pending_result)
+                node._return_refs = refs
+                if complete:
+                    node.set_value(resolved, provisional=True)
+                return
             for dep in node.argument_deps():
                 if not dep._has_value or dep._needs_rebuild:
-                    self.resolve_one(dep, pass_, pool, _resolving)
+                    self.resolve_one(dep, pass_, pool, _resolving, require_value=True)
+            future = pass_.ensure_future(node)
+            if pass_.ctx.cancelled.is_set():
+                future.cancel()
+                return
+            if future.cancelled():
+                return
+            completion = pass_.submit(node, pool)
+            try:
+                result = ChildResult.unwrap(completion.result())
+            except BaseException as exc:
+                node._error = normalise_exception(exc)
+                node.clear_value()
+                raise
+            if node._kind == "gather":
+                node.set_value(result, provisional=True)
+                return
+            resolved, complete, refs = GraphNodes.substitute_refs(result)
+            node._return_refs = refs
+            if complete:
+                node.set_value(resolved, provisional=True)
+            else:
+                node.clear_value()
+                node._pending_result = result
+                node._pending_result_set = True
+                if require_value:
+                    self._resolve_pending_refs(node, pass_, pool, _resolving)
+                    resolved, complete, refs = GraphNodes.substitute_refs(
+                        node._pending_result
+                    )
+                    node._return_refs = refs
+                    if complete:
+                        node.set_value(resolved, provisional=True)
         finally:
             _resolving.discard(node)
-        future = pass_.ensure_future(node)
-        if pass_.ctx.cancelled.is_set():
-            future.cancel()
-            return
-        if future.cancelled():
-            return
-        completion = pass_.submit(node, pool)
-        try:
-            result = ChildResult.unwrap(completion.result())
-        except BaseException as exc:
-            node._error = normalise_exception(exc)
-            node.clear_value()
-            raise
-        if node._kind == "gather":
-            node.set_value(result, provisional=True)
-            return
-        resolved, complete, refs = GraphNodes.substitute_refs(result)
-        node._return_refs = refs
-        if complete:
-            node.set_value(resolved, provisional=True)
-        else:
-            node.clear_value()
 
 
 class RunSession(OperationSession):
@@ -134,6 +182,8 @@ class RunSession(OperationSession):
         for node in graph.nodes:
             if node._has_value and node._provisional:
                 node.clear_value()
+            node._pending_result = None
+            node._pending_result_set = False
             future = getattr(node, "_future", None)
             if future is not None:
                 future.clear_state()

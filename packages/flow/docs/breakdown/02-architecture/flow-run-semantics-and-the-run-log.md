@@ -22,8 +22,9 @@ in (Flow engine — graph value, executor service, and the run log) `INFO-011`.
 
 - `fixed_clock` reference mode buffers records and flushes at close in canonical order with pinned id,
   timing, and worker; a fixed path is exclusive across threads and POSIX processes.
-- `run` clears provisional values and each node's persistent-future state, then recomputes every node on the
-  persistent futures owned by its occurrences; inspection values are never reused.
+- `run` clears provisional values and each node's persistent-future state, then evaluates lazily: bodies run on
+  their persistent futures as the graph expands, child handles they call register new occurrences, and inspection
+  values are never reused.
 - Each `FlowNode` occurrence owns one persistent `RecursiveFuture`, built at construction and reused across
   `resolve`/`run` passes; a pass rebuilds it only when its kind, function, process flag, or effective policy
   changes, and otherwise refreshes its arguments with the current resolved call. `run` and `resolve` submit that

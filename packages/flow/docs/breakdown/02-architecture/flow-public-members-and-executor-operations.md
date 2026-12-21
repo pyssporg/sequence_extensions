@@ -19,9 +19,10 @@ and the executor operations; without it, graph state, run fields, and effects ar
 The public types and operations sit over the futures library; the seven-name surface and layer split are
 (Flow engine — graph value, executor service, and the run log) `INFO-011`.
 
-- `@node` wraps a function with policy (`retries`, `retry_delay_seconds`, `timeout`, `save_payloads`, `auto_resolve`, `name`) and
-  `.submit()`; plain calls run inline and resolve returned `RecursiveFuture`/plain `Future` chains to their final value
-  (a cyclic chain raises `RuntimeError`), and `.submit()` creates a `FlowNode` occurrence in the passed graph.
+- `@node` wraps a function with policy (`retries`, `retry_delay_seconds`, `timeout`, `save_payloads`, `auto_resolve`, `name`);
+  calling it returns a fresh lazy `FlowNode` handle and never executes the body or returns a value. Outside a graph the handle
+  is a detached root; inside an active graph it registers and returns one occurrence. `.submit()` is a compatibility alias
+  that requires an active graph and returns that occurrence.
 - `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier;
   public members are `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes`.
 - `FlowNode` is one occurrence by identity (`name`, `path`, `instance`), with `params`, `policy`, `auto_resolve`, `value`, `provisional`, `dependents`, and `result` (reading the flow-private bridge completion during a run).
@@ -32,14 +33,17 @@ The public types and operations sit over the futures library; the seven-name sur
   returned public `Evaluation` through a flow-private completion bridge (mirrored via
   `Evaluation.add_done_callback`) for values, errors, cancellation, and cause resolution; the executor run loop
   waits on completion-condition changes, and cancellation notifies that condition.
-- `construct(node, *args, plan=None, **kwargs)` runs the root body when `plan` is `None`, or loads and validates a
-  `flow-plan/3` document and applies its scope and settings; it validates the declared graph with the public
-  `validate` helper and `FlowNode.argument_deps()` before returning. `resolve(graph, node=None)` validates the graph
-  and runs the `auto_resolve` frontier or one node's prerequisite closure with no log, recursively resolving unvalued
-  or stale argument dependencies first; `enable_auto_resolve` marks one node;
+- `construct(node, *args, plan=None, **kwargs)` returns a validated graph. A lazy `FlowNode` root yields a root-only graph
+  when `auto_resolve=False` and expands the root body when `auto_resolve=True`; a bare `@node` function called with arguments
+  remains the compatibility path that expands the root body. With `plan=`, it loads and validates a `flow-plan/3` document
+  and applies its scope and settings. It validates the declared graph with the public `validate` helper and
+  `FlowNode.argument_deps()` before returning. `resolve(graph, node=None)` validates the graph and runs the
+  `auto_resolve` frontier or expands/materializes one node's lazy children, settling returned handles one level at a time,
+  with no log, recursively resolving unvalued or stale argument dependencies first; `enable_auto_resolve` marks one node;
   `override`/`reset_overrides` target one identity (or root) and invalidate the subtree; `export_plan` writes or returns the
-  document; `run(graph, *, cancel=None)` validates the graph, executes everything, ignores `auto_resolve`, clears
-  provisional values, and writes a complete log. A declared cycle raises `CycleError` before any node executes.
+  document; `run(graph, *, cancel=None)` validates the graph, evaluates lazily as bodies register child handles, ignores
+  `auto_resolve`, clears provisional values, and writes a complete log. A declared cycle raises `CycleError` before the
+  declared nodes are evaluated.
 - `Run` carries `result`, `run_id`, `node`, `status` (`ok`/`error`/`cancelled`), `log`, `duration_ms`, `attempt`, `started`, `ended`,
   `error`, and `failed_nodes`; `result` is the root's actual final value after returned work resolves; failure raises the
   node's exception with `.run` attached, and cancellation returns `status="cancelled"` without raising.

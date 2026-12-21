@@ -16,19 +16,20 @@ without it, a green suite is mistaken for evidence that the changed behaviour is
 
 ---
 
-The package suite is `packages/flow/tests/`. The current snapshot is **258 tests** (234 outside
+The package suite is `packages/flow/tests/`. The current snapshot is **306 tests** (282 outside
 the 24 example tests in `test_examples.py`); refresh the number with
 `pytest packages/flow --collect-only -q` in the workspace virtualenv. The committed e2e golden
 fixture guard is active.
 
 - `test_exports.py` pins the seven-name public surface and the removed old names, and proves `RunLog` has no comparison member.
-- `test_node.py` proves decoration, inline execution, retry, timeout, submit semantics, blocking/iteration guards, plain-future return and dependency, metadata, and pickling.
+- `test_node.py` proves decoration, lazy handle calls, run-time policy execution, retry, timeout, submit semantics, blocking/iteration guards, plain-future return and dependency, metadata, and pickling.
+- `test_lazy_graph.py` proves lazy calls return fresh detached handles, root-only versus expanded `construct` by `auto_resolve`, `resolve` expanding/materializing children and settling returned handles one level at a time, and lazy `run` including gather and process paths.
 - `test_run.py` proves run identity, log records, drain, failures and skipped records, policy values/sources, owned/caller pools, concurrency bounds, fixed-clock reference mode, provisional clearing, and fixed-path exclusivity.
 - `test_nested.py` proves nesting, gather shapes, returned containers of nodes, composite failure/timeout, pending-subtree drain, and fixed-clock determinism.
 - `test_options.py` proves `FlowExecutor` keywords, defaults, validation, and disabled logging.
 - `test_runlog.py` proves serialization policy, writer thread safety, schema 4, abandon, and reference mode.
 - `test_runlog_tools.py` proves reading-toolkit selection, summarize, and real-run logs.
-- `test_process_pool.py` proves process-backed attempts, one child per attempt, retry records, dependency skips, direct call in child, timeout child kill, crash handling, and process-worker submit rejection.
+- `test_process_pool.py` proves process-backed attempts, one child per attempt, retry records, dependency skips, plain helper call in child, timeout child kill, crash handling, and process-worker node-call/submit rejection.
 - `test_process_failure.py` proves worker death, unpicklable exception transport, child kill, parent-written timeout record, and complete `run_end`.
 - `test_acceptance.py` proves the benchmark campaign end to end.
 - `test_hardening.py` proves serialization corner cases, iterative retries, strict JSON, fire-and-forget `failed_nodes`, gather mapping/tuple shapes, unbound future failure, and the generic guard hook.

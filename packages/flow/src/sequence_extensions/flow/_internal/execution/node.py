@@ -13,7 +13,6 @@ import threading
 from ..config.context import Context
 from ..config.options import UNSET, OptionChecks
 from ..planning.resolution import NodeResolver
-from .direct import Direct
 
 ALIAS_LOCK = threading.Lock()
 ALIAS_COUNTERS: dict[str, itertools.count] = {}
@@ -97,7 +96,7 @@ rebuild_node_function = NodePickling.rebuild_node_function
 
 
 class NodeFunction:
-    """The callable ``@node`` returns, with ``.submit()`` for graph work."""
+    """The callable ``@node`` returns: one lazy ``FlowNode`` per call."""
 
     is_node_function = True
 
@@ -145,16 +144,32 @@ class NodeFunction:
         return NodePickling.reduce_node_function(self)
 
     def __call__(self, *args, **kwargs):
-        return Direct.run_direct_node(self, args, kwargs)
+        """Return a fresh lazy ``FlowNode`` handle; the body never runs here.
+
+        Outside an active graph the handle is a detached root that can seed
+        ``FlowExecutor.construct``.  Inside a node body it registers one
+        occurrence in the active graph and returns that handle.
+        """
+        if Context.in_process_worker():
+            raise RuntimeError(
+                "node calls inside a process worker are not supported: build the "
+                "process-mode graph in the parent process"
+            )
+        ctx = Context.current_context()
+        if ctx is None or ctx.graph is None:
+            return NodeResolver.build_root_node(self, args, kwargs)
+        node = NodeResolver.submit_node(ctx.graph, self, args, kwargs, ctx)
+        ctx.executor.on_submitted(node, ctx)
+        return node
 
     def submit(self, *args, **kwargs):
-        """Add a node occurrence to the current flow graph."""
-        ctx = Context.current_context()
+        """Compatibility alias: add a node occurrence to the current flow graph."""
         if Context.in_process_worker():
             raise RuntimeError(
                 "node.submit() inside a process worker is not supported: build the "
                 "process-mode graph in the parent process"
             )
+        ctx = Context.current_context()
         if ctx is None or ctx.graph is None:
             raise RuntimeError(
                 "node.submit() requires an active flow graph: construct or run a flow first"

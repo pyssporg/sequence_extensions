@@ -9,8 +9,9 @@ layer order, the one-way rule, and cross-package facts live in the repository ar
 
 **Interface, architecture, package.** Import from `sequence_extensions.flow`; `__all__` is exactly those seven names, with no console entry
 point. The full per-symbol list is `packages/flow/docs/reference.md`; the `flow-plan/3` schema belongs to `sequence_extensions.schemas`. One node
-primitive over the futures library: `@node` wraps a plain function with retry, backoff, timeout, and `auto_resolve` policy plus `.submit()`; node
-arguments are dependency edges; `FlowExecutor` serves a mutable `FlowGraph` with one pool and one log. The run log is the executed truth of a
+primitive over the futures library: `@node` wraps a plain function with retry, backoff, timeout, and `auto_resolve` policy; calling it
+returns a lazy `FlowNode` handle (`.submit()` remains a compatibility alias) and node handles passed as arguments are dependency edges;
+`FlowExecutor` serves a mutable `FlowGraph` with one pool and one log, expanding and evaluating it lazily on resolve/run. The run log is the executed truth of a
 run; export produces the `flow-plan/3` wire contract. Detail: Flow engine — graph value, executor service, and the run log `INFO-011`, Node body
 and future consumption `INFO-015`, Flow-plan/3 is the wire contract `INFO-049`, Engine internal components `INFO-054`, Flow policy and parameters
 `INFO-058`, Flow run semantics and the run log `INFO-059`. Source `packages/flow/src/sequence_extensions/flow/` (execution, planning, recording,

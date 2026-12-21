@@ -21,11 +21,11 @@ An engineer authors a sweep campaign as ordinary Python: discovering cases, simu
 
 **The goal** is a module as workflow and functions as actions, with no schema, registry, or XML, and every step runnable alone outside any campaign.
 
-**The observable outcome** is that the engineer discovers cases, simulates each, and aggregates one verdict in ordinary Python functions, calls, and returns; running the campaign returns its own result and leaves the run's record; a function used alone still returns its value and leaves no record; an impossible policy choice is rejected before any run starts, naming the choice. The campaign is Python; external workflow descriptions are outside this capability.
+**The observable outcome** is that the engineer discovers cases, simulates each, and aggregates one verdict in ordinary Python functions, calls, and returns; running the campaign returns its own result and leaves the run's record; a node function called alone yields a lazy handle and running it through the executor returns its value, leaving no record when logging is off; an impossible policy choice is rejected before any run starts, naming the choice. The campaign is Python; external workflow descriptions are outside this capability.
 
 1. Cases are discovered, simulated, and aggregated into one verdict in ordinary Python functions, calls, and returns, with no schema, registry, or XML.
 2. Running the campaign returns its own result and leaves the run's complete record.
-3. A step function used alone still returns its value and leaves no record.
+3. A step function called alone yields a lazy handle, and running it through the executor returns its value and leaves no record when logging is off.
 4. An impossible policy choice is rejected before any run starts, naming the choice.
 5. The campaign is Python; a schema, registry, or XML form is out of scope.
 

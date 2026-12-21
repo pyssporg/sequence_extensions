@@ -64,7 +64,17 @@ def _burn(n):
 
 @node(retries=0)
 def _child_direct(x):
-    return _plain(x) * 2
+    return _double_value(x) * 2
+
+
+@node(retries=0)
+def _calls_inside(x):
+    return _plain(x)
+
+
+@node(retries=0)
+def _parent_of_calls(x):
+    return _calls_inside.submit(x)
 
 
 @node(retries=0)
@@ -224,6 +234,10 @@ def test_submit_and_run_inside_process_worker_are_rejected(tmp_path):
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
         with pytest.raises(RuntimeError, match="process worker"):
             flow.run(flow.construct(root))
+
+    with FlowExecutor(process_workers=1, log=None) as flow:
+        with pytest.raises(RuntimeError, match="process worker"):
+            flow.run(flow.construct(_parent_of_calls, 2))
 
 
 @node(retries=0)

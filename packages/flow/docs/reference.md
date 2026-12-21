@@ -38,21 +38,28 @@ def evaluate(sim: dict, tolerance: float) -> dict: ...
 @node
 def campaign(cases_dir: Path, tolerance: float = 0.5) -> list:
     cases = sorted(cases_dir.glob("*.csv"))
-    sims = [simulate.submit(c) for c in cases]
-    evals = [evaluate.submit(s, tolerance) for s in sims]
+    sims = [simulate(c) for c in cases]
+    evals = [evaluate(s, tolerance) for s in sims]
     return gather(evals)
 
 
 with FlowExecutor(max_workers=8, log="runs") as flow:
-    graph = flow.construct(campaign, Path("cases"), 0.5)
+    graph = flow.construct(campaign(Path("cases"), 0.5))
     run = flow.run(graph)
 ```
 
-`construct` runs the root body to build the graph and validates its declared
-graph with the public `validate` helper, raising `CycleError` on a cycle before any
-node executes; `resolve` and `run` also validate the graph at entry. `resolve`
-opens declared cheap steps for inspection; `run` executes everything, clears
-provisional values, and writes a complete JSON-lines log. Futures passed as
+A node call returns a fresh lazy `FlowNode` handle and never runs the body or
+returns a value; outside a graph it is a detached root, and inside an active
+graph it registers one occurrence. `construct(handle)` with a lazy root yields a
+root-only graph when the root's `auto_resolve` is `False` and expands the root
+body when it is `True`; `construct(campaign, args...)` over a bare `@node`
+function remains the compatibility path and expands the root body eagerly. Each
+`construct` validates the declared graph with the public `validate` helper,
+raising `CycleError` on a declared cycle before the declared nodes are evaluated;
+`resolve` and `run` also validate the graph at entry. `resolve` expands and materializes lazy children and
+settles returned handles one level at a time, or resolves the `auto_resolve`
+frontier; `run` evaluates lazily as bodies register child handles, clears
+provisional values, and writes a complete JSON-lines log. Node handles passed as
 arguments are dependency edges; `gather(value)` resolves the node handles inside
 a container and preserves its shape. A node may return a value, a node handle,
 a `RecursiveFuture` or plain `Future`, or a container of handles. Each `FlowNode`
@@ -88,21 +95,22 @@ The decorator accepts `@node` or `@node(...)`; its keywords are `retries`,
 
 An omitted `retries`, `retry_delay_seconds`, `timeout`, or `save_payloads` stays
 unset on the node and resolves to the effective default with policy source
-`builtin`; an explicit keyword is recorded with source `node`. `@node` returns a readable
-callable with `.submit(...)`. A plain call runs inline in the caller thread;
-`.submit(...)` creates a `FlowNode` occurrence in the current graph. Each node
-occurrence owns one persistent `RecursiveFuture(..., process=..., timeout=...,
-retries=..., retry_delay=..., on_attempt=..., guard=...)`, reused across
+`builtin`; an explicit keyword is recorded with source `node`. `@node` returns a
+`NodeFunction` whose call returns a fresh lazy `FlowNode` handle and never runs
+the body or returns a value: outside a graph the handle is a detached root, and
+inside an active graph it registers and returns one occurrence. `.submit(...)` is
+a compatibility alias that requires an active graph; bare calls inside a process
+worker are rejected. Each node occurrence owns one persistent
+`RecursiveFuture(..., process=..., timeout=..., retries=..., retry_delay=...,
+on_attempt=..., guard=...)`, reused across
 `run`/`resolve` passes and rebuilt only when its function, process flag, or
 effective policy changes; `process=True` dispatches through the child-process
 attempt engine. Graph evaluation (`run`/`resolve`) submits each node's persistent
 `RecursiveFuture` to `RecursivePool.submit` and
 observes the returned public `Evaluation` through a flow-private completion bridge
 (mirrored with `add_done_callback`) for values, errors, cancellation, and
-`Run.result`; returned work resolves there. Direct plain calls use public
-`RecursiveFuture.run()` and `.result()`, then resolve returned `RecursiveFuture`/plain
-`Future` chains inline to their final values (a cyclic chain raises `RuntimeError`).
-Returned-work timeout watches the node's bridge completion and cancels the returned
+`Run.result`; returned work resolves there. Returned-work timeout watches the
+node's bridge completion and cancels the returned
 future and completion on expiry, and a returned future's failure cause comes from
 public `RecursiveFuture.failure_origin`. A blocking `.result()` on an incomplete node inside a
 node body raises with guidance instead of deadlocking.
@@ -140,13 +148,13 @@ in; the executor never stores it.
 
 | Operation | Contract |
 | --- | --- |
-| `construct(node, *args, plan=None, **kwargs)` | Run the root body and return a `FlowGraph`; validate its declared graph via the public `validate` helper and raise `CycleError` on a cycle. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, and apply its scope and settings. |
-| `resolve(graph, node=None)` | Validate the graph, then run the `auto_resolve` frontier or one node's prerequisite closure (recursively resolving unvalued or stale argument dependencies before the target). Updates `value`/`provisional` in place, recomputes after fan-out, writes no run log. |
+| `construct(node, *args, plan=None, **kwargs)` | Return a `FlowGraph` and validate its declared graph via the public `validate` helper, raising `CycleError` on a cycle. A lazy `FlowNode` root yields a root-only graph when `auto_resolve=False` and expands the root body when `auto_resolve=True`; a bare `@node` function with arguments remains the compatibility path that runs the root body eagerly. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, and apply its scope and settings. |
+| `resolve(graph, node=None)` | Validate the graph, then run the `auto_resolve` frontier or resolve one node: expanding/materializing lazy children and settling returned handles one level at a time, recursively resolving unvalued or stale argument dependencies before the target. Updates `value`/`provisional` in place, recomputes after fan-out, writes no run log. |
 | `enable_auto_resolve(graph, node)` | Mark only that node for inspection resolution. |
 | `override(graph, node, *, params=None, policy=None, auto_resolve=None)` | Target one node by identity (or the root with `node=None`); refuse a bare name and any read-only parameter with its reason; validate `auto_resolve` as a boolean (`auto_resolve must be true or false`) and set that occurrence's flag; invalidate that node and its descendants when parameters or policy change. Policy keys are `retries`, `retry_delay_seconds`, `timeout`, `save_payloads`. |
 | `reset_overrides(graph, node)` | Restore declared/base parameters and policy, invalidating the same subtree. |
 | `export_plan(graph, path=None, *, values=False)` | Return (and optionally write) a `flow-plan/3` graph document. Default omits per-node parameter values; `values=True` keeps bound values. |
-| `run(graph, *, cancel=None)` | Validate the graph, execute everything, ignore `auto_resolve`, clear provisional values, write a complete log. `Run.result` is the root's actual final value after returned work resolves. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
+| `run(graph, *, cancel=None)` | Validate the graph, evaluate lazily as bodies register child handles, execute everything, ignore `auto_resolve`, clear provisional values, write a complete log. `Run.result` is the root's actual final value after returned work resolves. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
 
 Policy precedence is explicit code override (`override(policy=...)`), then
 plan policy, then an `@node` keyword, then the built-in default, applied field
@@ -285,6 +293,6 @@ the run log, and identity. Node aliases are per module so module-level nodes
 pickle. A timed-out child is killed and the parent writes the `timeout` record;
 the child's surviving attempt record replays before `run_end`. The root body
 runs on the driver, so process-mode fan-out is built in the parent process;
-`node.submit()` and returning a live future inside a process worker are
-rejected. Scripts using process mode need an `if __name__ == "__main__":`
-guard.
+node calls (bare or `.submit()`) and returning a live future inside a process
+worker are rejected. Scripts using process mode need an
+`if __name__ == "__main__":` guard.

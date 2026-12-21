@@ -128,6 +128,8 @@ class FlowNode:
         self._future = None
         self._future_config = None
         self._active_pass = None
+        self._pending_result = None
+        self._pending_result_set = False
         if function is not None or kind == "gather":
             self._configure_initial_future()
 
@@ -291,12 +293,16 @@ class FlowNode:
         self._provisional = bool(provisional)
         self._error = None
         self._needs_rebuild = False
+        self._pending_result = None
+        self._pending_result_set = False
 
     def clear_value(self):
         self._value = None
         self._has_value = False
         self._provisional = False
         self._error = None
+        self._pending_result = None
+        self._pending_result_set = False
 
 
 class FlowGraph:
