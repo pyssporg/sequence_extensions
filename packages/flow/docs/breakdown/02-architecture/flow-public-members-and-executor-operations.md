@@ -3,7 +3,7 @@ id: INFO-061
 type: info
 title: Flow public members and executor operations
 summary: Public members of FlowGraph, FlowNode, FlowExecutor, Run, and gather, plus construct, resolve, override, export, and run
-date: 2026-12-15
+date: 2026-12-21
 status: current
 ---
 
@@ -26,11 +26,12 @@ The public types and operations sit over the futures library; the seven-name sur
   public members are `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes`.
 - `FlowNode` is one occurrence by identity (`name`, `path`, `instance`), with `params`, `policy`, `auto_resolve`, `value`, `provisional`, `dependents`, and `result` (reading the flow-private bridge completion during a run).
 - `FlowExecutor` owns the default pool, operations, and cancellation contract; `pool=` or `process_workers=`
-  select execution, and a caller-owned pool is never closed. It submits each node's `RecursiveFuture` through
-  `RecursivePool.submit` and observes the returned public `Evaluation` through a flow-private completion bridge
-  (mirrored via `Evaluation.add_done_callback`) for values, errors, cancellation, and cause resolution; the executor
-  run loop waits on completion-condition changes, and cancellation notifies that
-  condition.
+  select execution, and a caller-owned pool is never closed. Each node occurrence owns one persistent
+  `RecursiveFuture`, reused across resolve/run passes and rebuilt only when its function, process flag, or
+  effective policy changes; the executor submits that future through `RecursivePool.submit` and observes the
+  returned public `Evaluation` through a flow-private completion bridge (mirrored via
+  `Evaluation.add_done_callback`) for values, errors, cancellation, and cause resolution; the executor run loop
+  waits on completion-condition changes, and cancellation notifies that condition.
 - `construct(node, *args, plan=None, **kwargs)` runs the root body when `plan` is `None`, or loads and validates a
   `flow-plan/3` document and applies its scope and settings; it validates the declared graph with the public
   `validate` helper and `FlowNode.argument_deps()` before returning. `resolve(graph, node=None)` validates the graph
@@ -42,8 +43,11 @@ The public types and operations sit over the futures library; the seven-name sur
 - `Run` carries `result`, `run_id`, `node`, `status` (`ok`/`error`/`cancelled`), `log`, `duration_ms`, `attempt`, `started`, `ended`,
   `error`, and `failed_nodes`; `result` is the root's actual final value after returned work resolves; failure raises the
   node's exception with `.run` attached, and cancellation returns `status="cancelled"` without raising.
-- `gather(value)` resolves node handles inside a container and preserves its shape; it requires an active graph.
-- Node attempts execute through `RecursiveFuture(..., process=..., timeout=..., retries=..., retry_delay=..., on_attempt=..., guard=...)`.
+- `gather(value)` resolves node handles inside a container and preserves its shape; it creates a future-backed
+  gather node with template and dependency metadata, requires an active graph, and stays transparent in plans
+  (`kind: "gather"`, empty `params`) and run logs (no node records).
+- Node occurrences build persistent `RecursiveFuture(..., process=..., timeout=..., retries=..., retry_delay=...,
+  on_attempt=..., guard=...)` instances; gather uses `AttemptExecution.collect_unwrapped` with `process=False`.
   The futures library owns retry, backoff, timeout, process kill, attempt callbacks, and the public surfaces flow calls
   (`run()`/`result()`, `failure_origin`, `validate`, `RecursivePool.submit` returning an `Evaluation` with `done`/`cancelled`/
   `result`/`exception`/`add_done_callback`/`cancel`); flow owns identity, policy precedence, DAG scheduling, the run log,

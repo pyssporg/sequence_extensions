@@ -1,0 +1,149 @@
+"""Persistent node-owned futures, fresh runs, rebuild rules, and gather futures."""
+
+from __future__ import annotations
+
+from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
+from sequence_extensions.flow._internal.config.context import Context
+from sequence_extensions.flow._internal.execution.attempt import AttemptExecution
+from sequence_extensions.futures import RecursiveFuture
+
+
+@node
+def _process_leaf():
+    return 5
+
+
+@node
+def _process_root():
+    return _process_leaf.submit()
+
+
+def test_each_occurrence_owns_reused_persistent_future_and_identity():
+    seen = []
+
+    @node
+    def leaf(x):
+        ctx = Context.current_context()
+        current = Context.current_node()
+        seen.append(ctx.pass_obj.futures[current] is current._future)
+        return x * 2
+
+    @node
+    def root():
+        first = leaf.submit(1)
+        return gather([first])
+
+    with FlowExecutor(log=None) as flow:
+        graph = flow.construct(root)
+        nodes = list(graph.nodes)
+        futures = {item: item._future for item in nodes}
+        identities = {item: item.identity_key() for item in nodes}
+        assert all(isinstance(item._future, RecursiveFuture) for item in nodes)
+        for item in nodes:
+            if item._kind == "node":
+                assert getattr(item._future.function, "__self__", None) is item
+
+        leaf_node = graph.find("leaf")
+        flow.resolve(graph, leaf_node)
+        assert leaf_node._future is futures[leaf_node]
+        assert flow.run(graph).result == [2]
+        assert flow.run(graph).result == [2]
+        assert all(item._future is futures[item] for item in nodes)
+        assert {item: item.identity_key() for item in nodes} == identities
+    assert seen == [True, True, True]
+    assert all(
+        isinstance(name, str)
+        and isinstance(path, tuple)
+        and all(isinstance(part, str) for part in path)
+        and isinstance(instance, int)
+        for name, path, instance in identities.values()
+    )
+
+
+def test_run_clears_persistent_future_outcome_and_recomputes():
+    calls = []
+
+    @node
+    def tick():
+        calls.append(len(calls) + 1)
+        return calls[-1]
+
+    @node
+    def campaign():
+        return tick.submit()
+
+    with FlowExecutor(log=None) as flow:
+        graph = flow.construct(campaign)
+        tick_node = graph.find("tick")
+        future = tick_node._future
+        assert flow.run(graph).result == 1
+        assert future.done()
+        assert flow.run(graph).result == 2
+        assert tick_node._future is future and future.done()
+    assert calls == [1, 2]
+
+
+def test_future_rebuilt_only_on_policy_or_process_changes():
+    @node
+    def leaf():
+        return 5
+
+    @node
+    def root():
+        return leaf.submit()
+
+    with FlowExecutor(log=None) as flow:
+        graph = flow.construct(root)
+        leaf_node = graph.find("leaf")
+        initial = leaf_node._future
+        assert flow.run(graph).result == 5
+        assert leaf_node._future is initial
+
+        flow.override(graph, leaf_node, policy={"retries": 2})
+        assert leaf_node._future.done() is False
+        assert flow.run(graph).result == 5
+        rebuilt = leaf_node._future
+        assert rebuilt is not initial
+        assert flow.run(graph).result == 5
+        assert leaf_node._future is rebuilt
+
+    with FlowExecutor(process_workers=1, log=None) as flow:
+        graph = flow.construct(_process_root)
+        process_leaf = graph.find("_process_leaf")
+        process_initial = process_leaf._future
+        assert flow.run(graph).result == 5
+        process_future = process_leaf._future
+        assert process_future is not process_initial
+        assert flow.run(graph).result == 5
+        assert process_leaf._future is process_future
+
+
+def test_gather_is_a_normal_future_backed_node(tmp_path):
+    @node
+    def leaf(x):
+        return x * 2
+
+    @node
+    def root():
+        first = leaf.submit(1)
+        return gather({"pair": (first, leaf.submit(2)), "dup": [first, first]})
+
+    with FlowExecutor(log=tmp_path) as flow:
+        graph = flow.construct(root)
+        plan = flow.export_plan(graph)
+        gather_node = next(item for item in graph.nodes if item._kind == "gather")
+        future = gather_node._future
+        assert isinstance(future, RecursiveFuture)
+        assert future.function is AttemptExecution.collect_unwrapped
+        entry = next(item for item in plan["nodes"] if item["kind"] == "gather")
+        assert entry["name"] == "gather" and entry["params"] == []
+
+        run = flow.run(graph)
+        assert gather_node._future is future
+        arguments = future.arguments
+        assert arguments[0] == gather_node._gather_template
+        assert len(arguments) == 1 + len(gather_node._gather_deps)
+
+    assert run.result == {"pair": (2, 4), "dup": [2, 2]}
+    records = RunLog.records(run.log)
+    assert all(record.get("node") != "gather" for record in records)

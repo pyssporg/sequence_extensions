@@ -125,6 +125,11 @@ class FlowNode:
         self._runtime_param_values = {}
         self._gather_template = None
         self._gather_deps = []
+        self._future = None
+        self._future_config = None
+        self._active_pass = None
+        if function is not None or kind == "gather":
+            self._configure_initial_future()
 
     def __repr__(self):
         return (
@@ -232,6 +237,23 @@ class FlowNode:
 
     def effective_policy(self):
         return NodePolicy.effective(self)
+
+    def _configure_initial_future(self):
+        from .execution.node_future import NodeFuture
+
+        return NodeFuture.build(self, process=False)
+
+    def _execute_future_body(self, *args, **kwargs):
+        pass_ = self._active_pass
+        if pass_ is None:
+            raise RuntimeError(f"node {self.name!r} has no active execution pass")
+        return pass_.run_node_body(self, args, kwargs)
+
+    def _record_future_attempt(self, attempt, status, error, duration):
+        pass_ = self._active_pass
+        if pass_ is None:
+            return
+        pass_.on_future_attempt(self, attempt, status, error, duration)
 
     def _spec(self, name):
         for spec in self._specs:
@@ -375,11 +397,18 @@ class FlowGraph:
                     reverse[ref].append(node)
         return reverse
 
+    @staticmethod
+    def _clear_future_state(node):
+        future = getattr(node, "_future", None)
+        if future is not None:
+            future.clear_state()
+
     def invalidate(self, node, *, rebuild):
         reverse = self.reverse_dependents()
         node.clear_value()
         node._needs_rebuild = bool(rebuild)
         node._return_refs = []
+        FlowGraph._clear_future_state(node)
         stack = [node]
         seen = {node}
         while stack:
@@ -389,6 +418,7 @@ class FlowGraph:
                     continue
                 seen.add(dependent)
                 dependent.clear_value()
+                FlowGraph._clear_future_state(dependent)
                 stack.append(dependent)
 
     def prune_descendants(self, node):

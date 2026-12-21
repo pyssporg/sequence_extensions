@@ -3,7 +3,7 @@ id: INFO-059
 type: info
 title: Flow run semantics and the run log
 summary: Cancellation and failure semantics, run-log record kinds, strict serialization, process mode, log reading, and accepted limits
-date: 2026-12-15
+date: 2026-12-21
 status: current
 ---
 
@@ -22,12 +22,18 @@ in (Flow engine — graph value, executor service, and the run log) `INFO-011`.
 
 - `fixed_clock` reference mode buffers records and flushes at close in canonical order with pinned id,
   timing, and worker; a fixed path is exclusive across threads and POSIX processes.
-- `run` clears provisional values and recomputes every node; inspection values are never reused.
-- `run` and `resolve` submit each node's `RecursiveFuture` through `RecursivePool.submit` and observe the returned public
-  `Evaluation` through a flow-private completion bridge mirrored via `add_done_callback`; returned handles and futures
-  resolve through the bridge completion, and `Run.result` (with the root `FlowNode.value` and `run_end.result`) is the
-  actual final value. The bridge/tracker is the single completion source; the executor run loop waits on completion
-  condition changes.
+- `run` clears provisional values and each node's persistent-future state, then recomputes every node on the
+  persistent futures owned by its occurrences; inspection values are never reused.
+- Each `FlowNode` occurrence owns one persistent `RecursiveFuture`, built at construction and reused across
+  `resolve`/`run` passes; a pass rebuilds it only when its kind, function, process flag, or effective policy
+  changes, and otherwise refreshes its arguments with the current resolved call. `run` and `resolve` submit that
+  future through `RecursivePool.submit` and observe the returned public `Evaluation` through a flow-private
+  completion bridge mirrored via `add_done_callback`; returned handles and futures resolve through the bridge
+  completion, and `Run.result` (with the root `FlowNode.value` and `run_end.result`) is the actual final value.
+  The bridge/tracker is the single completion source; the executor run loop waits on completion condition changes.
+- `gather` is a normal future-backed node with template and dependency metadata: its persistent future runs
+  `AttemptExecution.collect_unwrapped` with `process=False`, and it stays transparent in plans (`kind: "gather"`,
+  empty `params`) and the run log (no node records; its dependencies are attributed to the consuming node).
 - Failures record a `skipped` row with `reason` `dependency failed` naming the nearest failed dependency; flow resolves
   FlowNode/gather/final_errors causes in `Finalize.dependency_error_for_node` from each node's bridge completion
   and reads a returned future's failure cause from public `RecursiveFuture.failure_origin`, while run-cancelled
@@ -38,8 +44,8 @@ in (Flow engine — graph value, executor service, and the run log) `INFO-011`.
   row with `TimeoutError`.
 - Cancellation uses a caller-owned `threading.Event`; pending work is skipped, running bodies are not
   preempted in thread mode, child processes stop through `RecursiveFuture.cancel()`, cancellation cancels each node's
-  `RecursiveFuture`, its returned futures, and its bridge completion, notifies the completion condition, late results stay
-  out of the log, and the run record ends `cancelled` without raising.
+  persistent `RecursiveFuture`, its returned futures, and its bridge completion, notifies the completion condition,
+  late results stay out of the log, and the run record ends `cancelled` without raising.
 - `blocked_frontier` pairs stopped nodes with unresolved dependencies; `dependents` is the forward complement over argument edges.
 - Run-log records (schema 4) are `run_start`, one `node` record per attempt (`ok`, `error`, `timeout`, `cancelled`, or
   `skipped` at attempt 0), and `run_end`; a node record carries path, instance, attempt, parent attempt, dependencies, effective policy with sources (including `save_payloads`), inputs, timing, worker, and result/error.

@@ -3,7 +3,7 @@ id: INFO-015
 type: info
 title: Node body and future consumption
 summary: A node body cannot consume a pending future in place — no mid-body await, no .result(), no iteration — so a fan-out list is concrete inside the body and the supported fan-out hands the producer's node to a fan-out node
-date: 2026-12-10
+date: 2026-12-21
 status: current
 ---
 
@@ -21,8 +21,8 @@ returned handle, future, or container becomes the node's returned work resolved 
 completion future, with no mid-body await. A body receives resolved arguments,
 may submit, and cannot read a pending node's value in place, a deliberate contract, not a missing feature. `.result()` on an
 incomplete node in a body raises guidance instead of deadlocking (the `RecursiveFuture` guard hook enforces this); it cannot
-iterate a node handle either, so fan-out width is fixed when the body runs. `gather` resolves handles inside a value,
-preserving its shape, so fan-in stays future-first.
+iterate a node handle either, so fan-out width is fixed when the body runs. `gather` creates a future-backed node
+that resolves handles inside a value, preserving its shape, so fan-in stays future-first.
 
 The supported fan-out shape produces the list in its own node and hands that node's handle to a separate
 fan-out node as an argument; the list resolves before the fan-out body runs, and `gather` fans back in:

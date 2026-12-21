@@ -55,11 +55,15 @@ opens declared cheap steps for inspection; `run` executes everything, clears
 provisional values, and writes a complete JSON-lines log. Futures passed as
 arguments are dependency edges; `gather(value)` resolves the node handles inside
 a container and preserves its shape. A node may return a value, a node handle,
-a `RecursiveFuture` or plain `Future`, or a container of handles. During `run` and
-`resolve`, flow submits each node's `RecursiveFuture` through `RecursivePool.submit`
-and tracks it through a flow-private completion bridge that mirrors the pool's
-public `Evaluation` via `add_done_callback`: returned handles and futures resolve
-recursively to the final value, so `Run.result` is the actual final value.
+a `RecursiveFuture` or plain `Future`, or a container of handles. Each `FlowNode`
+occurrence owns one persistent `RecursiveFuture`, built at construction and
+reused by `resolve` and `run` passes; it is rebuilt only when its kind, function,
+process flag, or effective policy changes, and its state is cleared when the node
+is invalidated or a run starts. During `run` and `resolve`, flow submits each
+node's persistent future through `RecursivePool.submit` and tracks it through a
+flow-private completion bridge that mirrors the pool's public `Evaluation` via
+`add_done_callback`: returned handles and futures resolve recursively to the final
+value, so `Run.result` is the actual final value.
 
 ## Public surface
 
@@ -86,11 +90,13 @@ An omitted `retries`, `retry_delay_seconds`, `timeout`, or `save_payloads` stays
 unset on the node and resolves to the effective default with policy source
 `builtin`; an explicit keyword is recorded with source `node`. `@node` returns a readable
 callable with `.submit(...)`. A plain call runs inline in the caller thread;
-`.submit(...)` creates a `FlowNode` occurrence in the current graph. Attempt
-execution uses `RecursiveFuture(..., process=..., timeout=..., retries=...,
-retry_delay=..., on_attempt=..., guard=...)`, with `process=True` dispatching
-through the child-process attempt engine (`process=True`). Graph evaluation
-(`run`/`resolve`) submits each node's `RecursiveFuture` to `RecursivePool.submit` and
+`.submit(...)` creates a `FlowNode` occurrence in the current graph. Each node
+occurrence owns one persistent `RecursiveFuture(..., process=..., timeout=...,
+retries=..., retry_delay=..., on_attempt=..., guard=...)`, reused across
+`run`/`resolve` passes and rebuilt only when its function, process flag, or
+effective policy changes; `process=True` dispatches through the child-process
+attempt engine. Graph evaluation (`run`/`resolve`) submits each node's persistent
+`RecursiveFuture` to `RecursivePool.submit` and
 observes the returned public `Evaluation` through a flow-private completion bridge
 (mirrored with `add_done_callback`) for values, errors, cancellation, and
 `Run.result`; returned work resolves there. Direct plain calls use public
@@ -124,10 +130,10 @@ instance: `pool`, `max_workers`, `process_workers`, `log`, `summary`,
 
 The executor is a context manager. It owns its default pool; a caller-supplied
 `pool=` is never settled by the executor. Graph evaluation goes through the
-pool's `submit` API: flow submits each node's `RecursiveFuture` and registers a
-flow-private completion bridge over the returned public `Evaluation` for values,
-errors, cancellation, and `failure_origin` cause resolution, so returned handles
-and futures resolve to the final value. Nodes are
+pool's `submit` API: flow submits each node's persistent `RecursiveFuture` and
+registers a flow-private completion bridge over the returned public `Evaluation`
+for values, errors, cancellation, and `failure_origin` cause resolution, so
+returned handles and futures resolve to the final value. Nodes are
 not claimed or bound, so a caller-owned pool can serve several runs and pools may
 submit the same graph without ownership errors. The graph is mutable state passed
 in; the executor never stores it.
@@ -173,8 +179,11 @@ guard error with guidance. `auto_resolve` is a writable boolean property.
 `gather(value)` returns a node handle for `value` with its futures replaced by
 results. Containers keep their shape at any depth (`list`, `tuple`, namedtuple,
 `set`, `frozenset`; any `Mapping` becomes a plain `dict`); dict keys are kept.
-A bare future resolves to a one-element list, any other iterable to a list.
-`gather` requires an active graph.
+A bare future resolves to a one-element list, any other iterable to a list. The
+gather node carries its template and dependency metadata and runs through the
+same persistent-future pass as other nodes (`AttemptExecution.collect_unwrapped`,
+`process=False`); plans show `kind: "gather"` with empty `params`, and run logs
+omit gather records. `gather` requires an active graph.
 
 ### `Run`
 
@@ -190,7 +199,8 @@ failures.
 
 `flow.export_plan(graph)` returns the graph document: schema marker, root input
 values, per-node entries (id, name, kind `node`/`gather`, path, instance,
-`auto_resolve`, policy, parameters), and edges. It carries no executor
+`auto_resolve`, policy, parameters), and edges; gather entries carry empty
+`params` and one edge per dependency. It carries no executor
 setting. The per-node `policy` object carries the retry, pause, and time-limit
 settings and the optional boolean `save_payloads` (default `false`), which
 `export_plan` includes; existing required policy fields are unchanged and the
@@ -230,7 +240,8 @@ One JSON-lines file per run (schema 4). Record kinds:
   `cancelled`, `cancelled (run failed)`, `dispatch failed`, `pending at run
   end`) and carries no policy or payload.
 - `run_end` — `status` (`ok` / `error` / `cancelled`), result or error, and
-  `failed_nodes` when non-empty.
+  `failed_nodes` when non-empty. Gather nodes produce no `node` records; their
+  dependencies are attributed to the consuming node.
 
 With policy `save_payloads` true, each executed node attempt writes a JSON
 sidecar file under `<run_id>.payloads/` beside the run log. The sidecar holds

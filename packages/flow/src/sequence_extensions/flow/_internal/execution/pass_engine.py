@@ -8,14 +8,14 @@ import time
 
 from sequence_extensions.futures import RecursiveFuture
 
-from ..config.context import Context
 from ..graph import FlowNode, GraphNodes
 from ..node_policy import NodePolicy
 from ..params import Params
 from .attempt import AttemptExecution, AttemptRecords, AttemptState
 from .bridge import _CompletionTracker
 from .gather import Gather
-from .process import ChildFailure, ProcessChild
+from .node_future import NodeFuture
+from .process import ChildFailure
 
 
 class Pending:
@@ -91,10 +91,61 @@ class Pass:
             future = self.futures.get(node)
             if future is not None:
                 return future
-            future = self.build_future(node)
+            policy, sources = NodePolicy.effective(node)
+            timeout = policy["timeout"]
+            retries = int(policy["retries"])
+            delay = float(policy["retry_delay_seconds"])
+            raw_args, raw_kwargs = Params.build_execution_call(node, self.resolve_dependency)
+            self.node_call_args[node] = (raw_args, raw_kwargs)
+            process = (
+                self.process_mode
+                and node is not self.graph._root
+                and node._kind != "gather"
+            )
+            call_args = raw_args
+            call_kwargs = raw_kwargs
+            if process:
+                header = self.process_header(node, policy, sources, timeout, retries, delay)
+                call_args = (header, *raw_args)
+            config = NodeFuture.config(node, process=process)
+            node._active_pass = self
+            if node._future is None or node._future_config != config:
+                future = NodeFuture.build(
+                    node,
+                    process=process,
+                    args=call_args,
+                    kwargs=call_kwargs,
+                )
+            else:
+                future = node._future
+                future.override_arguments(*call_args, **call_kwargs)
             self.futures[node] = future
             self._tracker.register(node, future)
             return future
+
+    def process_header(self, node, policy, sources, timeout, retries, delay):
+        ctx = self.ctx
+        return {
+            "node_fn": node._function,
+            "run_id": ctx.run_id,
+            "run_name": ctx.node_name,
+            "summary": bool(ctx.runlog is not None and ctx.runlog.summary),
+            "name": node.name,
+            "path": list(node.path),
+            "instance": node.instance,
+            "parent_attempt": node._parent_attempt,
+            "policy": {
+                "retries": retries,
+                "retry_delay_seconds": delay,
+                "timeout": None if timeout is None else float(timeout),
+                "save_payloads": bool(policy["save_payloads"]),
+            },
+            "policy_sources": dict(sources),
+            "dependencies": [
+                {"name": d.name, "path": list(d.path), "instance": d.instance}
+                for d in AttemptRecords.dependency_identities_for_log(node)
+            ],
+        }
 
     def future_for(self, node):
         with self._lock:
@@ -141,118 +192,28 @@ class Pass:
             self.cancel_node(node)
         self._tracker.notify()
 
-    def make_future(self, node, fn, args, kwargs, *, process, timeout, retries, delay):
-        future = RecursiveFuture(
-            fn,
-            *args,
-            process=process,
-            timeout=timeout,
-            retries=retries,
-            retry_delay=delay,
-            on_attempt=self._on_attempt(node),
-            guard=AttemptExecution.deadlock_guard,
-            **kwargs,
-        )
-        future.set_name(node.name)
-        return future
-
-    def build_future(self, node):
-        ctx = self.ctx
-        policy, sources = NodePolicy.effective(node)
-        timeout = policy["timeout"]
-        retries = int(policy["retries"])
-        delay = float(policy["retry_delay_seconds"])
-        raw_args, raw_kwargs = Params.build_execution_call(node, self.resolve_dependency)
-        self.node_call_args[node] = (raw_args, raw_kwargs)
-        if node._kind == "gather":
-
-            def gather_body(*args, **kwargs):
-                with Context.execution_scope(
-                    ctx=ctx,
-                    path=node.path,
-                    node=node,
-                    attempt=None,
-                    process_worker=False,
-                    in_body=True,
-                ):
-                    return AttemptExecution.collect_unwrapped(args[0], *args[1:])
-
-            return self.make_future(
-                node,
-                gather_body,
-                raw_args,
-                {},
-                process=False,
-                timeout=timeout,
-                retries=retries,
-                delay=delay,
-            )
-        process = self.process_mode and node is not self.graph._root
-        if process:
-            header = {
-                "node_fn": node._function,
-                "run_id": ctx.run_id,
-                "run_name": ctx.node_name,
-                "summary": bool(ctx.runlog is not None and ctx.runlog.summary),
-                "name": node.name,
-                "path": list(node.path),
-                "instance": node.instance,
-                "parent_attempt": node._parent_attempt,
-                "policy": {
-                    "retries": retries,
-                    "retry_delay_seconds": delay,
-                    "timeout": None if timeout is None else float(timeout),
-                    "save_payloads": bool(policy["save_payloads"]),
-                },
-                "policy_sources": dict(sources),
-                "dependencies": [
-                    {"name": d.name, "path": list(d.path), "instance": d.instance}
-                    for d in AttemptRecords.dependency_identities_for_log(node)
-                ],
-            }
-            return self.make_future(
-                node,
-                ProcessChild.run_child_attempt,
-                (header, *raw_args),
-                raw_kwargs,
-                process=True,
-                timeout=timeout,
-                retries=retries,
-                delay=delay,
-            )
+    def run_node_body(self, node, args, kwargs):
+        args, kwargs = AttemptExecution.unwrap_args(args, kwargs)
         states = self.attempt_states_for(node)
+        state = AttemptState.new_state(args, kwargs, states)
 
         def before():
             if node._needs_rebuild:
                 self.graph.prune_descendants(node)
                 node._needs_rebuild = False
 
-        def body(*args, **kwargs):
-            args, kwargs = AttemptExecution.unwrap_args(args, kwargs)
-            state = AttemptState.new_state(args, kwargs, states)
-            result = AttemptExecution.run_body(
-                ctx,
-                node,
-                state,
-                args,
-                kwargs,
-                process_worker=False,
-                before=before,
-            )
-            if self.mode == "run":
-                return self.convert_result_for_run(node, result, state)
-            return result
-
-        return self.make_future(
+        result = AttemptExecution.run_body(
+            self.ctx,
             node,
-            body,
-            raw_args,
-            raw_kwargs,
-            process=False,
-            timeout=timeout,
-            retries=retries,
-            delay=delay,
+            state,
+            args,
+            kwargs,
+            process_worker=False,
+            before=before,
         )
+        if self.mode == "run":
+            return self.convert_result_for_run(node, result, state)
+        return result
 
     def convert_result_for_run(self, node, result, state):
         refs = []
@@ -323,13 +284,10 @@ class Pass:
             pass
         timer.start()
 
-    def _on_attempt(self, node):
-        def callback(attempt, status, error, duration):
-            if self.mode != "run" or node._kind == "gather":
-                return
-            self.record_attempt(node, attempt, status, error, duration)
-
-        return callback
+    def on_future_attempt(self, node, attempt, status, error, duration):
+        if self.mode != "run" or node._kind == "gather":
+            return
+        self.record_attempt(node, attempt, status, error, duration)
 
     def state_for(self, node, attempt):
         states = self.states.get(node)

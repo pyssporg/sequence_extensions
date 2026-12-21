@@ -3,7 +3,7 @@ id: INFO-049
 type: info
 title: Flow-plan/3 is the wire contract
 summary: Engine owns the flow-plan/3 graph document schema; the plan document is the portable artifact crossing the engine's library border
-date: 2026-12-10
+date: 2026-12-21
 status: current
 ---
 
@@ -20,7 +20,8 @@ graph artifact crossing the engine's library border.
 
 The document carries `schema: "flow-plan/3"`, root input values in `parameters`,
 per-node entries (`id`, `name`, `kind`, `path`, `instance`, `auto_resolve`,
-`policy`, `params`), and `edges`. The per-node `policy` object carries the retry,
+`policy`, `params`), and `edges`; a gather entry carries `kind: "gather"` and
+empty `params`, with one edge per dependency. The per-node `policy` object carries the retry,
 pause, and time-limit settings and the optional boolean `save_payloads` (default
 `false`), which export includes; existing required policy fields are unchanged.
 No executor setting is carried; plan comparison is external. Per-node `value` fields are optional: the inspection

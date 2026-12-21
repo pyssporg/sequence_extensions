@@ -134,6 +134,9 @@ class RunSession(OperationSession):
         for node in graph.nodes:
             if node._has_value and node._provisional:
                 node.clear_value()
+            future = getattr(node, "_future", None)
+            if future is not None:
+                future.clear_state()
         self.run_id = Records.new_run_id(self.run_name, fixed=executor.fixed_clock)
         self.runlog = (
             RunLog(
