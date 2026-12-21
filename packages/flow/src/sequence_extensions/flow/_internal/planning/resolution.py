@@ -204,7 +204,7 @@ class NodeResolver:
         return dict(policy)
 
     @staticmethod
-    def override(graph, target, *, params=None, policy=None):
+    def override(graph, target, *, params=None, policy=None, auto_resolve=None):
         if params is not None:
             if not isinstance(params, dict):
                 raise ValueError(f"params must be a dict, got {params!r}")
@@ -224,6 +224,8 @@ class NodeResolver:
             if not isinstance(policy, dict):
                 raise ValueError(f"policy must be a dict, got {policy!r}")
             policy_override = NodeResolver.validate_policy_mapping(policy)
+        if auto_resolve is not None and not isinstance(auto_resolve, bool):
+            raise ValueError("auto_resolve must be true or false")
         if params:
             for name, value in params.items():
                 spec = target._spec(name)
@@ -232,6 +234,8 @@ class NodeResolver:
                 spec.overridden = True
         if policy_override:
             target._override_policy.update(policy_override)
+        if auto_resolve is not None:
+            target.auto_resolve = auto_resolve
         if params or policy_override:
             graph.invalidate(target, rebuild=True)
         return target

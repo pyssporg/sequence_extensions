@@ -9,7 +9,7 @@ The browser is presentation and a process boundary over the core; it does not ow
 | 1 | See a flow before it runs | See the plan as a graph; resolve a selected node to expand its inner work and show provisional values. |
 | 2 | See the settable inputs of a flow before a run | List every settable input with its type and default; code-bound values stay read-only. |
 | 3 | Override an input for one node occurrence | Edit one occurrence; code-bound values stay read-only. |
-| 4 | See an override's effect before the run | Re-evaluate and show the new plan. |
+| 4 | See an override's effect before the run | Auto-replan on a root-input edit and show the new plan. |
 | 5 | Set a flow's parameters outside the code | Apply the edited plan to the run. |
 | 6 | Execution use cases | Execute the selected flow; show the outcome. |
 | 7 | Save and load an inspection plan | Export and import the plan document. |

@@ -19,8 +19,8 @@ from typing import Any
 
 from sequence_extensions.flow_runner import find_nodes
 from sequence_extensions.flow_runner.headless import (
-    HeadlessRun,
     load_flow_module,
+    project_run,
     require_plan_document,
     resolve_flow,
     run_flow,
@@ -28,18 +28,28 @@ from sequence_extensions.flow_runner.headless import (
 )
 
 from .contracts import (
+    DiscoverResult,
+    ExecuteResult,
     NodeCard,
     ParamSpec,
+    PlanResult,
     ResolvedNode,
+    ResolveResult,
     RunResult,
     WorkerRequest,
     WorkerResult,
-    annotate_param,
     decode_value,
     encode_value,
     to_engine_plan,
 )
 from .schema import has_required_keys, schema_marker, validate_plan
+
+_RESULT_TYPES: dict[str, type[WorkerResult]] = {
+    "plan": PlanResult,
+    "discover": DiscoverResult,
+    "execute": ExecuteResult,
+    "resolve": ResolveResult,
+}
 
 
 class EngineError(ValueError):
@@ -50,19 +60,45 @@ class EngineError(ValueError):
         self.available_flows = list(available_flows or [])
 
 
-def plan(request: WorkerRequest) -> WorkerResult:
+def _flow_file(request: WorkerRequest) -> Path:
+    return Path(request.flow_file).expanduser().resolve()
+
+
+@contextlib.contextmanager
+def _loaded_module(request: WorkerRequest):
+    """Resolve the flow file and import it with its directory as cwd."""
+    flow_file = _flow_file(request)
+    with contextlib.chdir(flow_file.parent):
+        yield flow_file, load_flow_module(flow_file)
+
+
+def _gate_document(
+    request: WorkerRequest,
+    *,
+    required_error: str | None = None,
+    allow_partial_seed: bool = False,
+) -> dict[str, Any] | None:
+    """Deep-copy and validate the request plan; gate partial seeds separately."""
+    if request.plan is None:
+        if required_error is not None:
+            raise EngineError(required_error)
+        return None
+    document = to_engine_plan(request.plan)
+    require_plan_document(document)
+    if allow_partial_seed and not has_required_keys(document):
+        return document
+    validate_plan(document)
+    return document
+
+
+def plan(request: WorkerRequest) -> PlanResult:
     """Build the wire plan for ``request`` without executing user node bodies."""
     started = time.monotonic()
     try:
-        seed_plan = request.plan
-        if seed_plan is not None:
-            require_plan_document(seed_plan)
-            if has_required_keys(seed_plan):
-                validate_plan(seed_plan)
-        flow_file = Path(request.flow_file).expanduser().resolve()
-        module = load_flow_module(flow_file)
-        selected, fn = select_flow(module, request.flow_name)
-        available = sorted(find_nodes(module))
+        seed_plan = _gate_document(request, allow_partial_seed=True)
+        with _loaded_module(request) as (flow_file, module):
+            selected, fn = select_flow(module, request.flow_name)
+            available = sorted(find_nodes(module))
         root_kwargs = _root_parameters(fn, seed_plan)
         fresh = run_flow(
             module,
@@ -87,7 +123,7 @@ def plan(request: WorkerRequest) -> WorkerResult:
                 ).plan
         validate_plan(document)
         wire_plan = _wire_plan(document)
-        return WorkerResult(
+        return PlanResult(
             ok=True,
             mode="plan",
             flow_name=selected,
@@ -100,15 +136,13 @@ def plan(request: WorkerRequest) -> WorkerResult:
         return _error_result(request, exc, started, "plan")
 
 
-def discover(request: WorkerRequest) -> WorkerResult:
+def discover(request: WorkerRequest) -> DiscoverResult:
     """List every ``@node`` in the flow module without running node bodies."""
     started = time.monotonic()
     try:
-        flow_file = Path(request.flow_file).expanduser().resolve()
-        with contextlib.chdir(flow_file.parent):
-            module = load_flow_module(flow_file)
+        with _loaded_module(request) as (_flow_file_path, module):
             cards = [_node_card(name, node) for name, node in find_nodes(module).items()]
-        return WorkerResult(
+        return DiscoverResult(
             ok=True,
             mode="discover",
             nodes=cards,
@@ -118,16 +152,12 @@ def discover(request: WorkerRequest) -> WorkerResult:
         return _error_result(request, exc, started, "discover")
 
 
-def execute(request: WorkerRequest) -> WorkerResult:
+def execute(request: WorkerRequest) -> ExecuteResult:
     """Run the request's plan document.  Flow failures are ``ok=false``."""
     started = time.monotonic()
     try:
-        if request.plan is None:
-            raise EngineError("execute requires a plan")
-        document = to_engine_plan(request.plan)
-        require_plan_document(document)
-        validate_plan(document)
-        flow_file = Path(request.flow_file).expanduser().resolve()
+        document = _gate_document(request, required_error="execute requires a plan")
+        flow_file = _flow_file(request)
         try:
             outcome = run_flow(
                 flow_file,
@@ -139,25 +169,23 @@ def execute(request: WorkerRequest) -> WorkerResult:
         except Exception as exc:
             wire_plan = _wire_plan(document)
             run = getattr(exc, "run", None)
-            projected = HeadlessRun("", document, run).to_dict()["run"] if run is not None else None
+            projected = project_run(run) if run is not None else None
             run_result = (
                 RunResult(**projected)
                 if projected is not None
                 else RunResult(status="error", error=str(exc), error_type=type(exc).__name__)
             )
-            return WorkerResult(
-                ok=False,
-                mode="execute",
-                flow_name=getattr(exc, "flow_name", None) or request.flow_name,
+            return _error_result(
+                request,
+                exc,
+                started,
+                "execute",
                 plan=wire_plan,
                 run=run_result,
-                error=str(exc),
-                error_type=type(exc).__name__,
-                traceback=traceback.format_exc(),
-                duration_ms=_elapsed_ms(started),
+                flow_name=getattr(exc, "flow_name", None) or request.flow_name,
             )
         wire_plan = _wire_plan(document)
-        return WorkerResult(
+        return ExecuteResult(
             ok=True,
             mode="execute",
             flow_name=outcome.flow_name,
@@ -169,23 +197,15 @@ def execute(request: WorkerRequest) -> WorkerResult:
         return _error_result(request, exc, started, "execute")
 
 
-def resolve(request: WorkerRequest) -> WorkerResult:
+def resolve(request: WorkerRequest) -> ResolveResult:
     """Resolve a node occurrence or the auto_resolve frontier without a run log."""
     started = time.monotonic()
     try:
-        if request.plan is None:
-            raise EngineError("resolve requires a plan")
-        document = to_engine_plan(request.plan)
-        require_plan_document(document)
-        validate_plan(document)
-        flow_file = Path(request.flow_file).expanduser().resolve()
+        document = _gate_document(request, required_error="resolve requires a plan")
+        flow_file = _flow_file(request)
         target: dict[str, Any] | None = None
         if request.target is not None:
-            target = {"name": request.target.name}
-            if request.target.path is not None:
-                target["path"] = list(request.target.path)
-            if request.target.instance is not None:
-                target["instance"] = request.target.instance
+            target = request.target.model_dump(exclude_none=True)
         inspection = resolve_flow(
             flow_file,
             flow_name=request.flow_name,
@@ -193,7 +213,7 @@ def resolve(request: WorkerRequest) -> WorkerResult:
             target=target,
             cwd=flow_file.parent,
         )
-        return WorkerResult(
+        return ResolveResult(
             ok=True,
             mode="resolve",
             flow_name=inspection.flow_name,
@@ -327,7 +347,12 @@ def _override_from_plan(
             if changed_policy:
                 spec["policy"] = changed_policy
 
-        if "params" in spec or "policy" in spec:
+        fresh_auto = bool(target.get("auto_resolve", False))
+        seed_auto = bool(entry.get("auto_resolve", False))
+        if seed_auto != fresh_auto:
+            spec["auto_resolve"] = seed_auto
+
+        if "params" in spec or "policy" in spec or "auto_resolve" in spec:
             node_overrides.append(spec)
 
     if node_overrides:
@@ -442,22 +467,18 @@ def _annotation_name(annotation: Any) -> str:
 
 
 # ---------------------------------------------------------------- #
-# Wire plan annotation
+# Wire plan encoding
 # ---------------------------------------------------------------- #
 def _wire_plan(document: dict[str, Any]) -> dict[str, Any]:
-    """Annotate the engine document for the wire; engine fields stay intact."""
+    """Encode the engine document for the wire; engine fields stay intact."""
     wire = copy.deepcopy(document)
     wire["schema"] = document.get("schema", schema_marker())
-    wire["parameters"] = [
-        _annotate_wire_param(raw, root=True) for raw in document.get("parameters", ())
-    ]
+    wire["parameters"] = [_wire_param(raw) for raw in document.get("parameters", ())]
     wire["nodes"] = [
         {
             **node,
             "path": list(node.get("path", ())),
-            "params": [
-                _annotate_wire_param(raw, root=False) for raw in node.get("params", ())
-            ],
+            "params": [_wire_param(raw) for raw in node.get("params", ())],
         }
         for node in document.get("nodes", ())
     ]
@@ -465,29 +486,33 @@ def _wire_plan(document: dict[str, Any]) -> dict[str, Any]:
     return wire
 
 
-def _annotate_wire_param(raw: dict[str, Any], *, root: bool) -> dict[str, Any]:
+def _wire_param(raw: dict[str, Any]) -> dict[str, Any]:
     param = dict(raw)
     if "value" in param:
         param["value"] = encode_value(param["value"])
     if "default" in param:
         param["default"] = encode_value(param["default"])
-    if param.get("read_only"):
-        editable, note = False, param.get("reason") or "read-only"
-    elif root:
-        editable, note = True, None
-    else:
-        editable, note = True, None
-    return annotate_param(param, editable=editable, note=note)
+    return param
 
 
 def _error_result(
-    request: WorkerRequest, exc: Exception, started: float, mode: str
+    request: WorkerRequest,
+    exc: Exception,
+    started: float,
+    mode: str,
+    *,
+    plan: dict[str, Any] | None = None,
+    run: RunResult | None = None,
+    flow_name: str | None = None,
 ) -> WorkerResult:
-    return WorkerResult(
+    result_type = _RESULT_TYPES.get(mode, WorkerResult)
+    return result_type(
         ok=False,
         mode=mode,
-        flow_name=getattr(exc, "flow_name", None) or request.flow_name,
+        flow_name=flow_name or getattr(exc, "flow_name", None) or request.flow_name,
         available_flows=list(getattr(exc, "available_flows", [])),
+        plan=plan,
+        run=run,
         error=str(exc),
         error_type=type(exc).__name__,
         traceback=traceback.format_exc(),

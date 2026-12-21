@@ -14,14 +14,16 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .contracts import (
+    DiscoverResult,
     FileContent,
     HealthResponse,
     JobRequest,
     JobStatus,
+    PlanResult,
     ResolveRequest,
+    ResolveResult,
     RootRequest,
     TreeResponse,
-    WorkerResult,
 )
 from .files import ProjectFiles
 from .jobs import JobManager
@@ -126,16 +128,16 @@ def create_app(
     def read_file(path: str) -> FileContent:
         return files.read(path)
 
-    @app.post("/api/evaluate", response_model=WorkerResult)
-    async def evaluate(payload: JobRequest) -> WorkerResult:
+    @app.post("/api/evaluate", response_model=PlanResult)
+    async def evaluate(payload: JobRequest) -> PlanResult:
         return await jobs.evaluate(_resolve_job_flow_file(files, payload))
 
-    @app.post("/api/discover", response_model=WorkerResult)
-    async def discover(payload: JobRequest) -> WorkerResult:
+    @app.post("/api/discover", response_model=DiscoverResult)
+    async def discover(payload: JobRequest) -> DiscoverResult:
         return await jobs.discover(_resolve_job_flow_file(files, payload))
 
-    @app.post("/api/resolve", response_model=WorkerResult)
-    async def resolve(payload: ResolveRequest) -> WorkerResult:
+    @app.post("/api/resolve", response_model=ResolveResult)
+    async def resolve(payload: ResolveRequest) -> ResolveResult:
         return await jobs.resolve(_resolve_job_flow_file(files, payload))
 
     @app.post("/api/execute")

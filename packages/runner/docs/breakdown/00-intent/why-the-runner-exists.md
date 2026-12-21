@@ -15,7 +15,7 @@ The change engineer deciding where a runner change belongs uses this node to see
 
 ---
 
-`runner` exists because a run must be startable from outside the flow code. Its core unit is the headless run API in `sequence_extensions.flow_runner.headless`: it loads a module, selects a flow, gates a `flow-plan/3` document, runs it, and returns a `HeadlessRun` (`headless.py:54`, `headless.py:271`), or resolves the `auto_resolve` frontier or a selected occurrence into a `HeadlessInspection` without a run log (`headless.py:128`, `headless.py:322`). The `flow-runner` CLI is one adapter over that API (`reference.md:27`); other frontends are adapters built by their own distributions.
+`runner` exists because a run must be startable from outside the flow code. Its core unit is the headless run API in `sequence_extensions.flow_runner.headless`: it loads a module, selects a flow, gates a `flow-plan/3` document, runs it, and returns a `HeadlessRun` (`headless.py:109`, `headless.py:278`), or resolves the `auto_resolve` frontier or a selected occurrence into a `HeadlessInspection` without a run log (`headless.py:139`, `headless.py:356`). The `flow-runner` CLI is one adapter over that API (`reference.md:27`); other frontends are adapters built by their own distributions.
 
 The integrator or pipeline owner drives a run through this API when the flow code is written elsewhere: the caller supplies the module, the flow name, the plan or its seed, and gets back the plan and the run with its log path. The caller stays in Python or a host program; it does not import the flow's nodes.
 

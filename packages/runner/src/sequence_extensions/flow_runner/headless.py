@@ -35,7 +35,9 @@ from ._internal.discovery import Discovery
 __all__ = [
     "HeadlessInspection",
     "HeadlessRun",
+    "json_safe",
     "load_flow_module",
+    "project_run",
     "require_plan_document",
     "resolve_flow",
     "run_flow",
@@ -46,8 +48,61 @@ __all__ = [
 SCHEMA_MARKER = "flow-plan/3"
 
 OVERRIDE_KEYS = frozenset({"parameters", "nodes"})
-NODE_OVERRIDE_KEYS = frozenset({"name", "path", "instance", "params", "policy"})
+NODE_OVERRIDE_KEYS = frozenset({"name", "path", "instance", "params", "policy", "auto_resolve"})
 TARGET_KEYS = frozenset({"name", "path", "instance"})
+
+
+def json_safe(value: Any, seen=None) -> Any:
+    """Deterministic JSON-safe projection of a run result."""
+    if value is None or isinstance(value, (str, int, bool)):
+        return value
+    if isinstance(value, float):
+        if math.isnan(value):
+            return {"float": "nan"}
+        if math.isinf(value):
+            return {"float": "inf" if value > 0 else "-inf"}
+        return value
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("utf-8", "replace")
+    if isinstance(value, (list, tuple, dict, set, frozenset)):
+        if seen is None:
+            seen = set()
+        marker = id(value)
+        if marker in seen:
+            return {"type": type(value).__name__, "cycle": True}
+        seen.add(marker)
+        try:
+            if isinstance(value, (list, tuple)):
+                return [json_safe(item, seen) for item in value]
+            if isinstance(value, (set, frozenset)):
+                items = [json_safe(item, seen) for item in value]
+                return sorted(items, key=lambda item: (type(item).__name__, str(item)))
+            return {str(key): json_safe(item, seen) for key, item in value.items()}
+        finally:
+            seen.discard(marker)
+    return str(value)
+
+
+def project_run(run) -> dict | None:
+    """Project a run account to plain JSON-safe data, or ``None``."""
+    if run is None:
+        return None
+    error = run.error
+    return {
+        "status": run.status,
+        "result": json_safe(run.result),
+        "run_id": run.run_id,
+        "node": run.node,
+        "duration_ms": run.duration_ms,
+        "attempt": run.attempt,
+        "started": run.started,
+        "ended": run.ended,
+        "log": str(run.log) if run.log is not None else None,
+        "error": str(error) if error is not None else None,
+        "failed_nodes": [list(path) for path in run.failed_nodes],
+    }
 
 
 @dataclass(frozen=True)
@@ -68,60 +123,16 @@ class HeadlessRun:
         return {
             "flow_name": self.flow_name,
             "plan": self.plan,
-            "run": HeadlessRun._run_projection(self.run),
+            "run": project_run(self.run),
         }
 
     @staticmethod
     def _json_safe(value: Any, seen=None) -> Any:
-        """Deterministic JSON-safe projection of a run result."""
-        if value is None or isinstance(value, (str, int, bool)):
-            return value
-        if isinstance(value, float):
-            if math.isnan(value):
-                return {"float": "nan"}
-            if math.isinf(value):
-                return {"float": "inf" if value > 0 else "-inf"}
-            return value
-        if isinstance(value, Path):
-            return str(value)
-        if isinstance(value, (bytes, bytearray)):
-            return bytes(value).decode("utf-8", "replace")
-        if isinstance(value, (list, tuple, dict, set, frozenset)):
-            if seen is None:
-                seen = set()
-            marker = id(value)
-            if marker in seen:
-                return {"type": type(value).__name__, "cycle": True}
-            seen.add(marker)
-            try:
-                if isinstance(value, (list, tuple)):
-                    return [HeadlessRun._json_safe(item, seen) for item in value]
-                if isinstance(value, (set, frozenset)):
-                    items = [HeadlessRun._json_safe(item, seen) for item in value]
-                    return sorted(items, key=lambda item: (type(item).__name__, str(item)))
-                return {str(key): HeadlessRun._json_safe(item, seen) for key, item in value.items()}
-            finally:
-                seen.discard(marker)
-        return str(value)
+        return json_safe(value, seen)
 
     @staticmethod
     def _run_projection(run) -> dict | None:
-        if run is None:
-            return None
-        error = run.error
-        return {
-            "status": run.status,
-            "result": HeadlessRun._json_safe(run.result),
-            "run_id": run.run_id,
-            "node": run.node,
-            "duration_ms": run.duration_ms,
-            "attempt": run.attempt,
-            "started": run.started,
-            "ended": run.ended,
-            "log": str(run.log) if run.log is not None else None,
-            "error": str(error) if error is not None else None,
-            "failed_nodes": [list(path) for path in run.failed_nodes],
-        }
+        return project_run(run)
 
 
 @dataclass(frozen=True)
@@ -268,6 +279,37 @@ class PlanRunner:
     """Namespace for gating, planning, overriding, and running a selected flow."""
 
     @staticmethod
+    def load_selected(source, flow_name):
+        """Load ``source`` when needed and select the requested flow."""
+        module = source if isinstance(source, ModuleType) else load_flow_module(source)
+        return FlowSelection.select_flow(module, flow_name)
+
+    @staticmethod
+    @contextlib.contextmanager
+    def flow_error_context(flow_name: str):
+        """Tag exceptions with the selected flow name when none is set."""
+        try:
+            yield
+        except Exception as exc:
+            if getattr(exc, "flow_name", None) is None:
+                exc.flow_name = flow_name
+            raise
+
+    @staticmethod
+    def gate_document(document):
+        """Return ``document`` unchanged when valid, or ``None``."""
+        if document is None:
+            return None
+        return PlanRunner.require_plan_document(document)
+
+    @staticmethod
+    def build_graph(flow: FlowExecutor, node, *, document, root_inputs):
+        """Construct the graph from a gated plan document or root inputs."""
+        if document is not None:
+            return flow.construct(node, plan=document)
+        return PlanRunner.construct_from_root_inputs(flow, node, dict(root_inputs or {}))
+
+    @staticmethod
     def run_flow(
         source: ModuleType | str | Path,
         *,
@@ -293,29 +335,21 @@ class PlanRunner:
         the run-log directory when given, and a plan document never carries them.
         """
         with PlanRunner.chdir(cwd):
-            module = source if isinstance(source, ModuleType) else load_flow_module(source)
-            selected, node = FlowSelection.select_flow(module, flow_name)
-            try:
+            selected, node = PlanRunner.load_selected(source, flow_name)
+            with PlanRunner.flow_error_context(selected):
                 executor_kwargs = dict(executor_options or {})
                 if log is not None:
                     executor_kwargs["log"] = log
                 with FlowExecutor(**executor_kwargs) as flow:
-                    if document is not None:
-                        document = PlanRunner.require_plan_document(document)
-                        graph = flow.construct(node, plan=document)
-                    else:
-                        graph = PlanRunner.construct_from_root_inputs(
-                            flow, node, dict(root_inputs or {})
-                        )
+                    document = PlanRunner.gate_document(document)
+                    graph = PlanRunner.build_graph(
+                        flow, node, document=document, root_inputs=root_inputs
+                    )
                     graph = PlanRunner.override_graph(flow, graph, node, overrides)
                     document = flow.export_plan(graph, values=True)
                     if plan_only:
                         return HeadlessRun(flow_name=selected, plan=document, run=None)
                     run = flow.run(graph)
-            except Exception as exc:
-                if getattr(exc, "flow_name", None) is None:
-                    exc.flow_name = selected
-                raise
             return HeadlessRun(flow_name=selected, plan=document, run=run)
 
     @staticmethod
@@ -337,37 +371,24 @@ class PlanRunner:
         """
         overrides = list(overrides)
         with PlanRunner.chdir(cwd):
-            module = source if isinstance(source, ModuleType) else load_flow_module(source)
-            selected, node = FlowSelection.select_flow(module, flow_name)
-            try:
+            selected, node = PlanRunner.load_selected(source, flow_name)
+            with PlanRunner.flow_error_context(selected):
+                target_spec = PlanRunner.parse_target(target)
                 executor_kwargs = dict(executor_options or {})
                 executor_kwargs.setdefault("log", None)
                 with FlowExecutor(**executor_kwargs) as flow:
-                    target_spec = PlanRunner.parse_target(target)
-                    if document is not None:
-                        document = PlanRunner.require_plan_document(document)
-                        graph = flow.construct(node, plan=document)
-                    else:
-                        graph = PlanRunner.construct_from_root_inputs(
-                            flow, node, dict(root_inputs or {})
-                        )
-                    try:
-                        graph = PlanRunner.override_graph(flow, graph, node, overrides)
-                    except ValueError as exc:
-                        if (
-                            target_spec is None
-                            or target_spec[1] is None
-                            or document is None
-                            or not str(exc).startswith("unknown node ")
-                        ):
-                            raise
-                        PlanRunner.locate_target(flow, graph, document, target_spec)
-                        graph = PlanRunner.override_graph(flow, graph, node, overrides)
+                    document = PlanRunner.gate_document(document)
+                    graph = PlanRunner.build_graph(
+                        flow, node, document=document, root_inputs=root_inputs
+                    )
+                    if target_spec is not None:
+                        PlanRunner.locate_target(flow, graph, document, target)
+                    graph = PlanRunner.override_graph(flow, graph, node, overrides)
                     if target_spec is None:
                         flow.resolve(graph)
                     else:
                         target_node = PlanRunner.locate_target(
-                            flow, graph, document, target_spec
+                            flow, graph, document, target
                         )
                         flow.resolve(graph, target_node)
                     plan = flow.export_plan(graph, values=True)
@@ -383,48 +404,59 @@ class PlanRunner:
                                 "instance": found.instance,
                                 "provisional": bool(found.provisional),
                                 "value": (
-                                    HeadlessRun._json_safe(found.value)
-                                    if found.provisional
-                                    else None
+                                    json_safe(found.value) if found.provisional else None
                                 ),
                             }
                         )
                     inspection = HeadlessInspection(
                         flow_name=selected, plan=plan, nodes=snapshots
                     )
-            except Exception as exc:
-                if getattr(exc, "flow_name", None) is None:
-                    exc.flow_name = selected
-                raise
-            return inspection
+                return inspection
+
+    @staticmethod
+    def parse_identity(spec: Mapping[str, Any], *, label: str, allowed_keys=None):
+        """Validate one node identity; return ``(name, path_or_none, instance_or_none)``."""
+        if not isinstance(spec, Mapping):
+            raise ValueError(f"{label} must be a mapping, got {spec!r}")
+        if allowed_keys is not None:
+            unknown = set(spec) - set(allowed_keys)
+            if unknown:
+                raise ValueError(f"unknown {label} key(s) {sorted(unknown)}")
+        name = spec.get("name")
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"{label} needs a node name")
+        has_path = "path" in spec
+        has_instance = "instance" in spec
+        if has_path != has_instance:
+            raise ValueError(
+                f"{label} {name!r} must provide both 'path' and 'instance' or neither"
+            )
+        if not has_path:
+            return name, None, None
+        path = spec["path"]
+        if not isinstance(path, (list, tuple)) or not all(isinstance(part, str) for part in path):
+            raise ValueError(f"{label} {name!r} path must be a list of strings")
+        instance = spec["instance"]
+        if isinstance(instance, bool) or not isinstance(instance, int) or instance < 1:
+            raise ValueError(f"{label} {name!r} instance must be a positive integer")
+        return name, list(path), instance
 
     @staticmethod
     def parse_target(target: Mapping[str, Any] | None):
         """Validate a resolve target mapping; return ``(name, path, instance)``."""
         if target is None:
             return None
-        if not isinstance(target, Mapping):
-            raise ValueError(f"target must be a mapping, got {target!r}")
-        unknown = set(target) - TARGET_KEYS
-        if unknown:
-            raise ValueError(f"unknown target key(s) {sorted(unknown)}")
-        name = target.get("name")
-        if not isinstance(name, str) or not name:
-            raise ValueError("target needs a node name")
-        has_path = "path" in target
-        has_instance = "instance" in target
-        if has_path != has_instance:
-            raise ValueError(
-                f"target {name!r} must provide both 'path' and 'instance' or neither"
-            )
-        if has_path:
-            return name, target["path"], target["instance"]
-        return name, None, None
+        return PlanRunner.parse_identity(target, label="target", allowed_keys=TARGET_KEYS)
 
     @staticmethod
-    def locate_target(flow: FlowExecutor, graph, document, target_spec):
+    def locate_target(flow: FlowExecutor, graph, document, target):
         """Find the target, reconstructing ancestors from the plan when needed."""
-        name, path, instance = target_spec
+        if isinstance(target, Mapping):
+            name, path, instance = PlanRunner.parse_identity(
+                target, label="target", allowed_keys=TARGET_KEYS
+            )
+        else:
+            name, path, instance = target
         if path is None:
             return graph.find(name)
         try:
@@ -556,22 +588,11 @@ class PlanRunner:
             graph = flow.construct(node, plan=document)
 
         for entry in node_overrides:
-            if not isinstance(entry, Mapping):
-                raise ValueError(f"node override must be a mapping, got {entry!r}")
-            unknown = set(entry) - NODE_OVERRIDE_KEYS
-            if unknown:
-                raise ValueError(f"unknown node override key(s) {sorted(unknown)}")
-            name = entry.get("name")
-            if not isinstance(name, str) or not name:
-                raise ValueError("node override needs a node name")
-            has_path = "path" in entry
-            has_instance = "instance" in entry
-            if has_path != has_instance:
-                raise ValueError(
-                    f"node override for {name!r} must provide both 'path' and 'instance' or neither"
-                )
-            if has_path:
-                target = graph.find(name, path=entry["path"], instance=entry["instance"])
+            name, path, instance = PlanRunner.parse_identity(
+                entry, label="node override", allowed_keys=NODE_OVERRIDE_KEYS
+            )
+            if path is not None:
+                target = graph.find(name, path=path, instance=instance)
             else:
                 target = graph.find(name)
             params = {}
@@ -587,6 +608,7 @@ class PlanRunner:
                 target,
                 params=params or None,
                 policy=None if policy is None else dict(policy),
+                auto_resolve=entry["auto_resolve"] if "auto_resolve" in entry else None,
             )
         return graph
 

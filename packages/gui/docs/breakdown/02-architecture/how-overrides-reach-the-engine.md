@@ -18,8 +18,8 @@ The reader tracing a GUI edit into the engine uses this leaf to see where the ed
 The GUI edits the plan document, and the headless adapter carries each edit to the engine as a `flow-plan/3` document (`construct(..., plan=...)`) and `FlowExecutor.override` semantics, whose matching and precedence rules belong to the engine, not the GUI.
 
 - A node edit carries `path` and `instance`, so it targets one occurrence.
-- Edits are overlaid through `FlowExecutor.override` on the graph and exported back to a `flow-plan/3` document; execution rebuilds from that document with `construct(..., plan=...)`.
-- The document's `nodes[].policy` is applied by `FlowExecutor.override` / `construct(plan=...)` by node identity.
-- The GUI re-plans with the edit and compares the two documents before the run.
+- Parameter, policy, and `auto_resolve` edits are overlaid through `FlowExecutor.override` (which accepts `auto_resolve=None` and validates it as true or false) on the graph; the graph is exported back to a `flow-plan/3` document and execution rebuilds from that document with `construct(..., plan=...)`.
+- The document's `nodes[].policy` and `nodes[].auto_resolve` are applied by `FlowExecutor.override` / `construct(plan=...)` and the headless node override by node identity.
+- The GUI re-plans with the edit and compares the two documents before the run; `resolve_flow` applies overrides once and re-locates the target after them.
 - Identity matching and code binding beating a document value follow the engine's override rules; a read-only parameter or changed explicit code binding is refused or skipped with its reason.
 - An identity absent from the fresh plan, or a seed node with no identity, is skipped with a warning for that occurrence; the edit is never applied name-wide.

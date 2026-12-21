@@ -1,9 +1,9 @@
 # seq_ext_gui — the local web GUI
 
-The local, offline web GUI for the [flow engine](../flow/README.md): preview a
-flow's dependency graph, edit plan parameters and policy, execute, and watch the
-run log stream. It consumes the `flow-plan/3` wire contract and does not
-re-implement the engine.
+The local, offline web GUI for the [flow engine](../flow/README.md): build and
+inspect a flow's plan as a dependency graph, edit plan parameters and policy,
+execute, and watch the run log stream. It consumes the `flow-plan/3` wire
+contract and does not re-implement the engine.
 
 - Import path: `seq_ext_gui`, shipped as the `sequence-extensions-gui`
   distribution and pulled in by the umbrella's optional `gui` extra.
@@ -20,15 +20,17 @@ seq-ext-gui --project-root packages/gui/examples/imaginary_flow
 # open http://127.0.0.1:8765
 ```
 
-Pick `flows.py`, select the `pipeline` node, press **Evaluate**, or import
-`plan.json` for the committed defaults. Change the root `simulations` input and
-press **Evaluate** to rebuild the fan-out before **Execute**. The sample also
-ships the `inspect_pipeline` flow: select it, press **Evaluate** to show the
-`expand_branches` frontier, select `expand_branches`, and press **Resolve node**
-to expand the branch graph; select a child node and press **Resolve node** to
-show its provisional resolved value. The sample's
-`inspect_cli.py` demonstrates the same selective resolution and argument
-override from the command line. The [sample README](examples/imaginary_flow/README.md)
+Pick `flows.py`, then select the `pipeline` node card: selecting a flow builds
+its root plan and auto-plans the dependency graph, or import `plan.json` for the
+committed defaults. Change the root `simulations` input; the plan auto-replans to
+rebuild the fan-out before **Execute**. The sample also ships the
+`inspect_pipeline` flow: selecting it auto-plans to show only the
+`expand_branches` frontier; select `expand_branches` and press **Resolve node**
+(or double-click the node) to expand the branch graph; select a child node and
+resolve it to show its provisional resolved value. The right-hand node editor
+also toggles the selected occurrence's `auto_resolve` flag in the plan. The
+sample's `inspect_cli.py` demonstrates the same selective resolution and
+argument override from the command line. The [sample README](examples/imaginary_flow/README.md)
 lists the branching stages, per-run outputs, and the `flow-runner` fallback.
 
 ## Boundaries

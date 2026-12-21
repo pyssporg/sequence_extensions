@@ -20,6 +20,7 @@ The browser computes a layered SVG layout itself, with no third-party layout lib
 - A node's layer is its longest dependency chain; dependencies sit at the top and dependents below.
 - Each layer is one row, sorted by numeric id and centred.
 - Pointer drag and wheel transform one `.viewport` group for pan and zoom.
-- Each node group carries `data-node-id`, used to highlight and select it.
-- Nodes are keyed by plan id, so gaps in the id sequence are harmless.
+- `buildGraphView(plan, {label, inspection})` appends the synthetic root, gives every node a stable identity key (`selectedKey`, `data-node-key`), and takes provisional markers from the `inspection` Map rather than plan node fields.
+- Selection uses the identity key, not the plan id; nodes are keyed by plan id for layout, so gaps in the id sequence are harmless.
+- Double-click on a non-root node calls `onResolve(key)`, and pointer selection calls `onSelect(key)`.
 - A flow with no nodes renders a plain-root note.

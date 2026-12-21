@@ -468,6 +468,42 @@ def test_node_override_by_path_instance_and_by_name():
     assert params["value"] == 9
 
 
+def test_node_override_toggles_auto_resolve():
+    fresh = run_flow(
+        "runner.flows",
+        flow_name="double",
+        root_inputs={"values": [1, 2]},
+        plan_only=True,
+    ).plan
+    target = next(node for node in fresh["nodes"] if node["name"] == "bump")
+    assert target["auto_resolve"] is False
+
+    edited = run_flow(
+        "runner.flows",
+        flow_name="double",
+        document=fresh,
+        overrides=[
+            {
+                "nodes": [
+                    {
+                        "name": "bump",
+                        "path": ["double", "bump"],
+                        "instance": 1,
+                        "auto_resolve": True,
+                    }
+                ]
+            }
+        ],
+        plan_only=True,
+    ).plan
+    targets = {
+        node["instance"]: node["auto_resolve"]
+        for node in edited["nodes"]
+        if node["name"] == "bump"
+    }
+    assert targets == {1: True, 2: False}
+
+
 @pytest.mark.parametrize(
     ("overrides", "match"),
     [
@@ -487,6 +523,10 @@ def test_node_override_by_path_instance_and_by_name():
         (
             [{"nodes": [{"name": "echo", "policy": "fast"}]}],
             "policy override for node 'echo' must be a mapping",
+        ),
+        (
+            [{"nodes": [{"name": "echo", "auto_resolve": "yes"}]}],
+            "auto_resolve must be true or false",
         ),
     ],
 )
@@ -657,6 +697,22 @@ def test_resolve_flow_reconstructs_ancestor_and_applies_descendant_override(tmp_
         (
             {"name": "missing", "path": ["campaign", "missing"], "instance": 1},
             "unknown node 'missing'",
+        ),
+        (
+            {"name": "leaf", "path": "campaign", "instance": 1},
+            "path must be a list of strings",
+        ),
+        (
+            {"name": "leaf", "path": [1], "instance": 1},
+            "path must be a list of strings",
+        ),
+        (
+            {"name": "leaf", "path": ["campaign", "leaf"], "instance": 0},
+            "instance must be a positive integer",
+        ),
+        (
+            {"name": "leaf", "path": ["campaign", "leaf"], "instance": True},
+            "instance must be a positive integer",
         ),
     ],
 )

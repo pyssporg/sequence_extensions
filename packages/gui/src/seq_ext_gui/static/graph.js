@@ -7,6 +7,8 @@
 // (sources of data) above, dependents below. Arrows are drawn dependency ->
 // dependent, i.e. downward data flow.
 
+import { nodeKey } from "./plan.js";
+
 const NS = "http://www.w3.org/2000/svg";
 export const ROOT_NODE_ID = "root";
 const NODE_W = 212;
@@ -80,6 +82,27 @@ export function withRootNode(plan, label) {
     ...plan,
     nodes: [...nodes, rootNode],
     edges: [...edges, ...rootEdges],
+  };
+}
+
+// Pure graph view: synthetic root, stable node keys, and inspection markers
+// kept out of the engine plan document.
+export function buildGraphView(plan, options = {}) {
+  if (!plan) return null;
+  const base = withRootNode(plan, options.label);
+  const inspection = options.inspection instanceof Map ? options.inspection : new Map();
+  return {
+    ...base,
+    nodes: base.nodes.map((node) => {
+      const isRoot = node.kind === "root";
+      const key = isRoot ? ROOT_NODE_ID : nodeKey(node);
+      const info = isRoot ? null : inspection.get(key);
+      return {
+        ...node,
+        key,
+        provisional: Boolean(info && info.provisional === true),
+      };
+    }),
   };
 }
 
@@ -157,7 +180,10 @@ export function renderGraph(svg, plan, options = {}) {
   clear(svg);
   svg.classList.remove("panning");
 
-  const view = plan ? withRootNode(plan, options.rootLabel) : null;
+  const view = buildGraphView(plan, {
+    label: options.rootLabel,
+    inspection: options.inspection,
+  });
   const { nodes, links, positions, width, height } = computeLayout(view);
   const state = { transform: null, width, height, dispose: null, fit: null };
   stateBySvg.set(svg, state);
@@ -214,14 +240,15 @@ export function renderGraph(svg, plan, options = {}) {
     viewport.append(path);
   }
 
-  const selected = options.selectedId === undefined || options.selectedId === null
+  const selected = options.selectedKey === undefined || options.selectedKey === null
     ? null
-    : String(options.selectedId);
+    : String(options.selectedKey);
 
   for (const node of nodes) {
     const pos = positions.get(String(node.id));
     if (!pos) continue;
     const nodeId = String(node.id);
+    const key = String(node.key ?? nodeId);
     const name = String(node.name ?? nodeId);
     const kind = String(node.kind ?? "node");
     const instance = node.instance ?? 1;
@@ -234,12 +261,15 @@ export function renderGraph(svg, plan, options = {}) {
     const fullParams = params.length ? params.join(", ") : "no parameters";
 
     const group = el("g", {
-      class: `graph-node${isRoot ? " root" : ""}${provisional ? " provisional" : ""}${nodeId === selected ? " selected" : ""}`,
+      class: `graph-node${isRoot ? " root" : ""}${provisional ? " provisional" : ""}${key === selected ? " selected" : ""}`,
       transform: `translate(${pos.x} ${pos.y})`,
       "data-node-id": nodeId,
+      "data-node-key": key,
       tabindex: "0",
       role: "button",
-      "aria-label": `${name}, instance ${instance}, ${kind}. Select to edit parameters.`,
+      "aria-label": isRoot
+        ? `${name}, instance ${instance}, root. Select to edit flow parameters.`
+        : `${name}, instance ${instance}, ${kind}. Select to edit parameters; double-click to resolve.`,
     });
     group.append(el("rect", { class: "node-box", width: NODE_W, height: NODE_H, rx: 8, ry: 8 }));
 
@@ -276,7 +306,12 @@ export function renderGraph(svg, plan, options = {}) {
     group.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      if (typeof options.onSelect === "function") options.onSelect(node.id);
+      if (typeof options.onSelect === "function") options.onSelect(key);
+    });
+
+    group.addEventListener("dblclick", (event) => {
+      event.preventDefault();
+      if (!isRoot && typeof options.onResolve === "function") options.onResolve(key);
     });
 
     viewport.append(group);
@@ -341,8 +376,8 @@ export function renderGraph(svg, plan, options = {}) {
     // Select on pointerup rather than click: pointer capture can retarget click,
     // and this keeps a real pan from selecting the node it started on.
     if (!moved && pressNode && typeof options.onSelect === "function") {
-      const nodeId = pressNode.getAttribute("data-node-id");
-      if (nodeId !== null) options.onSelect(nodeId);
+      const key = pressNode.getAttribute("data-node-key");
+      if (key !== null) options.onSelect(key);
     }
   };
   const onPointerCancel = () => {
@@ -381,22 +416,22 @@ export function fitGraph(svg) {
   if (state?.fit) state.fit();
 }
 
-export function selectGraphNode(svg, id) {
-  const wanted = id === undefined || id === null ? null : String(id);
+export function selectGraphNode(svg, key) {
+  const wanted = key === undefined || key === null ? null : String(key);
   for (const group of svg.querySelectorAll(".graph-node")) {
-    group.classList.toggle("selected", group.getAttribute("data-node-id") === wanted);
+    group.classList.toggle("selected", group.getAttribute("data-node-key") === wanted);
   }
 }
 
 const NODE_STATE_CLASSES = ["running", "ok", "error", "skipped"];
 
 // Toggle execution-state classes (`running`, `ok`, `error`, `skipped`) on the
-// rendered graph. Pass a Map keyed by plan node id; ids not in the map clear.
+// rendered graph. Pass a Map keyed by node identity key; keys not in the map clear.
 export function setGraphNodeStates(svg, states) {
-  const byId = states instanceof Map ? states : new Map(Object.entries(states || {}));
+  const byKey = states instanceof Map ? states : new Map(Object.entries(states || {}));
   for (const group of svg.querySelectorAll(".graph-node")) {
-    const nodeId = group.getAttribute("data-node-id");
-    const next = nodeId === null ? null : (byId.get(nodeId) ?? null);
+    const key = group.getAttribute("data-node-key");
+    const next = key === null ? null : (byKey.get(key) ?? null);
     for (const name of NODE_STATE_CLASSES) group.classList.toggle(name, name === next);
   }
 }

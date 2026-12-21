@@ -2,10 +2,10 @@
 
 Local web GUI for the [`sequence_extensions`](../../../README.md)
 flow engine. Point it at a workflow module, import a `flow-plan/3` JSON plan
-(or build one from the module), press **Evaluate** to see the dependency
-graph, edit parameters and per-node policy, then press **Execute** and watch
-the run log stream in. The plan imports and exports as one JSON document and is
-the only runner configuration.
+(or let selecting a flow build one from the module), see the dependency graph,
+edit parameters and per-node policy, then press **Execute** and watch the run
+log stream in. The plan imports and exports as one JSON document and is the
+only runner configuration.
 
 Offline operation, subprocess isolation, and the process split are owned by the
 breakdown: [why every job runs in a subprocess](/packages/gui/docs/breakdown/02-architecture/why-every-job-runs-in-a-subprocess.md)
@@ -34,20 +34,24 @@ seq-ext-gui --project-root packages/gui/examples/imaginary_flow
 # open http://127.0.0.1:8765
 ```
 
-Pick `flows.py` and its `plan.json` in the left panel's file tree (expand folders
-as needed; clicking the JSON imports it), press **Evaluate**, click a node, edit
-a parameter or policy that the flow leaves unset, press **Execute**. The sample's
-root `simulations` parameter controls its branch count: change it and press
-**Evaluate** to rebuild the plan before executing. A flow with required root inputs needs its plan
-imported first; Evaluate alone cannot invent those values. Use **Export plan**
-(in the graph toolbar) to download the current document as `plan.json`.
+Pick `flows.py` in the left panel's file tree (expand folders as needed), then
+select a flow card: selecting a flow builds its root plan and auto-plans the full
+dependency graph; clicking `plan.json` imports the committed plan instead and
+auto-plans it if a `.py` flow file is selected. Click a node, edit a parameter or
+policy that the flow leaves unset, then press **Execute**. The sample's root
+`simulations` parameter controls its branch count: change it and the plan
+auto-replans after a short debounce before executing. A flow with required root
+inputs stays a root draft until those inputs are valid; planning cannot invent
+values for them. Use **Export plan** (in the graph toolbar) to download the
+current document as `plan.json`.
 
 The sample also contains the `inspect_pipeline` flow and `inspect_cli.py` for
-selective resolution and argument override. Select `inspect_pipeline` and press
-**Evaluate** to show only the `expand_branches` frontier; select `expand_branches`
-and press **Resolve node** to expand the branch graph. Select a child node and
-press **Resolve node** to show its provisional resolved value; the inspection
-CLI demonstrates the same resolution from the command line. Resolve writes no run log; only **Execute** writes one.
+selective resolution and argument override. Select `inspect_pipeline`; it
+auto-plans to show only the `expand_branches` frontier. Select `expand_branches`
+and press **Resolve node** (or double-click it with the left button) to expand
+the branch graph. Select a child node and resolve it to show its provisional
+resolved value; the inspection CLI demonstrates the same resolution from the
+command line. Resolve writes no run log; only **Execute** writes one.
 
 Options: `--host`, `--port`, `--project-root`; `SEQ_EXT_GUI_PROJECT_ROOT` is the
 environment fallback. The **Project root** field switches directories without a
@@ -61,12 +65,17 @@ Per-node policy edits go into `plan.nodes[].policy` and reach the engine through
 the plan document (`construct(..., plan=...)`) and `FlowExecutor.override`
 semantics; edits target one occurrence by identity (`name #instance`). The
 **Resolve node** button (`#resolve-node`) is enabled for a selected non-root
-plan node after **Evaluate**; it posts the selected target identity
-`{name, path, instance}` to `/api/resolve`, expands the node's inner work, merges
-provisional snapshots into the plan, preserves the selection, and shows a
-"Provisional resolved value" block in the editor. Resolve writes no run log;
-only **Execute** writes one. The GUI-only node keys `provisional` and
-`resolved_value` are stripped before export or execution. The
+plan node once a complete plan has been built, and double-clicking a graph node
+with the left button resolves it directly; both post the selected target identity
+`{name, path, instance}` to `/api/resolve`, expand the node's inner work, replace
+the plan with the returned document, record provisional snapshots in a separate
+inspection map, preserve the selection, and show a "Provisional resolved value"
+block in the editor. The node editor's `auto_resolve` checkbox edits
+`plan.nodes[].auto_resolve` for that occurrence; planning and **Resolve** carry
+it through the plan. Resolve writes no run log; only **Execute** writes one. The
+plan document stays a pure engine `flow-plan/3`; the browser derives parameter
+display metadata from the engine's `read_only` and `reason` fields and keeps
+provisional snapshots out of the plan. The
 override semantics are owned by
 [how overrides reach the engine](/packages/gui/docs/breakdown/02-architecture/how-overrides-reach-the-engine.md)
 and [override an input for one node occurrence](/packages/flow/docs/breakdown/01-product/use-cases/planning/override-an-input-for-one-node-occurrence.md).

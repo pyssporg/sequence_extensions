@@ -22,7 +22,7 @@ A fresh worker process per job keeps saved edits visible and keeps crashes away 
 - An import error or hard crash kills only the worker, and the API keeps serving.
 - The worker runs in its own session, so cancel and timeout kill the whole group.
 - Each job is one request file in and one result file out.
-- A preview is a plan job; it imports and plans the flow but starts no submitted node body and writes no run record.
+- A plan job (auto-run when a flow is selected or a root input changes) imports and plans the flow but starts no submitted node body and writes no run record.
 - A resolve job starts only the selected node's needed bodies in a fresh worker, expands its inner work and returns provisional snapshots, and writes no run record.
-- Only an execute job writes a run record; preview and resolve write none, and Execute stays unavailable until a preview exists.
+- Only an execute job writes a run record; plan and resolve write none, and Execute stays unavailable until a complete plan exists (after planning).
 - Every job pays interpreter and import startup, which is acceptable for a local GUI.

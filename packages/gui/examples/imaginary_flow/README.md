@@ -16,11 +16,12 @@ pairs → gather`.
 
 `inspect_pipeline` is the inspectable root: it submits only the
 `@node(auto_resolve=True)` `expand_branches` frontier, so a caller can resolve
-it selectively or override branch parameters before expansion. Previewing
-`inspect_pipeline` shows only that frontier; selecting `expand_branches` and
-pressing **Resolve node** expands it into the 7-node branch graph without writing
-a run log, and selecting a child and pressing **Resolve node** shows its
-provisional resolved value.
+it selectively or override branch parameters before expansion. Selecting
+`inspect_pipeline` auto-plans and shows only that frontier; selecting
+`expand_branches` and pressing **Resolve node** (or double-clicking it) expands
+it into the 7-node branch graph without writing a run log, and selecting a child
+and resolving it shows its provisional resolved value. The right-hand node editor
+also toggles the selected occurrence's `auto_resolve` flag in the plan.
 
 ## What is here
 
@@ -43,24 +44,24 @@ provisional resolved value.
 seq-ext-gui --project-root packages/gui/examples/imaginary_flow
 ```
 
-Pick `flows.py`, click the `pipeline` node card, then press **Evaluate** to build
-the default two-branch plan. To change the branch count, edit the root
-`simulations` parameter and press **Evaluate** again to rebuild the plan before
-pressing **Execute**. The GUI lets you edit root `simulations` and the node
-occurrence parameters `gain`, `damping`, and `threshold`; `run` and path
+Pick `flows.py`, click the `pipeline` node card; selecting it builds the default
+two-branch plan automatically. To change the branch count, edit the root
+`simulations` parameter; the plan auto-replans after a short debounce to rebuild
+it before pressing **Execute**. The GUI lets you edit root `simulations` and the
+node occurrence parameters `gain`, `damping`, and `threshold`; `run` and path
 parameters are bound by the flow and shown read-only. Edit those node
 occurrences and press **Execute**; each branch writes its own
 `_out/simulation_<run>/` directory. `_out/` is gitignored scratch output.
 
-To inspect and resolve selectively, select the `inspect_pipeline` node card and
-press **Evaluate**; the graph shows only `expand_branches`. Select
-`expand_branches` and press **Resolve node** to expand the plan to 7 nodes:
-`expand_branches`, `prepare_data`, two `simulate`, two `postprocess`, and
-`gather`. Select a child node, optionally edit its parameters (for example
-`simulate` #1 `gain` to 0.5), and press **Resolve node** to show its provisional
-resolved value in the editor and graph; the resolved branch writes its
-`simulation_0` file while the other branch stays unresolved. Resolve writes no
-run log; only **Execute** writes one.
+To inspect and resolve selectively, select the `inspect_pipeline` node card; it
+auto-plans and the graph shows only `expand_branches`. Select `expand_branches`
+and press **Resolve node** or double-click it with the left button to expand the
+plan to 7 nodes: `expand_branches`, `prepare_data`, two `simulate`, two
+`postprocess`, and `gather`. Select a child node, optionally edit its parameters
+(for example `simulate` #1 `gain` to 0.5) and toggle its `auto_resolve` checkbox,
+then resolve it to show its provisional resolved value in the editor and graph;
+the resolved branch writes its `simulation_0` file while the other branch stays
+unresolved. Resolve writes no run log; only **Execute** writes one.
 
 ## Run it from the CLI
 

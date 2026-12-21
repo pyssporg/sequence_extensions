@@ -11,7 +11,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 STATIC = REPO_ROOT / "packages" / "gui" / "src" / "seq_ext_gui" / "static"
-STATIC_FILES = ["index.html", "styles.css", "app.js", "graph.js"]
+STATIC_FILES = ["index.html", "styles.css", "app.js", "plan.js", "run.js", "graph.js"]
 SAMPLE_PLAN = REPO_ROOT / "packages" / "gui" / "examples" / "imaginary_flow" / "plan.json"
 
 
@@ -64,7 +64,7 @@ def test_app_js_references_http_api() -> None:
         assert endpoint in source, f"app.js does not call {endpoint}"
 
 
-@pytest.mark.parametrize("name", ["app.js", "graph.js"])
+@pytest.mark.parametrize("name", ["app.js", "plan.js", "run.js", "graph.js"])
 def test_javascript_parses_as_an_es_module(name: str) -> None:
     node = shutil.which("node")
     if node is None:
@@ -103,22 +103,81 @@ def test_module_script_runs_after_dom() -> None:
     assert html.rindex("/static/app.js") > html.rindex("</main>")
 
 
-def test_plan_emits_only_the_engine_fields() -> None:
-    source = read("app.js")
-    body = function_body(source, "planDocument")
+def test_plan_module_pure_helpers(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    plan_uri = (STATIC / "plan.js").as_uri()
+    source = read("plan.js")
     for field in ("schema", "parameters", "nodes", "edges"):
-        assert re.search(rf"\b{field}\b", body), f"planDocument omits {field}"
-    assert "options" not in body, "flow-plan/3 has no options block"
+        assert field in source, f"plan.js omits {field}"
     assert "flow-plan/3" in source
-    assert "auto_resolve" in body, "planDocument drops auto_resolve"
-    assert "delete out.editable" in body, "planDocument keeps editable"
-    assert "delete out.note" in body, "planDocument keeps note"
-    assert "delete out.provisional" in body, "planDocument keeps provisional"
-    assert "delete out.resolved_value" in body, "planDocument keeps resolved_value"
-    assert re.search(r"\bpath:\s*Array\.isArray\(node\.path\)", body), "path identity lost"
-    assert re.search(r"\binstance:\s*node\.instance\s*\?\?\s*1", body), "instance identity lost"
-    assert re.search(r"\bfrom:\s*edge\.from\s*\?\?\s*edge\.source", body)
-    assert re.search(r"\bto:\s*edge\.to\s*\?\?\s*edge\.target", body)
+    assert "auto_resolve" in source
+    assert "read_only" in source and "reason" in source
+    assert "provisional" not in source and "resolved_value" not in source
+
+    script = tmp_path / "plan_module.mjs"
+    script.write_text(
+        f"""
+import {{
+  buildRootPlan,
+  clonePlan,
+  indexResolved,
+  nodeKey,
+  normalizePlan,
+  paramDisplay,
+  planDocument,
+}} from {plan_uri!r};
+
+function check(value, message) {{
+  if (!value) throw new Error(message);
+}}
+
+const node = {{ id: 1, name: "simulate", path: ["pipeline", "simulate"], instance: 2 }};
+check(nodeKey(node) !== nodeKey({{ ...node, instance: 3 }}), "nodeKey ignores instance");
+check(nodeKey(node) !== nodeKey({{ ...node, path: ["x", "simulate"] }}), "nodeKey ignores path");
+
+const raw = {{
+  parameters: [{{ name: "n", value: 2 }}],
+  nodes: [{{ id: 1, name: "simulate", params: [{{ name: "gain", value: 0.8 }}] }}],
+  edges: [{{ source: 1, target: 2, param: "x" }}],
+}};
+const normalized = normalizePlan(raw);
+check(normalized !== raw && raw.nodes[0].kind === undefined, "normalizePlan mutates input");
+check(normalized.nodes[0].kind === "node", "kind default");
+check(normalized.nodes[0].auto_resolve === false, "auto_resolve default");
+check(normalized.nodes[0].path.length === 0, "path default");
+check(normalized.edges[0].from === 1 && normalized.edges[0].to === 2, "edge alias lost");
+check(!("editable" in normalized.parameters[0]), "display field added to plan");
+check(!("provisional" in normalized.nodes[0]), "provisional added to plan");
+
+const doc = planDocument(normalized);
+check(doc !== normalized, "planDocument must copy");
+doc.nodes[0].name = "changed";
+check(normalized.nodes[0].name === "simulate", "planDocument copy shares nodes");
+
+check(
+  paramDisplay({{ read_only: true, reason: "bound" }}).editable === false &&
+    paramDisplay({{ read_only: true, reason: "bound" }}).note === "bound",
+  "read_only display lost",
+);
+check(paramDisplay({{}}).editable === true && paramDisplay({{}}).note === null, "editable display");
+
+const root = buildRootPlan({{
+  params: [{{ name: "n", type: "int", required: false, default: 2 }}],
+}});
+check(root.parameters[0].name === "n" && root.parameters[0].value === 2, "root parameter");
+check(root.nodes.length === 0 && root.edges.length === 0, "root plan has child nodes");
+
+const map = indexResolved([
+  {{ name: "simulate", path: ["pipeline", "simulate"], instance: 2, provisional: true, value: 3 }},
+]);
+check(map.size === 1 && map.get(nodeKey(node)).value === 3, "resolved snapshot key");
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, f"plan module test failed:\n{proc.stderr}"
 
 
 def test_build_payload_shape() -> None:
@@ -150,7 +209,7 @@ def test_plan_import_recovers_the_flow_root(tmp_path: Path) -> None:
     import_body = function_body(source, "importPlanText")
     assert "await inventoryReady" in import_body, "import must wait for discovery"
     assert "planFlowName(document)" in import_body, "import must recover the plan root"
-    assert import_body.index("planFlowName(document)") < import_body.index("applyPlan(document)"), (
+    assert import_body.index("planFlowName(document)") < import_body.index("applyPlan(document"), (
         "the root must be known before the plan is applied"
     )
 
@@ -232,36 +291,51 @@ def test_resolve_ui_controls_and_target_identity(tmp_path: Path) -> None:
     assert "state.resolving = false" in source
     assert "function selectedPlanNode" in source
     assert "function syncResolveButton" in source
+    assert "function resolveNodeByKey" in source
     assert "function resolveSelectedNode" in source
     assert "function handleResolveResult" in source
+    assert "onResolve: resolveNodeByKey" in source
     assert 'ui.resolveNode.addEventListener("click", resolveSelectedNode)' in source
+    graph_source = read("graph.js")
+    assert 'group.addEventListener("dblclick"' in graph_source
+    assert "options.onResolve(key)" in graph_source
+    assert "function buildAutoResolveToggle" in source
+    toggle = function_body(source, "buildAutoResolveToggle")
+    assert 'input.type = "checkbox"' in toggle
+    assert "input.checked = node.auto_resolve === true" in toggle
+    assert "node.auto_resolve = input.checked" in toggle
+    resolve_key = function_body(source, "resolveNodeByKey")
+    assert "selectNode(key)" in resolve_key
+    assert "resolveSelectedNode()" in resolve_key
     resolve = function_body(source, "resolveSelectedNode")
     assert '"/api/resolve"' in resolve
     assert re.search(r"\bname:\s*node\.name\b", resolve)
     assert re.search(r"\bpath:\s*Array\.isArray\(node\.path\)", resolve)
     assert re.search(r"\binstance:\s*node\.instance\s*\?\?\s*1", resolve)
-    assert "syncResolveButton()" in function_body(source, "clearPlan")
-    assert "syncResolveButton()" in function_body(source, "resetForRoot")
+    assert "syncControls()" in function_body(source, "clearPlan")
+    assert "clearPlan()" in function_body(source, "resetForRoot")
     assert "syncResolveButton()" in function_body(source, "renderNodeEditor")
-    assert "syncResolveButton()" in function_body(source, "showPlanView")
+    assert "syncControls()" in function_body(source, "renderCurrentPlan")
 
+    plan_uri = (STATIC / "plan.js").as_uri()
     script = tmp_path / "resolve_target.mjs"
     script.write_text(
+        f"import {{ nodeKey }} from {plan_uri!r};\n"
         "const ROOT_NODE_ID = 'root';\n"
+        "const node = {\n"
+        "  id: 7,\n"
+        "  name: 'simulate',\n"
+        "  path: ['pipeline', 'simulate'],\n"
+        "  instance: 2,\n"
+        "  params: [],\n"
+        "};\n"
         "const state = {\n"
         "  flowFile: 'flows.py',\n"
         "  flowName: 'pipeline',\n"
-        "  plan: { nodes: [\n"
-        "    {\n"
-        "      id: 7,\n"
-        "      name: 'simulate',\n"
-        "      path: ['pipeline', 'simulate'],\n"
-        "      instance: 2,\n"
-        "      params: [],\n"
-        "    },\n"
-        "  ] },\n"
-        "  preview: false,\n"
-        "  selectedId: 7,\n"
+        "  plan: { nodes: [node] },\n"
+        "  draft: false,\n"
+        "  planning: false,\n"
+        "  selectedKey: nodeKey(node),\n"
         "  resolving: false,\n"
         "  nodes: [],\n"
         "};\n"
@@ -282,7 +356,8 @@ def test_resolve_ui_controls_and_target_identity(tmp_path: Path) -> None:
         "  return Promise.resolve({ ok: true });\n"
         "}\n"
         "function handleResolveResult(result) { received = result; }\n"
-        "function syncResolveButton() {}\n"
+        "function syncControls() {}\n"
+        "function renderCurrentPlan() {}\n"
         "function selectedPlanNode() {\n"
         + function_body(source, "selectedPlanNode")
         + "\n}\n"
@@ -318,32 +393,28 @@ def test_resolve_merges_snapshots_and_preserves_selection(tmp_path: Path) -> Non
     if node is None:
         pytest.skip("node is not installed")
     source = read("app.js")
+    plan_uri = (STATIC / "plan.js").as_uri()
     script = tmp_path / "resolve_merge.mjs"
     script.write_text(
+        f"import {{ indexResolved, nodeKey }} from {plan_uri!r};\n"
         "const ROOT_NODE_ID = 'root';\n"
+        "const selected = {\n"
+        "  id: 2, name: 'simulate', path: ['inspect_pipeline', 'simulate'], instance: 1,\n"
+        "};\n"
         "const state = {\n"
         "  flowName: 'pipeline',\n"
         "  nodes: [],\n"
-        "  preview: false,\n"
-        "  selectedId: 7,\n"
-        "  plan: { nodes: [\n"
-        "    { id: 7, name: 'simulate', path: ['inspect_pipeline', 'simulate'], instance: 1 },\n"
-        "  ] },\n"
+        "  plan: { nodes: [selected] },\n"
+        "  inspection: new Map(),\n"
+        "  selectedKey: nodeKey(selected),\n"
         "};\n"
         "let applied = null;\n"
         "let warnings = null;\n"
         "function showEvalError(text) { throw new Error(text); }\n"
         "function renderWarnings(list) { warnings = list; }\n"
-        "function markDirty() {}\n"
         "function hideEvalError() {}\n"
         "function syncNodeSelection() {}\n"
         "function applyPlan(plan, options) { applied = { plan, options }; }\n"
-        "function nodeIdentity(node) {\n"
-        + function_body(source, "nodeIdentity")
-        + "\n}\n"
-        "function selectedPlanNode() {\n"
-        + function_body(source, "selectedPlanNode")
-        + "\n}\n"
         "function handleResolveResult(result) {\n"
         + function_body(source, "handleResolveResult")
         + "\n}\n"
@@ -386,15 +457,17 @@ const result = {
 };
 handleResolveResult(result);
 check(warnings && warnings[0] === "warn", "warnings not rendered");
-check(applied && applied.options.selectedId === 2, "selected occurrence not preserved");
+check(applied && applied.options.selectedKey === state.selectedKey, "selection key not preserved");
 check(applied.options.status.includes("resolved"), "resolved status missing");
-const sim1 = result.plan.nodes[1];
-const sim2 = result.plan.nodes[2];
+check(state.inspection.size === 2, "resolved snapshots not indexed separately");
 check(
-  sim1.provisional === true && sim1.resolved_value === "a.json",
-  "resolved snapshot not merged",
+  state.inspection.get(nodeKey(selected)).value === "a.json",
+  "resolved snapshot missing from inspection map",
 );
-check(!sim2.provisional && sim2.resolved_value === undefined, "unresolved node annotated");
+check(
+  !("provisional" in result.plan.nodes[1]) && !("resolved_value" in result.plan.nodes[1]),
+  "provisional data merged into plan nodes",
+);
 """,
         encoding="utf-8",
     )
@@ -437,11 +510,13 @@ check(flowSelectionError(), null, "selected flow passes");
 def test_plan_import_export_controls() -> None:
     html = read("index.html")
     source = read("app.js")
-    toolbar = html[html.index('id="dirty-hint"') : html.index('id="cancel"')]
+    toolbar = html[html.index('id="import-plan"') : html.index('id="cancel"')]
     for element_id in ("import-plan", "export-plan", "plan-file", "plan-status"):
         assert f'id="{element_id}"' in toolbar, f"#{element_id} must sit in the graph toolbar"
     assert 'accept=".json,application/json"' in html
     assert 'type="file"' in html
+    assert 'id="dirty-hint"' not in html
+    assert 'id="evaluate"' not in html
 
     assert 'id="flow-file"' not in html
     assert "Flow file" not in html
@@ -557,21 +632,33 @@ def test_node_inventory_discovery() -> None:
     assert 'label.textContent = "preview"' in source
 
 
-def test_root_preview_and_required_inputs() -> None:
+def test_auto_plan_root_and_required_inputs() -> None:
     html = read("index.html")
     source = read("app.js")
+    plan_source = read("plan.js")
 
+    assert 'id="evaluate"' not in html
     assert 'id="flow-select"' not in html
     for removed in ("flow-params", "flow-params-status", "flow-params-error"):
         assert f'id="{removed}"' not in html
-
-    assert "function buildRootPreview" in source
-    assert "function applyPreviewPlan" in source
-    assert "state.preview" in source
-    assert '"preview"' in source
+    assert "buildRootPreview" not in source
+    assert "applyPreviewPlan" not in source
+    assert "state.preview" not in source
+    assert "function buildRootPlan" in plan_source
     assert "function validateRequiredInputs" in source
     assert "Missing required flow parameter(s): " in source
-    assert "Fill required inputs, then Evaluate." in source
+    assert "Fill required inputs, then Evaluate." not in source
+    assert "function scheduleEvaluate" in source
+    assert "planToken" in source
+    assert "planning…" in source
+    select_flow = function_body(source, "selectFlow")
+    assert "applyPlan(buildRootPlan(card)" in select_flow
+    assert "await evaluate()" in select_flow
+    evaluate_body = function_body(source, "evaluate")
+    assert 'postJson("/api/evaluate"' in evaluate_body
+    assert "if (token !== planToken) return" in evaluate_body
+    schedule = function_body(source, "scheduleEvaluate")
+    assert "setTimeout" in schedule and "evaluate()" in schedule
 
 
 def test_plan_has_no_run_options_surface() -> None:
@@ -592,9 +679,14 @@ def test_plan_has_no_run_options_surface() -> None:
 
 def test_parameter_edits_use_the_plan_not_overrides() -> None:
     source = read("app.js")
-    assert "param.editable !== false" in source
+    plan_source = read("plan.js")
+    assert "function paramDisplay" in plan_source
+    assert "param?.read_only" in plan_source
+    assert "const display = paramDisplay(param)" in source
     assert "input.disabled = !editable" in source
     assert "function buildParam(param, commit)" in source
+    assert "param.editable" not in source
+    assert "param.note" not in source
     for removed in ("reconcileOverrides", "deleteOverride", "state.overrides", "emptyOverrides"):
         assert removed not in source, f"stale override helper remains: {removed}"
     assert "param.value = value" in source
@@ -721,7 +813,7 @@ def test_synthetic_root_is_gui_only() -> None:
 
     # Apply selects the root and passes the flow label to the renderer.
     assert "ROOT_NODE_ID" in app
-    assert "state.selectedId = ROOT_NODE_ID" in app
+    assert "state.selectedKey = planHasKey(normalized, wanted) ? wanted : ROOT_NODE_ID" in app
     assert "rootLabel: state.flowName" in app
 
     # The standalone flow-inputs panel is replaced by the root node editor.
@@ -743,6 +835,7 @@ def test_graph_layout_edge_cases(tmp_path: Path) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
+    (tmp_path / "plan.js").write_text(read("plan.js"), encoding="utf-8")
     module = tmp_path / "graph.mjs"
     module.write_text(read("graph.js"), encoding="utf-8")
     script = tmp_path / "layout.mjs"
@@ -817,6 +910,7 @@ def test_sample_plan_layers_follow_flow_plan_direction(tmp_path: Path) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
+    (tmp_path / "plan.js").write_text(read("plan.js"), encoding="utf-8")
     module = tmp_path / "graph.mjs"
     module.write_text(read("graph.js"), encoding="utf-8")
     script = tmp_path / "sample_layout.mjs"
@@ -900,42 +994,32 @@ def test_run_graph_dependencies_follow_flow_plan_direction(tmp_path: Path) -> No
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    source = read("app.js")
+    plan_uri = (STATIC / "plan.js").as_uri()
+    run_uri = (STATIC / "run.js").as_uri()
     script = tmp_path / "run_graph.mjs"
     script.write_text(
-        'import { readFileSync } from "node:fs";\n'
-        "const state = { plan: null, run: null };\n"
-        "const ui = { graph: {} };\n"
-        "let lastStates = null;\n"
-        "function setGraphNodeStates(svg, states) { lastStates = states; }\n"
-        "function pathKey(path) {\n" + function_body(source, "pathKey") + "\n}\n"
-        "function refreshRunGraph() {\n" + function_body(source, "refreshRunGraph") + "\n}\n"
-        "function startRunGraph() {\n"
-        + function_body(source, "startRunGraph")
-        + "\n}\n"
-        + f"state.plan = JSON.parse(readFileSync({str(SAMPLE_PLAN)!r}, 'utf-8'));\n"
+        f'import {{ readFileSync }} from "node:fs";\n'
+        f"import {{ buildRunState, computeRunStates }} from {run_uri!r};\n"
+        f"import {{ nodeKey }} from {plan_uri!r};\n"
+        f"const plan = JSON.parse(readFileSync({str(SAMPLE_PLAN)!r}, 'utf-8'));\n"
         + """
 function check(value, message) {
   if (!value) throw new Error(message);
 }
-
-const byKey = new Map(
-  state.plan.nodes.map((node) => [`${node.name}#${node.instance}`, String(node.id)]),
-);
-function id(key) {
-  const found = byKey.get(key);
-  check(found, `missing node ${key}`);
-  return found;
+function key(name, instance) {
+  const node = plan.nodes.find((entry) => entry.name === name && entry.instance === instance);
+  check(node, `missing node ${name}#${instance}`);
+  return nodeKey(node);
 }
-const prep = id("prepare_data#1");
-const sim1 = id("simulate#1");
-const sim2 = id("simulate#2");
-const post1 = id("postprocess#1");
-const post2 = id("postprocess#2");
-const gather = id("gather#1");
+const prep = key("prepare_data", 1);
+const sim1 = key("simulate", 1);
+const sim2 = key("simulate", 2);
+const post1 = key("postprocess", 1);
+const post2 = key("postprocess", 2);
+const gather = key("gather", 1);
 
-startRunGraph();
-const deps = state.run.deps;
+const run = buildRunState(plan);
+const deps = run.deps;
 check(deps.get(prep).length === 0, "entry node has no dependencies");
 for (const sim of [sim1, sim2]) {
   check(
@@ -954,35 +1038,35 @@ check(
     deps.get(gather).includes(post2),
   "gather depends on both postprocess branches",
 );
-refreshRunGraph();
-check(lastStates.get(prep) === "running", "entry node starts running");
+let states = computeRunStates(run);
+check(states.get(prep) === "running", "entry node starts running");
 check(
-  ![sim1, sim2, post1, post2, gather].some((id) => lastStates.has(id)),
+  ![sim1, sim2, post1, post2, gather].some((key) => states.has(key)),
   "dependents wait for dependencies",
 );
-state.run.outcomes.set(prep, "ok");
-refreshRunGraph();
-check(lastStates.get(prep) === "ok", "prepare_data outcome kept");
+run.outcomes.set(prep, "ok");
+states = computeRunStates(run);
+check(states.get(prep) === "ok", "prepare_data outcome kept");
 check(
-  lastStates.get(sim1) === "running" && lastStates.get(sim2) === "running",
+  states.get(sim1) === "running" && states.get(sim2) === "running",
   "both simulate branches become ready after prepare_data",
 );
 check(
-  ![post1, post2, gather].some((id) => lastStates.has(id)),
+  ![post1, post2, gather].some((key) => states.has(key)),
   "postprocess and gather wait for simulate",
 );
-state.run.outcomes.set(sim1, "ok");
-refreshRunGraph();
-check(lastStates.get(post1) === "running", "postprocess #1 becomes ready after simulate #1");
-check(!lastStates.has(post2), "postprocess #2 waits for simulate #2");
-check(!lastStates.has(gather), "gather waits for both postprocess branches");
-state.run.outcomes.set(sim2, "ok");
-refreshRunGraph();
-check(lastStates.get(post2) === "running", "postprocess #2 becomes ready after simulate #2");
-state.run.outcomes.set(post1, "ok");
-state.run.outcomes.set(post2, "ok");
-refreshRunGraph();
-check(lastStates.get(gather) === "running", "gather becomes ready after both postprocess branches");
+run.outcomes.set(sim1, "ok");
+states = computeRunStates(run);
+check(states.get(post1) === "running", "postprocess #1 becomes ready after simulate #1");
+check(!states.has(post2), "postprocess #2 waits for simulate #2");
+check(!states.has(gather), "gather waits for both postprocess branches");
+run.outcomes.set(sim2, "ok");
+states = computeRunStates(run);
+check(states.get(post2) === "running", "postprocess #2 becomes ready after simulate #2");
+run.outcomes.set(post1, "ok");
+run.outcomes.set(post2, "ok");
+states = computeRunStates(run);
+check(states.get(gather) === "running", "gather becomes ready after both postprocess branches");
 """,
         encoding="utf-8",
     )

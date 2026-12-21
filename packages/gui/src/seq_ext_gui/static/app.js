@@ -8,6 +8,20 @@ import {
   selectGraphNode,
   setGraphNodeStates,
 } from "./graph.js";
+import {
+  buildRootPlan,
+  indexResolved,
+  nodeKey,
+  normalizePlan,
+  paramDisplay,
+  planDocument,
+  SCHEMA_MARKER,
+} from "./plan.js";
+import {
+  applyRunRecord as applyRunStateRecord,
+  buildRunState,
+  computeRunStates,
+} from "./run.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,7 +37,6 @@ const ui = {
   importPlan: $("import-plan"),
   exportPlan: $("export-plan"),
   planFile: $("plan-file"),
-  evaluate: $("evaluate"),
   evalError: $("eval-error"),
   warnings: $("warnings"),
   graph: $("graph"),
@@ -31,7 +44,6 @@ const ui = {
   fitGraph: $("fit-graph"),
   execute: $("execute"),
   cancel: $("cancel"),
-  dirtyHint: $("dirty-hint"),
   selectedNode: $("selected-node"),
   resolveNode: $("resolve-node"),
   nodeEditor: $("node-editor"),
@@ -41,7 +53,6 @@ const ui = {
   clearLog: $("clear-log"),
 };
 
-const SCHEMA_MARKER = "flow-plan/3";
 const PUT_METHOD = "PUT";
 
 const state = {
@@ -55,10 +66,11 @@ const state = {
   schema: null,
   nodes: [],
   plan: null,
-  preview: false,
-  selectedId: null,
+  inspection: new Map(),
+  draft: false,
+  selectedKey: null,
+  planning: false,
   resolving: false,
-  dirty: false,
   jobId: null,
   source: null,
   run: null,
@@ -68,6 +80,15 @@ let widgetSeq = 0;
 let nodeInventoryToken = 0;
 let inventoryReady = Promise.resolve();
 let treeToken = 0;
+let planToken = 0;
+let replanTimer = null;
+
+function clearReplanTimer() {
+  if (replanTimer !== null) {
+    clearTimeout(replanTimer);
+    replanTimer = null;
+  }
+}
 
 function nextId(prefix) {
   widgetSeq += 1;
@@ -303,7 +324,9 @@ function runActive() {
   return (
     state.source !== null ||
     state.jobId !== null ||
-    !ui.cancel.classList.contains("hidden")
+    !ui.cancel.classList.contains("hidden") ||
+    state.planning ||
+    state.resolving
   );
 }
 
@@ -379,15 +402,11 @@ function resetForRoot() {
   resetTree();
   state.flowFile = null;
   state.flowName = null;
-  state.selectedId = null;
-  state.resolving = false;
   state.nodes = [];
   nodeInventoryToken += 1;
   renderNodeCards("Select a .py file to list nodes.");
   ui.planFile.value = "";
   clearPlan();
-  ui.resolveNode.disabled = true;
-  syncResolveButton();
   ui.log.replaceChildren();
   ui.resultBanner.classList.add("hidden");
   ui.resultBanner.replaceChildren();
@@ -430,31 +449,42 @@ async function selectFile(path) {
 }
 
 function clearPlan() {
+  planToken += 1;
+  clearReplanTimer();
   state.plan = null;
-  state.preview = false;
-  state.selectedId = null;
-  state.dirty = false;
-  ui.execute.disabled = true;
-  ui.exportPlan.disabled = true;
-  ui.resolveNode.disabled = true;
-  ui.dirtyHint.classList.add("hidden");
+  state.inspection = new Map();
+  state.draft = false;
+  state.planning = false;
+  state.resolving = false;
+  state.selectedKey = null;
   ui.graphEmpty.classList.remove("hidden");
-  ui.graphEmpty.textContent = "Evaluate a flow to see its graph";
+  ui.graphEmpty.textContent = "Select a flow to build its root plan";
   ui.selectedNode.textContent = "none";
   ui.nodeEditor.replaceChildren(message("Select a node in the graph.", "muted"));
   ui.planStatus.textContent = "none";
   renderGraph(ui.graph, null);
-  syncResolveButton();
+  syncControls();
 }
 
-function selectFlow(name) {
+async function selectFlow(name) {
   const value = name || "";
   if (value === (state.flowName || "")) return;
   state.flowName = value || null;
   syncNodeSelection();
   const card = state.nodes.find((node) => String(node?.name ?? "") === value);
-  if (card) applyPreviewPlan(card);
-  else clearPlan();
+  if (!card) {
+    clearPlan();
+    return;
+  }
+  planToken += 1;
+  clearReplanTimer();
+  state.inspection = new Map();
+  applyPlan(buildRootPlan(card), {
+    status: "root",
+    selectedKey: ROOT_NODE_ID,
+    draft: true,
+  });
+  await evaluate();
 }
 
 function syncNodeSelection() {
@@ -525,7 +555,9 @@ async function discoverNodes(path, token) {
     state.nodes = Array.isArray(data.nodes) ? data.nodes : [];
     renderNodeCards();
     if (state.nodes.length === 1 && !state.flowName) {
-      selectFlow(state.nodes[0].name);
+      selectFlow(state.nodes[0].name).catch((error) =>
+        showEvalError(`Plan failed: ${error.message}`),
+      );
     }
   } catch (error) {
     if (token !== nodeInventoryToken) return;
@@ -586,117 +618,61 @@ function buildNodeCard(node) {
 
 // ------------------------------------------------------------------- plan ----
 
-function markDirty() {
-  if (!state.plan || state.preview) return;
-  state.dirty = true;
-  ui.dirtyHint.classList.remove("hidden");
-}
-
-function buildRootPreview(card) {
-  const params = Array.isArray(card?.params) ? card.params : [];
-  return {
-    schema: SCHEMA_MARKER,
-    parameters: params.map((param) => ({
-      name: param.name,
-      type: param.type ?? "",
-      required: Boolean(param.required),
-      default: param.default ?? null,
-      value: param.default ?? null,
-    })),
-    nodes: [],
-    edges: [],
-  };
-}
-
 function selectedPlanNode() {
-  if (!state.plan || !state.selectedId || state.selectedId === ROOT_NODE_ID) return null;
-  const node = (state.plan.nodes || []).find(
-    (candidate) => String(candidate.id) === String(state.selectedId),
-  );
-  return node || null;
+  if (!state.plan || !state.selectedKey || state.selectedKey === ROOT_NODE_ID) return null;
+  return (state.plan.nodes || []).find((node) => nodeKey(node) === state.selectedKey) || null;
+}
+
+function planHasKey(plan, key) {
+  if (key === ROOT_NODE_ID) return true;
+  return (plan?.nodes || []).some((node) => nodeKey(node) === key);
 }
 
 function syncResolveButton() {
   const node = selectedPlanNode();
-  const enabled = Boolean(state.plan && !state.preview && !state.resolving && node);
+  const enabled = Boolean(
+    state.plan && !state.draft && !state.planning && !state.resolving && node,
+  );
   ui.resolveNode.disabled = !enabled;
   ui.resolveNode.textContent = state.resolving ? "Resolving…" : "Resolve node";
 }
 
-function nodeIdentity(node) {
-  const path = Array.isArray(node?.path) ? node.path.map((part) => String(part)) : [];
-  return JSON.stringify([String(node?.name ?? ""), path, Number(node?.instance ?? 1)]);
-}
-
-function showPlanView(plan, { preview, status, emptyText, selectedId }) {
-  state.plan = plan;
-  state.preview = preview;
-  if (selectedId === undefined || selectedId === null) state.selectedId = ROOT_NODE_ID;
-  else state.selectedId = selectedId;
-  state.dirty = false;
-  ui.dirtyHint.classList.add("hidden");
-  ui.execute.disabled = preview;
-  ui.exportPlan.disabled = preview;
-  ui.planStatus.textContent = status;
-  ui.graphEmpty.classList.add("hidden");
-  renderGraph(ui.graph, plan, {
-    onSelect: selectNode,
-    selectedId: state.selectedId,
-    rootLabel: state.flowName || "",
-    emptyText,
-  });
-  renderNodeEditor();
+function syncControls() {
+  const hasPlan = Boolean(state.plan);
+  const busy = state.planning || state.resolving;
+  const active = runActive();
+  ui.execute.disabled = !hasPlan || state.draft || busy || active;
+  ui.exportPlan.disabled = !hasPlan || state.draft || busy;
   syncResolveButton();
 }
 
-function applyPreviewPlan(card) {
-  showPlanView(buildRootPreview(card), {
-    preview: true,
-    status: "preview",
-    emptyText: "Fill required inputs, then Evaluate.",
+function renderGraphOnly() {
+  if (!state.plan) {
+    renderGraph(ui.graph, null);
+    return;
+  }
+  ui.graphEmpty.classList.add("hidden");
+  renderGraph(ui.graph, state.plan, {
+    onSelect: selectNode,
+    onResolve: resolveNodeByKey,
+    selectedKey: state.selectedKey,
+    inspection: state.inspection,
+    rootLabel: state.flowName || "",
+    emptyText: state.planning ? "Planning flow…" : "Root flow — no child nodes.",
   });
 }
 
-// Convert a wire/imported plan into the pure engine document. Only the
-// GUI-only display fields (`editable`, `note`, `provisional`,
-// `resolved_value`) are stripped; engine fields such as `read_only`,
-// `reason`, and `auto_resolve` stay intact.
-function planDocument(plan) {
-  if (!plan) return null;
-  const cleanParam = (param) => {
-    const out = { ...param };
-    delete out.editable;
-    delete out.note;
-    return out;
-  };
-  const cleanParams = (params) =>
-    (Array.isArray(params) ? params : []).map(cleanParam);
-  const parameters = cleanParams(plan.parameters);
-  const nodes = (Array.isArray(plan.nodes) ? plan.nodes : []).map((node) => {
-    const out = {
-      ...node,
-      id: node.id,
-      name: node.name,
-      kind: node.kind ?? "node",
-      path: Array.isArray(node.path) ? node.path : [],
-      instance: node.instance ?? 1,
-      auto_resolve: node.auto_resolve ?? false,
-      policy: { ...(node.policy || {}) },
-      params: cleanParams(node.params),
-    };
-    delete out.provisional;
-    delete out.resolved_value;
-    return out;
-  });
-  const edges = (Array.isArray(plan.edges) ? plan.edges : []).map((edge) => {
-    const out = {
-      from: edge.from ?? edge.source,
-      to: edge.to ?? edge.target,
-    };
-    if (Object.prototype.hasOwnProperty.call(edge, "param")) out.param = edge.param;
-    return out;
-  });
-  return { schema: SCHEMA_MARKER, parameters, nodes, edges };
+function renderCurrentPlan() {
+  renderGraphOnly();
+  renderNodeEditor();
+  syncControls();
+}
+
+function clearInspectionForKey(key) {
+  if (!state.inspection.delete(key)) return;
+  const block = ui.nodeEditor.querySelector(".resolved-value");
+  if (block) block.remove();
+  renderGraphOnly();
 }
 
 function buildPayload() {
@@ -708,12 +684,17 @@ function buildPayload() {
 }
 
 function applyPlan(plan, options = {}) {
-  showPlanView(plan, {
-    preview: false,
-    status: options.status || SCHEMA_MARKER,
-    selectedId: options.selectedId,
-    emptyText: "Root flow — no child nodes.",
-  });
+  const normalized = normalizePlan(plan);
+  state.plan = normalized;
+  state.draft = options.draft === true;
+  if (options.inspection instanceof Map) state.inspection = options.inspection;
+  const wanted =
+    options.selectedKey !== undefined && options.selectedKey !== null
+      ? String(options.selectedKey)
+      : ROOT_NODE_ID;
+  state.selectedKey = planHasKey(normalized, wanted) ? wanted : ROOT_NODE_ID;
+  ui.planStatus.textContent = options.status || SCHEMA_MARKER;
+  renderCurrentPlan();
 }
 
 async function importPlanText(text, label) {
@@ -738,22 +719,22 @@ async function importPlanText(text, label) {
       syncNodeSelection();
     }
   }
-  applyPlan(document);
-  markDirty();
+  state.inspection = new Map();
+  applyPlan(document, { status: SCHEMA_MARKER, selectedKey: ROOT_NODE_ID });
   if (!state.flowFile) {
-    showEvalError("Plan imported. Select a .py flow file, then press Evaluate.");
+    showEvalError("Plan imported. Select a .py flow file to load it.");
     return;
   }
   await evaluate();
 }
 
 function exportPlan() {
-  if (state.preview) {
-    showEvalError("Evaluate first: preview is not a plan.");
+  if (state.draft || state.planning) {
+    showEvalError("Plan is not ready yet.");
     return;
   }
   if (!state.plan) {
-    showEvalError("Nothing to export: evaluate or import a plan first.");
+    showEvalError("Nothing to export: select a flow or import a plan first.");
     return;
   }
   const text = JSON.stringify(planDocument(state.plan), null, 2);
@@ -789,6 +770,16 @@ function validateRequiredInputs() {
   return missing;
 }
 
+function scheduleEvaluate() {
+  clearReplanTimer();
+  replanTimer = setTimeout(() => {
+    replanTimer = null;
+    if (!state.flowFile || !state.flowName) return;
+    if (validateRequiredInputs().length) return;
+    evaluate();
+  }, 300);
+}
+
 async function evaluate() {
   if (!state.flowFile) {
     showEvalError("Select a .py flow file first.");
@@ -805,34 +796,42 @@ async function evaluate() {
     showEvalError(`Missing required flow parameter(s): ${missing.join(", ")}`);
     return;
   }
-  ui.evaluate.disabled = true;
-  ui.evaluate.textContent = "Evaluating…";
+  const token = ++planToken;
+  state.planning = true;
+  ui.planStatus.textContent = "planning…";
+  syncControls();
   try {
     const result = await postJson("/api/evaluate", buildPayload());
+    if (token !== planToken) return;
     handleEvaluateResult(result);
   } catch (error) {
-    showEvalError(`Evaluate failed: ${error.message}`);
+    if (token !== planToken) return;
+    showEvalError(`Plan failed: ${error.message}`);
+    ui.planStatus.textContent = state.draft ? "root" : state.plan ? SCHEMA_MARKER : "none";
   } finally {
-    ui.evaluate.disabled = false;
-    ui.evaluate.textContent = "Evaluate";
+    if (token === planToken) {
+      state.planning = false;
+      if (ui.planStatus.textContent === "planning…") {
+        ui.planStatus.textContent = state.draft ? "root" : state.plan ? SCHEMA_MARKER : "none";
+      }
+      renderCurrentPlan();
+    }
   }
 }
 
 function handleEvaluateResult(result) {
   if (!result || typeof result !== "object") {
-    showEvalError("Evaluate returned an unexpected response.");
+    showEvalError("Plan returned an unexpected response.");
     return;
   }
   renderWarnings(result.warnings);
 
   if (!result.ok) {
-    showEvalError(result.error || "Evaluate failed.", result.traceback);
-    markDirty();
+    showEvalError(result.error || "Plan failed.", result.traceback);
     return;
   }
   if (!result.plan) {
-    showEvalError("Evaluate succeeded but returned no plan.");
-    markDirty();
+    showEvalError("Plan succeeded but returned no plan.");
     return;
   }
 
@@ -841,7 +840,15 @@ function handleEvaluateResult(result) {
     state.flowName = result.flow_name;
     syncNodeSelection();
   }
-  applyPlan(result.plan);
+  const wanted = state.draft ? ROOT_NODE_ID : state.selectedKey;
+  state.inspection = new Map();
+  applyPlan(result.plan, { status: SCHEMA_MARKER, selectedKey: wanted });
+}
+
+function resolveNodeByKey(key) {
+  if (String(key) === String(ROOT_NODE_ID)) return;
+  selectNode(key);
+  resolveSelectedNode();
 }
 
 async function resolveSelectedNode() {
@@ -850,7 +857,7 @@ async function resolveSelectedNode() {
     return;
   }
   if (!state.plan) {
-    showEvalError("Evaluate the flow before resolving.");
+    showEvalError("Select a flow before resolving.");
     return;
   }
   const selectionError = flowSelectionError();
@@ -866,7 +873,7 @@ async function resolveSelectedNode() {
   if (state.resolving) return;
   hideEvalError();
   state.resolving = true;
-  syncResolveButton();
+  syncControls();
   try {
     const result = await postJson("/api/resolve", {
       ...buildPayload(),
@@ -881,7 +888,7 @@ async function resolveSelectedNode() {
     showEvalError(`Resolve failed: ${error.message}`);
   } finally {
     state.resolving = false;
-    syncResolveButton();
+    renderCurrentPlan();
   }
 }
 
@@ -894,12 +901,10 @@ function handleResolveResult(result) {
 
   if (!result.ok) {
     showEvalError(result.error || "Resolve failed.", result.traceback);
-    markDirty();
     return;
   }
   if (!result.plan) {
     showEvalError("Resolve succeeded but returned no plan.");
-    markDirty();
     return;
   }
 
@@ -908,35 +913,18 @@ function handleResolveResult(result) {
     state.flowName = result.flow_name;
     syncNodeSelection();
   }
-
-  const previous = selectedPlanNode();
-  const preservedKey = previous ? nodeIdentity(previous) : null;
-  const snapshots = new Map();
-  for (const entry of Array.isArray(result.resolved) ? result.resolved : []) {
-    if (!entry || typeof entry !== "object") continue;
-    snapshots.set(nodeIdentity(entry), entry);
-  }
-  const planNodes = Array.isArray(result.plan.nodes) ? result.plan.nodes : [];
-  for (const node of planNodes) {
-    const entry = snapshots.get(nodeIdentity(node));
-    if (entry && entry.provisional === true) {
-      node.provisional = true;
-      node.resolved_value = entry.value;
-    }
-  }
-
-  let selectedId = ROOT_NODE_ID;
-  if (preservedKey !== null) {
-    const match = planNodes.find((node) => nodeIdentity(node) === preservedKey);
-    if (match) selectedId = match.id;
-  }
-  applyPlan(result.plan, { selectedId, status: "flow-plan/3 · resolved" });
+  state.inspection = indexResolved(result.resolved);
+  applyPlan(result.plan, {
+    selectedKey: state.selectedKey,
+    status: "flow-plan/3 · resolved",
+  });
 }
 
-function selectNode(id) {
-  state.selectedId = id;
-  selectGraphNode(ui.graph, id);
+function selectNode(key) {
+  state.selectedKey = key;
+  selectGraphNode(ui.graph, key);
   renderNodeEditor();
+  syncControls();
 }
 
 // -------------------------------------------------------- parameter editor ----
@@ -961,13 +949,15 @@ function toNumber(text, integer) {
 }
 
 function buildParam(param, commit) {
-  const editable = param.editable !== false;
+  const display = paramDisplay(param);
+  const editable = display.editable;
+  const note = display.note;
   const kind = widgetKind(param.type);
   const value = param.value;
 
   const row = document.createElement("div");
   row.className = `param${editable ? "" : " readonly"}`;
-  if (!editable && param.note) row.title = param.note;
+  if (!editable && note) row.title = note;
 
   const inputId = nextId("param");
   const head = document.createElement("label");
@@ -1055,16 +1045,16 @@ function buildParam(param, commit) {
   }
 
   if (!editable) {
-    input.title = param.note || "read-only";
-    row.title = param.note || "read-only";
+    input.title = note || "read-only";
+    row.title = note || "read-only";
   }
   row.append(input);
 
-  if (!editable && param.note) {
-    const note = document.createElement("div");
-    note.className = "muted";
-    note.textContent = param.note;
-    row.append(note);
+  if (!editable && note) {
+    const noteNode = document.createElement("div");
+    noteNode.className = "muted";
+    noteNode.textContent = note;
+    row.append(noteNode);
   }
 
   if (editable) {
@@ -1112,6 +1102,26 @@ function formatResolvedValue(value) {
   }
 }
 
+function buildAutoResolveToggle(node) {
+  const label = document.createElement("label");
+  label.className = "auto-resolve";
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.id = nextId("auto-resolve");
+  input.checked = node.auto_resolve === true;
+  input.addEventListener("change", () => {
+    node.auto_resolve = input.checked;
+  });
+  const text = document.createElement("span");
+  text.textContent = "auto_resolve";
+  const note = document.createElement("span");
+  note.className = "muted";
+  note.textContent = "eligible for the inspection frontier";
+  label.htmlFor = input.id;
+  label.append(input, text, note);
+  return label;
+}
+
 function renderNodeEditor() {
   ui.nodeEditor.replaceChildren();
   syncResolveButton();
@@ -1120,7 +1130,7 @@ function renderNodeEditor() {
     ui.nodeEditor.append(message("Select a node in the graph.", "muted"));
     return;
   }
-  if (state.selectedId === ROOT_NODE_ID) {
+  if (state.selectedKey === ROOT_NODE_ID) {
     ui.selectedNode.textContent = state.flowName || "Flow parameters";
     const params = state.plan.parameters || [];
     if (!params.length) {
@@ -1131,15 +1141,14 @@ function renderNodeEditor() {
       ui.nodeEditor.append(
         buildParam({ ...param, value: displayParamValue(param.value, param.type) }, (value) => {
           param.value = value;
-          markDirty();
+          state.inspection = new Map();
+          scheduleEvaluate();
         }),
       );
     }
     return;
   }
-  const node = (state.plan.nodes || []).find(
-    (candidate) => String(candidate.id) === String(state.selectedId),
-  );
+  const node = selectedPlanNode();
   if (!node) {
     ui.selectedNode.textContent = "none";
     ui.nodeEditor.append(message("Select a node in the graph.", "muted"));
@@ -1147,14 +1156,16 @@ function renderNodeEditor() {
   }
 
   ui.selectedNode.textContent = `${node.name} #${node.instance}`;
+  ui.nodeEditor.append(buildAutoResolveToggle(node));
 
-  if (node.provisional === true) {
+  const inspection = state.inspection.get(nodeKey(node));
+  if (inspection && inspection.provisional === true) {
     const block = document.createElement("div");
     block.className = "resolved-value";
     const heading = document.createElement("h3");
     heading.textContent = "Provisional resolved value";
     const pre = document.createElement("pre");
-    pre.textContent = formatResolvedValue(node.resolved_value);
+    pre.textContent = formatResolvedValue(inspection.value);
     block.append(heading, pre);
     ui.nodeEditor.append(block);
   }
@@ -1167,7 +1178,7 @@ function renderNodeEditor() {
       ui.nodeEditor.append(
         buildParam({ ...param, value: displayParamValue(param.value, param.type) }, (value) => {
           setNodeParamValue(node, param.name, value);
-          markDirty();
+          clearInspectionForKey(nodeKey(node));
         }),
       );
     }
@@ -1240,7 +1251,7 @@ function buildPolicyEditor(node) {
         const parsed = parsePolicyField(input.checked, field);
         error.classList.add("hidden");
         setPolicyValue(node, key, parsed.value);
-        markDirty();
+        clearInspectionForKey(nodeKey(node));
       });
     } else {
       input.type = "number";
@@ -1261,7 +1272,7 @@ function buildPolicyEditor(node) {
         }
         error.classList.add("hidden");
         setPolicyValue(node, key, parsed.value);
-        markDirty();
+        clearInspectionForKey(nodeKey(node));
       });
     }
 
@@ -1317,150 +1328,19 @@ function renderWarnings(warnings) {
 
 // ----------------------------------------------------------------- run view ----
 
-function pathKey(path) {
-  return JSON.stringify(Array.isArray(path) ? path : []);
-}
-
 function startRunGraph() {
-  const plan = state.plan;
-  const nodes = Array.isArray(plan?.nodes) ? plan.nodes : [];
-  const nodesByPath = new Map();
-  for (const node of nodes) {
-    const key = pathKey(node.path);
-    if (!nodesByPath.has(key)) nodesByPath.set(key, []);
-    nodesByPath.get(key).push(node);
-  }
-  for (const list of nodesByPath.values()) {
-    list.sort((a, b) => Number(a.id) - Number(b.id));
-  }
-
-  const deps = new Map();
-  for (const node of nodes) deps.set(String(node.id), []);
-  for (const edge of Array.isArray(plan?.edges) ? plan.edges : []) {
-    const from = edge.from ?? edge.source;
-    const to = edge.to ?? edge.target;
-    if (from === undefined || to === undefined) continue;
-    const dependency = String(from);
-    const dependent = String(to);
-    if (!deps.has(dependency) || !deps.has(dependent)) continue;
-    deps.get(dependent).push(dependency);
-  }
-
-  state.run = {
-    nodesById: new Map(nodes.map((node) => [String(node.id), node])),
-    nodesByPath,
-    deps,
-    outcomes: new Map(),
-    retrying: new Set(),
-    assigned: new Set(),
-  };
+  state.run = buildRunState(state.plan);
   refreshRunGraph();
-}
-
-// Match a run-log record to a plan occurrence. Records carry the call path but
-// not the instance; bound argument values are compared with the plan's
-// parameter values, then instances of one path consume plan ids in order.
-function recordValues(record) {
-  const values = Array.isArray(record.args) ? [...record.args] : [];
-  if (record.kwargs && typeof record.kwargs === "object") {
-    values.push(...Object.values(record.kwargs));
-  }
-  return values;
-}
-
-function bindingScore(node, values) {
-  const planValues = (Array.isArray(node.params) ? node.params : [])
-    .map((param) => param.value)
-    .filter((value) => value !== null && value !== undefined)
-    .map((value) => JSON.stringify(value));
-  let score = 0;
-  for (const value of values) {
-    if (planValues.includes(JSON.stringify(value))) score += 1;
-  }
-  return score;
-}
-
-function bestScored(pool, values) {
-  let best = null;
-  let bestScore = -Infinity;
-  for (const node of pool) {
-    const score = bindingScore(node, values);
-    if (score > bestScore) {
-      best = node;
-      bestScore = score;
-    }
-  }
-  return best;
-}
-
-function matchRunNode(run, record) {
-  const key = pathKey(record.path);
-  const candidates = run.nodesByPath.get(key) || [];
-  const named = candidates.filter((node) => !record.node || node.name === record.node);
-  const pool = named.length ? named : candidates;
-  if (pool.length === 0) return null;
-
-  const values = recordValues(record);
-  let chosen = null;
-  if (Number(record.attempt ?? 0) > 1) {
-    const retrying = pool.filter((node) => run.retrying.has(String(node.id)));
-    chosen = bestScored(retrying.length ? retrying : pool, values);
-  } else {
-    const fresh = pool.filter((node) => {
-      const id = String(node.id);
-      return !run.outcomes.has(id) && !run.assigned.has(id);
-    });
-    chosen = bestScored(fresh, values);
-  }
-  if (!chosen) return null;
-
-  const id = String(chosen.id);
-  run.assigned.add(id);
-  return id;
 }
 
 function applyRunRecord(record) {
-  const run = state.run;
-  if (!run || !record || typeof record !== "object" || record.record !== "node") return;
-  const id = matchRunNode(run, record);
-  if (id === null) return;
-
-  const status = String(record.status ?? "");
-  if (status === "ok") {
-    run.outcomes.set(id, "ok");
-    run.retrying.delete(id);
-  } else if (status === "skipped") {
-    run.outcomes.set(id, "skipped");
-    run.retrying.delete(id);
-  } else {
-    const retries = Number(run.nodesById.get(id)?.policy?.retries ?? 0);
-    const attempt = Number(record.attempt ?? 0);
-    if (attempt > 0 && attempt <= retries) {
-      run.retrying.add(id);
-    } else {
-      run.outcomes.set(id, "error");
-      run.retrying.delete(id);
-    }
-  }
-  refreshRunGraph();
+  if (!state.run) return;
+  if (applyRunStateRecord(state.run, record)) refreshRunGraph();
 }
 
 function refreshRunGraph() {
-  const run = state.run;
-  if (!run) return;
-  const states = new Map();
-  for (const id of run.nodesById.keys()) {
-    const outcome = run.outcomes.get(id);
-    if (outcome) {
-      states.set(id, outcome);
-      continue;
-    }
-    const deps = run.deps.get(id) || [];
-    if (run.retrying.has(id) || deps.every((dep) => run.outcomes.get(dep) === "ok")) {
-      states.set(id, "running");
-    }
-  }
-  setGraphNodeStates(ui.graph, states);
+  if (!state.run) return;
+  setGraphNodeStates(ui.graph, computeRunStates(state.run));
 }
 
 function finishRunGraph() {
@@ -1477,8 +1357,8 @@ async function execute() {
     showEvalError("Select a .py flow file first.");
     return;
   }
-  if (!state.plan) {
-    showEvalError("Evaluate the flow before executing.");
+  if (!state.plan || state.draft || state.planning) {
+    showEvalError("Wait for the plan before executing.");
     return;
   }
   const selectionError = flowSelectionError();
@@ -1506,9 +1386,9 @@ async function execute() {
     setJobStatus("failed to start");
     showEvalError(`Execute failed: ${error.message}`);
     ui.cancel.classList.add("hidden");
-    ui.execute.disabled = !state.plan;
     state.jobId = null;
     finishRunGraph();
+    syncControls();
     unlockRootAfterRun();
   }
 }
@@ -1560,7 +1440,7 @@ function finishRun(data) {
   }
   ui.cancel.classList.add("hidden");
   ui.cancel.disabled = false;
-  ui.execute.disabled = !state.plan;
+  syncControls();
   unlockRootAfterRun();
 }
 
@@ -1666,7 +1546,7 @@ async function cancelRun() {
       state.jobId = null;
       ui.cancel.classList.add("hidden");
       setJobStatus("job already finished");
-      ui.execute.disabled = !state.plan;
+      syncControls();
       unlockRootAfterRun();
     } else {
       setJobStatus("cancel failed");
@@ -1702,7 +1582,6 @@ ui.projectRoot.addEventListener("keydown", (event) => {
     switchRoot();
   }
 });
-ui.evaluate.addEventListener("click", evaluate);
 ui.resolveNode.addEventListener("click", resolveSelectedNode);
 ui.execute.addEventListener("click", execute);
 ui.cancel.addEventListener("click", cancelRun);

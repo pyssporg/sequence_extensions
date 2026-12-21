@@ -34,7 +34,6 @@
       </div>
 
       <div class="section eval-section">
-        <button type="button" id="evaluate" class="primary wide">Evaluate</button>
         <div id="eval-error" class="error hidden" role="alert"></div>
         <ul id="warnings" class="warnings hidden" aria-label="Warnings"></ul>
       </div>
@@ -44,7 +43,6 @@
       <div class="panel graph-panel">
         <div class="toolbar">
           <h2>Dependency graph</h2>
-          <span id="dirty-hint" class="hint hidden">plan dirty — re-evaluate to refresh</span>
           <button type="button" id="import-plan" class="small">Import plan</button>
           <button type="button" id="export-plan" class="small" disabled>Export plan</button>
           <span id="plan-status" class="muted">none</span>
@@ -57,7 +55,7 @@
         </div>
         <div id="graph-wrap" class="graph-wrap">
           <svg id="graph" role="group" aria-label="Flow dependency graph"></svg>
-          <div id="graph-empty" class="graph-empty">Evaluate a flow to see its graph</div>
+          <div id="graph-empty" class="graph-empty">Select a flow to build its root plan</div>
         </div>
       </div>
 

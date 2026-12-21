@@ -647,6 +647,20 @@ input:disabled, select:disabled, textarea:disabled {
   word-break: break-word;
 }
 
+.auto-resolve {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-raised);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.auto-resolve input { width: auto; }
+
 .policy-grid {
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr);

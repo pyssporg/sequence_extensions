@@ -7,7 +7,19 @@ import hashlib
 import json
 from pathlib import Path
 
-from seq_ext_gui.contracts import ResolveTarget, WorkerRequest, encode_value, to_engine_plan
+import pytest
+from pydantic import ValidationError
+
+from seq_ext_gui.contracts import (
+    DiscoverResult,
+    ExecuteResult,
+    PlanResult,
+    ResolveResult,
+    ResolveTarget,
+    WorkerRequest,
+    encode_value,
+    to_engine_plan,
+)
 from seq_ext_gui.engine import _override_from_plan, discover, execute, plan, resolve
 
 RELATIVE_FLOW = '''\
@@ -89,19 +101,24 @@ def test_plan_emits_the_v3_document_shape(sample_project) -> None:
     assert document["edges"]
 
 
-def test_plan_applies_the_editability_heuristic(sample_project) -> None:
+def test_plan_preserves_engine_read_only_fields_without_gui_annotations(sample_project) -> None:
     result = plan(_request(sample_project))
 
     assert result.ok, result.error
+    assert isinstance(result, PlanResult)
     assert result.plan is not None
     scale = next(node for node in result.plan["nodes"] if node["name"] == "scale")
     factor = next(param for param in scale["params"] if param["name"] == "factor")
-    assert factor["editable"] is True
+    assert factor.get("read_only") is not True
+    assert "editable" not in factor
+    assert "note" not in factor
 
     double = next(node for node in result.plan["nodes"] if node["name"] == "double")
     bound = next(param for param in double["params"] if param["name"] == "x")
-    assert bound["editable"] is False
-    assert bound["note"] == "the code passes this value explicitly"
+    assert bound["read_only"] is True
+    assert bound["reason"] == "the code passes this value explicitly"
+    assert "editable" not in bound
+    assert "note" not in bound
 
     # Instances are edited independently, so no name-fan-out warning remains.
     assert not any("every instance" in warning for warning in result.warnings)
@@ -140,8 +157,8 @@ def test_plan_imports_a_hand_written_document(sample_project) -> None:
     assert edited["policy"]["retry_delay_seconds"] == 0.0
     factor = next(param for param in edited["params"] if param["name"] == "factor")
     assert factor["value"] == 10
-    # Editability comes from fresh code values, not the imported edit.
-    assert factor["editable"] is True
+    # Read-only status comes from fresh code values, not the imported edit.
+    assert factor.get("read_only") is not True
 
     # The edit targets one occurrence; its siblings keep the fresh defaults.
     for node in scale_instances:
@@ -221,6 +238,46 @@ def test_override_skips_unchanged_values(sample_project) -> None:
 
     assert not warnings
     assert "nodes" not in override
+
+
+def test_override_round_trips_auto_resolve(sample_project) -> None:
+    fresh = plan(_request(sample_project))
+    assert fresh.ok, fresh.error
+    assert fresh.plan is not None
+    document = to_engine_plan(fresh.plan)
+    seed = copy.deepcopy(document)
+    selected = next(
+        node for node in seed["nodes"] if node["name"] == "scale" and node["instance"] == 1
+    )
+    assert selected["auto_resolve"] is False
+    selected["auto_resolve"] = True
+
+    override, warnings = _override_from_plan(seed, document, {})
+
+    assert not warnings
+    assert override["nodes"] == [
+        {
+            "name": "scale",
+            "path": ["root", "scale"],
+            "instance": 1,
+            "auto_resolve": True,
+        }
+    ]
+    replanned = plan(_request(sample_project, plan=seed))
+    assert replanned.ok, replanned.error
+    assert replanned.plan is not None
+    edited = next(
+        node
+        for node in replanned.plan["nodes"]
+        if node["name"] == "scale" and node["instance"] == 1
+    )
+    sibling = next(
+        node
+        for node in replanned.plan["nodes"]
+        if node["name"] == "scale" and node["instance"] == 2
+    )
+    assert edited["auto_resolve"] is True
+    assert sibling["auto_resolve"] is False
 
 
 def test_stale_identity_is_warned_and_not_applied_name_wide(sample_project) -> None:
@@ -467,25 +524,52 @@ def test_resolve_rejects_an_unknown_target(tmp_path: Path) -> None:
     assert "unknown node 'missing'" in (result.error or "")
 
 
-def test_to_engine_plan_strips_gui_node_keys() -> None:
+def test_to_engine_plan_returns_a_deep_copy() -> None:
     plan_dict = {
+        "parameters": [{"name": "n", "value": 1}],
         "nodes": [
             {
                 "name": "x",
                 "path": [],
                 "instance": 1,
-                "provisional": True,
-                "resolved_value": 3,
-                "params": [{"name": "p", "value": 1, "editable": False, "note": "n"}],
+                "auto_resolve": False,
+                "params": [{"name": "p", "value": 1, "read_only": True, "reason": "bound"}],
             }
-        ]
+        ],
     }
 
-    node = to_engine_plan(plan_dict)["nodes"][0]
+    copied = to_engine_plan(plan_dict)
 
-    assert "provisional" not in node
-    assert "resolved_value" not in node
-    assert node["params"] == [{"name": "p", "value": 1}]
+    assert copied == plan_dict
+    assert copied is not plan_dict
+    assert copied["parameters"] is not plan_dict["parameters"]
+    assert copied["nodes"][0] is not plan_dict["nodes"][0]
+    copied["nodes"][0]["params"][0]["value"] = 99
+    assert plan_dict["nodes"][0]["params"][0]["value"] == 1
+
+
+def test_resolve_target_requires_both_path_and_instance() -> None:
+    assert ResolveTarget(name="scale").path is None
+    assert ResolveTarget(name="scale", path=["root", "scale"], instance=1).instance == 1
+    with pytest.raises(ValidationError):
+        ResolveTarget(name="scale", path=["root", "scale"])
+    with pytest.raises(ValidationError):
+        ResolveTarget(name="scale", instance=1)
+    with pytest.raises(ValidationError):
+        ResolveTarget(name="scale", path=["root", "scale"], instance=0)
+    with pytest.raises(ValidationError):
+        ResolveTarget(name="scale", path=["root", "scale"], instance=True)
+    with pytest.raises(ValidationError):
+        ResolveTarget(name="scale", bogus=1)
+
+
+def test_mode_specific_results_narrow_mode() -> None:
+    assert PlanResult(ok=True).mode == "plan"
+    assert DiscoverResult(ok=True).mode == "discover"
+    assert ResolveResult(ok=True).mode == "resolve"
+    assert ExecuteResult(ok=True).mode == "execute"
+    with pytest.raises(ValidationError):
+        PlanResult(ok=True, mode="execute")
 
 
 def test_flow_file_cwd_resolves_relative_paths(tmp_path: Path) -> None:

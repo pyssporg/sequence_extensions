@@ -11,7 +11,7 @@ executed truth of every run.
   <img src="packages/gui/docs/assets/gui.png" width="1000" alt="sequence_extensions flow studio: the flow_runner campaign dependency graph, node parameters, and streamed run log after a successful Execute">
 </p>
 
-<p align="center"><em>Evaluate builds the dependency graph and plan; Execute runs it and streams the run log — see <a href="packages/gui/docs/gui.md">packages/gui/docs/gui.md</a>.</em></p>
+<p align="center"><em>Selecting a flow builds the dependency graph and plan automatically; Execute runs it and streams the run log — see <a href="packages/gui/docs/gui.md">packages/gui/docs/gui.md</a>.</em></p>
 
 The workspace is organized into six distributions under `packages/`:
 
@@ -159,10 +159,12 @@ For Make, CI, and application-embedding recipes, see
 ## GUI
 
 `sequence-extensions-flow` also ships `seq_ext_gui`, a local, offline web GUI
-(behind the optional `gui` extra): preview a flow's dependency graph, resolve a
-selected node to expand its inner work and show provisional values, edit plan
-parameters and per-node policy, execute, and watch the run log stream. The GUI
-imports the engine; the engine never imports the GUI and stays zero-dependency.
+(behind the optional `gui` extra): selecting a flow builds its plan and
+dependency graph automatically, editing root inputs auto-replans, resolving a
+selected node expands its inner work and shows provisional values, and you can
+edit plan parameters and per-node policy, execute, and watch the run log stream.
+The GUI imports the engine; the engine never imports the GUI and stays
+zero-dependency.
 
 ```bash
 ./setup.sh                    # venv at .venv, all packages installed editable

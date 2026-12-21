@@ -15,51 +15,18 @@ import stat
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .schema import policy_defaults, schema_marker
 
-#: Keys the GUI adds to engine parameters for presentation only.
-GUI_PARAM_KEYS = frozenset({"editable", "note"})
-
-#: Keys the GUI adds to engine plan nodes for presentation only.
-GUI_NODE_KEYS = frozenset({"provisional", "resolved_value"})
-
-
-def annotate_param(
-    param: dict[str, Any], *, editable: bool = True, note: str | None = None
-) -> dict[str, Any]:
-    """Return *param* plus the GUI's display-only annotations."""
-    annotated = dict(param)
-    annotated["editable"] = bool(editable)
-    annotated["note"] = note
-    return annotated
-
 
 def to_engine_plan(plan_dict: dict[str, Any]) -> dict[str, Any]:
-    """Return a deep copy of *plan_dict* with GUI-only annotations stripped."""
-    document = copy.deepcopy(plan_dict)
-    document["parameters"] = [_strip_param(param) for param in document.get("parameters", ())]
-    document["nodes"] = [
-        {
-            **_strip_node(node),
-            "params": [_strip_param(param) for param in node.get("params", ())],
-        }
-        for node in document.get("nodes", ())
-    ]
-    return document
-
-
-def _strip_param(param: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in param.items() if key not in GUI_PARAM_KEYS}
-
-
-def _strip_node(node: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in node.items() if key not in GUI_NODE_KEYS}
+    """Return a deep copy of *plan_dict*."""
+    return copy.deepcopy(plan_dict)
 
 
 def _normalise_plan(plan: dict[str, Any]) -> dict[str, Any]:
-    """Keep the engine document intact and fill only GUI display annotations."""
+    """Keep the engine document intact and fill missing schema defaults."""
     document = copy.deepcopy(plan)
     document.setdefault("schema", schema_marker())
     document["parameters"] = [_normalise_param(param) for param in document.get("parameters") or ()]
@@ -69,10 +36,7 @@ def _normalise_plan(plan: dict[str, Any]) -> dict[str, Any]:
 
 
 def _normalise_param(param: dict[str, Any]) -> dict[str, Any]:
-    out = dict(param)
-    out.setdefault("editable", True)
-    out.setdefault("note", None)
-    return out
+    return dict(param)
 
 
 def _normalise_node(node: dict[str, Any]) -> dict[str, Any]:
@@ -118,9 +82,29 @@ class JobRequest(BaseModel):
 class ResolveTarget(BaseModel):
     name: str
     path: list[str] | None = None
-    instance: int | None = None
+    instance: int | None = Field(default=None, ge=1)
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("name")
+    @classmethod
+    def _non_empty_name(cls, value: str) -> str:
+        if not value:
+            raise ValueError("target needs a node name")
+        return value
+
+    @field_validator("instance", mode="before")
+    @classmethod
+    def _reject_bool_instance(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("instance must be a positive integer")
+        return value
+
+    @model_validator(mode="after")
+    def _pair_path_and_instance(self) -> ResolveTarget:
+        if (self.path is None) != (self.instance is None):
+            raise ValueError("target must provide both 'path' and 'instance' or neither")
+        return self
 
 
 class ResolveRequest(JobRequest):
@@ -185,6 +169,22 @@ class WorkerResult(BaseModel):
         if value is not None and not isinstance(value, dict):
             raise ValueError("plan must be a JSON object")
         return None if value is None else _normalise_plan(value)
+
+
+class PlanResult(WorkerResult):
+    mode: Literal["plan"] = "plan"
+
+
+class DiscoverResult(WorkerResult):
+    mode: Literal["discover"] = "discover"
+
+
+class ResolveResult(WorkerResult):
+    mode: Literal["resolve"] = "resolve"
+
+
+class ExecuteResult(WorkerResult):
+    mode: Literal["execute"] = "execute"
 
 
 class JobStatus(BaseModel):

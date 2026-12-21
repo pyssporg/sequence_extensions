@@ -324,6 +324,27 @@ def test_auto_resolve_export_plan_and_load(tmp_path):
         assert loaded.find("prepare", instance=1).value == {"case": "c0"}
 
 
+def test_override_sets_auto_resolve_and_rejects_non_bool(tmp_path):
+    @node
+    def leaf(x):
+        return x
+
+    @node
+    def root():
+        return gather([leaf.submit(1), leaf.submit(2)])
+
+    with FlowExecutor(log=None) as flow:
+        graph = flow.construct(root)
+        leaf1 = graph.find("leaf", instance=1)
+        assert leaf1.auto_resolve is False
+        with pytest.raises(ValueError, match="auto_resolve must be true or false"):
+            flow.override(graph, leaf1, auto_resolve="yes")
+        assert leaf1.auto_resolve is False
+        flow.override(graph, leaf1, auto_resolve=True)
+        assert leaf1.auto_resolve is True
+        assert graph.find("leaf", instance=2).auto_resolve is False
+
+
 def test_enable_auto_resolve_marks_only_one_node(tmp_path):
     @node
     def leaf(x):

@@ -26,23 +26,24 @@ artifact.
 - Plan document — `schema`, `parameters`, `nodes`, `edges`. There is no `root`
   and no options block; flow selection and executor settings are external.
 - `Param` — `name`, `type`, `required`, `default`, optional `value`,
-  `read_only`, and `reason`, plus the GUI-only annotations `editable` and
-  `note`. Node — `id`, `name`, `kind`, `path`, `instance`, `auto_resolve`,
-  `policy`, `params`, plus the GUI-only node annotations `provisional` and
-  `resolved_value`; edge — `from`/`to` and optional `param`; policy —
-  `retries`, `retry_delay_seconds`, `timeout`, and optional `save_payloads`.
-- `to_engine_plan()` strips `editable`/`note` from parameters
-  (`GUI_PARAM_KEYS`) and `provisional`/`resolved_value` from nodes
-  (`GUI_NODE_KEYS`) and returns the pure engine document for export/execute.
-  Annotations are never schema-validated.
+  `read_only`, and `reason`. Node — `id`, `name`, `kind`, `path`, `instance`,
+  `auto_resolve`, `policy`, `params`; edge — `from`/`to` and optional `param`;
+  policy — `retries`, `retry_delay_seconds`, `timeout`, and optional
+  `save_payloads`.
+- The plan is a pure engine document: no GUI annotation keys are added, and
+  `to_engine_plan()` returns a deep copy (the name is kept). The browser derives
+  display metadata from `read_only`/`reason` and keeps provisional snapshots in
+  a separate inspection map.
 - `JobRequest` — `flow_file`, optional `flow_name`, optional `plan` (a raw
   imported or edited `flow-plan/3` document). `ResolveRequest` adds optional
   `target` (`ResolveTarget` with `name`, optional `path` list, and optional
-  `instance`). `WorkerRequest` adds `mode` (`plan`, `execute`, `discover`, or
-  `resolve`) and `log_dir`; `WorkerResult` carries `flow_name`,
+  `instance`); its validator requires `path` and `instance` both or neither and
+  an `instance` of at least 1. `WorkerRequest` adds `mode` (`plan`, `execute`,
+  `discover`, or `resolve`) and `log_dir`; `WorkerResult` carries `flow_name`,
   `available_flows`, `plan`, `resolved` (`ResolvedNode` snapshots with `name`,
   `path`, `instance`, `provisional`, `value`), `run`, `warnings`, `error`, and
-  timings.
+  timings. `PlanResult`, `DiscoverResult`, `ResolveResult`, and `ExecuteResult`
+  are mode-specific `WorkerResult` subclasses that narrow `mode`.
 
 ## Worker protocol
 
@@ -67,27 +68,30 @@ SSE. Resolve jobs write no run log.
 `seq_ext_gui.engine` is a thin adapter over the public headless API
 `sequence_extensions.flow_runner.headless` (`load_flow_module`, `select_flow`,
 `require_plan_document`, `run_flow`, `HeadlessRun`, `resolve_flow`,
-`HeadlessInspection`). It keeps only GUI policy: worker request/result shapes,
-root-seed decode, seed-edit override detection, wire-plan annotation,
-JSON-Schema validation, and error/timing mapping.
+`HeadlessInspection`, `json_safe`, `project_run`). Shared helpers load the
+module with the flow file's parent as cwd (`_loaded_module`), gate the request
+plan (`_gate_document`), and project errors (`_error_result`); the adapter keeps
+only GUI policy: worker request/result shapes, root-seed decode, seed-edit
+override detection, JSON-Schema validation, and error/timing mapping.
 
 ```python
-def plan(request: WorkerRequest) -> WorkerResult
-def discover(request: WorkerRequest) -> WorkerResult
-def execute(request: WorkerRequest) -> WorkerResult
-def resolve(request: WorkerRequest) -> WorkerResult
+def plan(request: WorkerRequest) -> PlanResult
+def discover(request: WorkerRequest) -> DiscoverResult
+def execute(request: WorkerRequest) -> ExecuteResult
+def resolve(request: WorkerRequest) -> ResolveResult
 ```
 
 `discover` loads the flow module with `load_flow_module` and returns node cards
 from `find_nodes`; it executes no node body.
 
-`plan` builds the wire plan without executing user node bodies:
+`plan` builds the plan without executing user node bodies:
 
 1. If `request.plan` is present, `require_plan_document` requires
-   `flow-plan/3`; a complete document is also JSON-Schema validated.
-2. `load_flow_module` imports the flow file by path and `select_flow` picks
-   `request.flow_name` or the only node. Ambiguity returns `ok=false` with
-   `available_flows` from the shared selection error.
+   `flow-plan/3`; an incomplete seed is accepted and a complete document is also
+   JSON-Schema validated (`_gate_document`).
+2. `load_flow_module` imports the flow file by path with its parent as cwd and
+   `select_flow` picks `request.flow_name` or the only node. Ambiguity returns
+   `ok=false` with `available_flows` from the shared selection error.
 3. `_root_parameters` decodes the seed's root `parameters` with `decode_value`; a
    missing required or unknown root parameter is `ok=false`.
 4. `run_flow(..., root_inputs=root_kwargs, cwd=flow_parent, plan_only=True)` constructs
@@ -95,42 +99,45 @@ from `find_nodes`; it executes no node body.
    document from `export_plan`.
 5. `_override_from_plan` diffs the seed against that fresh document by exact
    node identity `(name, path, instance)`, decoding values through the fresh
-   parameter type. Only values or policy fields that differ from the fresh plan
-   are emitted; read-only parameters and stale identities are skipped with a
-   warning. `run_flow(..., document=fresh, overrides=[override], plan_only=True)`
-   applies them through `FlowExecutor.override` and exports the edited document.
-6. Return the annotated plan dict: `editable`/`note` come from the engine's
-   `read_only`/`reason` fields; values are JSON-safe.
+   parameter type. Only values, policy fields, or `auto_resolve` flags that
+   differ from the fresh plan are emitted; read-only parameters and stale
+   identities are skipped with a warning.
+   `run_flow(..., document=fresh, overrides=[override], plan_only=True)`
+   applies parameter/policy edits through `FlowExecutor.override` and the
+   `auto_resolve` flag through the headless node override, then exports the
+   edited document.
+6. Return the pure plan dict: values are JSON-safe, and engine `read_only` and
+   `reason` fields pass through unchanged.
 
 `execute`:
 
 7. Require `request.plan`; otherwise `EngineError("execute requires a plan")`.
-8. `require_plan_document` then `validate_plan` gate the document; `to_engine_plan`
-   strips the wire annotations.
+8. `_gate_document` requires and validates the document; `to_engine_plan` returns
+   a deep copy.
 9. `run_flow(..., document=document, log=request.log_dir, cwd=flow_parent)` calls
    `FlowExecutor.construct(..., plan=document)` and `FlowExecutor.run`, so the
    document is authoritative and re-planning does not happen.
 10. On success the run projection is `HeadlessRun.to_dict()["run"]`; on a flow
-    exception `exc.run` is projected the same way and the error, type, and
-    traceback are reported. Never swallow. `run.result` passes through the
-    headless projection's deterministic JSON-safe conversion.
+    exception `exc.run` is projected through the headless `project_run` helper
+    and the error, type, and traceback are reported. Never swallow. `run.result`
+    passes through the headless projection's deterministic JSON-safe conversion.
 
 `resolve`:
 
 11. Require `request.plan`; otherwise `EngineError("resolve requires a plan")`.
-12. `to_engine_plan` strips the GUI parameter and node annotations, then
-    `require_plan_document` and `validate_plan` gate the document.
+12. `_gate_document` requires and validates the document; `to_engine_plan` returns
+    a deep copy.
 13. A `target` becomes a mapping carrying `name` and whichever of `path` and
     `instance` were given. `resolve_flow(..., document=document, target=target,
     cwd=flow_parent)` builds the graph from the document, resolves the target
     occurrence or the `auto_resolve` frontier, and returns a
     `HeadlessInspection`; no run log is written.
-14. Success returns `mode="resolve"`, the annotated `inspection.plan`, and
-    `resolved` snapshots from `inspection.nodes`; errors use the same projection
-    as the other modes.
+14. Success returns the pure `inspection.plan` and `resolved` snapshots from
+    `inspection.nodes`; errors use the same projection as the other modes.
 
 `run_flow` and `resolve_flow` `cwd` is process-global and restored on exit. The
-GUI always uses the flow file's parent, so the request has no separate `cwd`.
+GUI always loads and runs with the flow file's parent as cwd, so the request has
+no separate `cwd`.
 
 ### Parameter editability
 
@@ -152,10 +159,10 @@ GUI always uses the flow file's parent, so the request has no separate `cwd`.
 | PUT | `/api/root` | `{"path": str}` -> `HealthResponse`; switches the active root |
 | GET | `/api/tree?path=` | `TreeResponse`; dirs plus `*.py`/`*.json` files, hidden entries and `__pycache__`/`.git`/`.venv`/`runs`/`.seq_ext_gui` skipped |
 | GET | `/api/file?path=` | `FileContent`; read `.py`/`.json` under the project root |
-| POST | `/api/evaluate` | `JobRequest` -> `WorkerResult` (synchronous, spawned worker) |
-| POST | `/api/discover` | `JobRequest` -> `WorkerResult`; node cards, no plan and no execution |
-| POST | `/api/resolve` | `ResolveRequest` -> `WorkerResult` (synchronous, spawned worker; provisional snapshots, no run log) |
-| POST | `/api/execute` | `JobRequest` -> `{"job_id": str}` |
+| POST | `/api/evaluate` | `JobRequest` -> `PlanResult` (synchronous, spawned worker) |
+| POST | `/api/discover` | `JobRequest` -> `DiscoverResult`; node cards, no plan and no execution |
+| POST | `/api/resolve` | `ResolveRequest` -> `ResolveResult` (synchronous, spawned worker; provisional snapshots, no run log) |
+| POST | `/api/execute` | `JobRequest` -> `{"job_id": str}`; the finished job carries an `ExecuteResult` |
 | GET | `/api/jobs/{id}` | `JobStatus` |
 | GET | `/api/jobs/{id}/events` | SSE: `status` | `log` | `done` events |
 | POST | `/api/jobs/{id}/cancel` | `JobStatus`; kills the process group |
@@ -188,20 +195,29 @@ The stream closes after `done`. Late subscribers get the current status first.
 The two-panel layout, file tree, toolbar, graph, parameter widgets, and policy
 editor are owned by
 [what the browser UI consists of](/packages/gui/docs/breakdown/03-implementation/what-the-browser-ui-consists-of.md).
+The static front end is `index.html`, `styles.css`, `app.js` (controller and
+UI), `plan.js` and `run.js` (pure ES modules), and `graph.js` (`buildGraphView`,
+identity-keyed selection, and SVG layout).
 The policy editor's fields come from `/api/schema`, which serves the published
 schema's `$defs/policy` form metadata.
 
-The GUI-only payload is `{flow_file, flow_name, plan}`: Evaluate sends the
-current plan (if any) as the seed, Execute sends it and requires one, and Export
-downloads `planDocument(state.plan)` as `plan.json`. Import requires
-`schema === "flow-plan/3"` and re-runs Evaluate so the engine validates and
-refreshes the document against the selected workflow. The **Resolve node**
-button (`#resolve-node`) is enabled for a selected non-root plan node after
-Evaluate; it posts `/api/resolve` with the same payload plus
-`target: {name, path, instance}` for the selected node, merges returned
-provisional snapshots into plan nodes, preserves selection, and shows a
-"Provisional resolved value" block in the editor. Provisional nodes carry the
-`provisional` class and a ` · provisional` meta suffix. Export and execution
-strip the GUI-only `editable`, `note`, `provisional`, and `resolved_value`
-annotations (`planDocument()` in the browser; `to_engine_plan()` in the Python
-worker).
+The request payload is `{flow_file, flow_name, plan}`. Selecting a flow card (or
+a single-flow module's auto-selection) builds a root-only draft with
+`buildRootPlan(card)` and auto-calls `/api/evaluate`; root input edits debounce
+(~300ms) and auto-replan when required inputs are valid, while node parameter,
+policy, and `auto_resolve` edits mutate the local plan and do not replan. Import
+requires `schema === "flow-plan/3"`, applies the document, and auto-plans if a
+`.py` flow file is selected; otherwise it asks for a `.py` flow file. Execute
+requires a complete plan, and Export downloads `planDocument(state.plan)` as
+`plan.json` (a deep copy). The **Resolve node** button (`#resolve-node`) is
+enabled for a selected non-root plan node once a complete plan exists, and
+left-button double-click on a graph node resolves it directly; both post
+`/api/resolve` with the same payload plus `target: {name, path, instance}` for
+the selected node, apply the returned plan, index resolved snapshots into the
+separate inspection map, preserve selection, and show a "Provisional resolved
+value" block in the editor. Provisional nodes carry the `provisional` class and
+a ` · provisional` meta suffix sourced from the inspection map, never from plan
+nodes. The node editor also renders an `auto_resolve` checkbox for the selected
+occurrence, editing `plan.nodes[].auto_resolve`. The plan stays a pure engine
+document; export and execution copy it without annotation keys
+(`planDocument()` in the browser; `to_engine_plan()` in the Python worker).

@@ -175,11 +175,17 @@ class FlowExecutor:
     # ------------------------------------------------------------ #
     # override / reset_overrides
     # ------------------------------------------------------------ #
-    def override(self, graph, node, *, params=None, policy=None):
+    def override(self, graph, node, *, params=None, policy=None, auto_resolve=None):
         if not isinstance(graph, FlowGraph):
             raise TypeError(f"override() expects a FlowGraph, got {graph!r}")
         target = graph.lookup_target_node(node)
-        return NodeResolver.override(graph, target, params=params, policy=policy)
+        return NodeResolver.override(
+            graph,
+            target,
+            params=params,
+            policy=policy,
+            auto_resolve=auto_resolve,
+        )
 
     def reset_overrides(self, graph, node):
         if not isinstance(graph, FlowGraph):

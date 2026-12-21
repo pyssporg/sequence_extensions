@@ -230,6 +230,23 @@ def test_resolve_rejects_unknown_target_keys(client: TestClient, target: dict) -
     assert response.status_code == 422
 
 
+@pytest.mark.parametrize(
+    "target",
+    [
+        {"name": "scale", "path": ["root", "scale"]},
+        {"name": "scale", "instance": 1},
+        {"name": "scale", "path": ["root", "scale"], "instance": 0},
+    ],
+)
+def test_resolve_rejects_half_specified_target(client: TestClient, target: dict) -> None:
+    response = client.post(
+        "/api/resolve",
+        json={"flow_file": "flow.py", "plan": MINIMAL_PLAN, "target": target},
+    )
+
+    assert response.status_code == 422
+
+
 def test_resolve_paths_outside_root_are_400(client: TestClient) -> None:
     response = client.post(
         "/api/resolve",
