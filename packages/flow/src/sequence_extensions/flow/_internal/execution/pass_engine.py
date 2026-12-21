@@ -4,19 +4,15 @@ from __future__ import annotations
 
 import concurrent.futures
 import threading
-import time
 
 from sequence_extensions.futures import RecursiveFuture
 
 from ..graph import GraphNodes
-from ..node_policy import NodePolicy
 from ..occurrences import occurrence_of
 from .attempt import AttemptExecution, AttemptRecords, AttemptState
 from .gather import Gather
 from .node_future import NodeFuture
 from .outcome import ChildFailure
-
-_EAGER = threading.local()
 
 
 class Pending:
@@ -71,13 +67,6 @@ class Pass:
         self.node_call_args = {}
         self.resolved = {}
         self._evaluation = None
-        self._eager = {}
-        executor = getattr(ctx, "executor", None)
-        workers = getattr(executor, "max_workers", 16) or 16
-        if getattr(executor, "process_workers", None) is not None:
-            workers = executor.process_workers
-        self._eager_slots = threading.BoundedSemaphore(max(1, int(workers)))
-        self._eager_stop = threading.Event()
         self._lock = threading.RLock()
 
     def record_group(self, node):
@@ -127,38 +116,7 @@ class Pass:
         with self._lock:
             self.resolved[node] = ResolvedOutcome(status, value, error, origin)
 
-    @staticmethod
-    def _fallback_outcome(future):
-        if isinstance(future, (RecursiveFuture, concurrent.futures.Future)):
-            if future.cancelled():
-                origin = getattr(future, "failure_origin", None)
-                return ResolvedOutcome("cancelled", None, None, origin)
-            if not future.done():
-                return None
-            try:
-                value = future.result()
-            except BaseException as error:
-                return ResolvedOutcome("error", None, error, None)
-            if isinstance(value, (RecursiveFuture, concurrent.futures.Future)):
-                return ResolvedOutcome("cancelled", None, None, None)
-            return ResolvedOutcome("ok", value, None, None)
-        return None
-
-    def record_fallback_outcomes(self):
-        """Record raw-future outcomes for nodes with no on_resolved callback."""
-        with self._lock:
-            for node, future in self.futures.items():
-                if node in self.resolved:
-                    continue
-                outcome = Pass._fallback_outcome(future)
-                if outcome is not None:
-                    self.resolved[node] = outcome
-
     def run_node_body(self, node, args, kwargs):
-        eager = bool(getattr(_EAGER, "active", False))
-        if eager and not getattr(_EAGER, "held", False):
-            self._eager_slots.acquire()
-            _EAGER.held = True
         args, kwargs = AttemptExecution.unwrap_args(args, kwargs)
         states = self.attempt_states_for(node)
         state = AttemptState.new_state(args, kwargs, states)
@@ -168,21 +126,15 @@ class Pass:
                 self.graph.prune_descendants(node)
                 node._needs_rebuild = False
 
-        try:
-            result = AttemptExecution.run_body(
-                self.ctx,
-                node,
-                state,
-                args,
-                kwargs,
-                process_worker=False,
-                before=before,
-            )
-        finally:
-            if eager and getattr(_EAGER, "held", False):
-                self._eager_slots.release()
-                _EAGER.held = False
-        self.wait_eager_children(node)
+        result = AttemptExecution.run_body(
+            self.ctx,
+            node,
+            state,
+            args,
+            kwargs,
+            process_worker=False,
+            before=before,
+        )
         if self.mode == "run":
             return self.convert_result_for_run(node, result, state)
         return result
@@ -211,46 +163,7 @@ class Pass:
         else:
             return result
         state.returned = returned
-        self.arm_returned_timeout(node, returned, state)
         return returned
-
-    def arm_returned_timeout(self, node, future, state):
-        timeout = NodePolicy.effective(node)[0]["timeout"]
-        if timeout is None:
-            return
-        timeout = float(timeout)
-        remaining = timeout - (time.perf_counter() - state.clock)
-
-        def done(_settled):
-            timer = state.timer
-            if timer is not None:
-                timer.cancel()
-
-        def fire():
-            if future.done():
-                return
-            state.timed_out = True
-            state.timeout_value = timeout
-            state.mark_ended()
-            try:
-                future.cancel()
-            except Exception:
-                pass
-            evaluation = self._evaluation
-            if evaluation is not None and not future.done():
-                evaluation.cancel()
-
-        if remaining <= 0:
-            fire()
-            return
-        timer = threading.Timer(remaining, fire)
-        timer.daemon = True
-        state.timer = timer
-        try:
-            future.add_done_callback(done)
-        except Exception:
-            pass
-        timer.start()
 
     def on_future_attempt(self, node, attempt, status, error, duration):
         if self.mode != "run" or node._kind == "gather":
@@ -303,56 +216,6 @@ class Pass:
         )
 
     # ------------------------------------------------------------ #
-    # Eager fire-and-forget submission
-    # ------------------------------------------------------------ #
-    def start_eager(self, node):
-        with self._lock:
-            if node in self._eager:
-                return None
-            if node._kind == "gather" or node.argument_deps():
-                return None
-            self.register_node(node, sync=True)
-            done = threading.Event()
-            self._eager[node] = done
-
-            def run():
-                _EAGER.active = True
-                _EAGER.held = False
-                self._eager_slots.acquire()
-                _EAGER.held = True
-                try:
-                    if not (
-                        self._eager_stop.is_set() or self.ctx.cancelled.is_set()
-                    ):
-                        node._future.run()
-                except BaseException:
-                    pass
-                finally:
-                    if getattr(_EAGER, "held", False):
-                        self._eager_slots.release()
-                        _EAGER.held = False
-                    _EAGER.active = False
-                    done.set()
-
-            thread = threading.Thread(
-                target=run,
-                name=f"graph-worker-eager-{node.name}",
-                daemon=True,
-            )
-            thread.start()
-            return done
-
-    def wait_eager_children(self, node):
-        for child in list(getattr(node, "_eager_children", ())):
-            done = self._eager.get(child)
-            if done is not None:
-                done.wait()
-
-    def wait_all_eager(self):
-        for done in list(self._eager.values()):
-            done.wait()
-
-    # ------------------------------------------------------------ #
     # Cancellation helpers
     # ------------------------------------------------------------ #
     def request_cancel(self):
@@ -369,7 +232,6 @@ class Pass:
     def cancel_all(self, *, exclude=None, mark_cancelled=True):
         if mark_cancelled:
             self.ctx.cancelled.set()
-        self._eager_stop.set()
         nodes = list(self.futures)
         root = getattr(self.graph, "_root", None)
         for node in nodes:
@@ -378,10 +240,6 @@ class Pass:
             self.cancel_node(node)
         if root is not None and (exclude is None or root is not exclude):
             self.cancel_node(root)
-        for node, done in list(self._eager.items()):
-            if exclude is not None and node is exclude:
-                continue
-            done.set()
         evaluation = self._evaluation
         if evaluation is not None:
             evaluation.cancel()

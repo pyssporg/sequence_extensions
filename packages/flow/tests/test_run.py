@@ -87,7 +87,7 @@ def test_run_args_summary_and_concurrency(tmp_path):
     assert _read_log(tmp_path / "sum")[-1]["result"] == {"type": "list", "len": 50}
 
 
-def test_run_drains_pending_fire_and_forget_children(tmp_path):
+def test_run_awaits_gathered_children(tmp_path):
     done = []
 
     @node
@@ -98,12 +98,11 @@ def test_run_drains_pending_fire_and_forget_children(tmp_path):
 
     @node
     def campaign():
-        [sleeper.submit(i) for i in range(4)]
-        return "returned before gather"
+        return gather([sleeper.submit(i) for i in range(4)])
 
     with FlowExecutor(log=tmp_path, max_workers=4) as flow:
         run = flow.run(flow.construct(campaign))
-    assert run.result == "returned before gather"
+    assert run.result == [0, 1, 2, 3]
     assert sorted(done) == [0, 1, 2, 3]
 
 
@@ -152,27 +151,26 @@ def test_failed_dependency_skips_dependent_with_cause(tmp_path):
     assert skipped["path"] == ["campaign", "downstream"]
 
 
-def test_failure_cancels_pending_nodes_on_owned_pool(tmp_path):
+def test_failure_skips_reachable_dependent_on_owned_pool(tmp_path):
     @node
-    def slow():
-        time.sleep(0.3)
-        return "done"
+    def boom():
+        raise RuntimeError("abort")
+
+    @node
+    def downstream(x):
+        return x
 
     @node
     def campaign():
-        slow.submit()
-        slow.submit()
-        slow.submit()
-        raise RuntimeError("abort")
+        return gather([boom.submit(), downstream.submit(boom.submit())])
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
         with pytest.raises(RuntimeError, match="abort"):
             flow.run(flow.construct(campaign))
     recs = _read_log(tmp_path)
     tasks = _node_records(recs)
-    assert [r["status"] for r in tasks].count("skipped") >= 1
     skipped = [r for r in tasks if r["status"] == "skipped"]
-    assert all(r["reason"] in {"cancelled (run failed)", "dependency failed"} for r in skipped)
+    assert skipped and all(r["reason"] == "dependency failed" for r in skipped)
     assert recs[-1]["status"] == "error"
 
 
@@ -470,7 +468,7 @@ def test_fixed_clock_rejects_concurrent_same_path(tmp_path):
     assert not errors
 
 
-def test_dynamic_submission_during_condition_wait_is_drained(tmp_path):
+def test_dynamic_submission_during_body_runs_when_returned(tmp_path):
     gated_started = threading.Event()
     late_gate = threading.Event()
     late_submitted = threading.Event()
@@ -485,9 +483,9 @@ def test_dynamic_submission_during_condition_wait_is_drained(tmp_path):
     def gated():
         gated_started.set()
         assert late_gate.wait(5)
-        late.submit()
+        handle = late.submit()
         late_submitted.set()
-        return "gated"
+        return handle
 
     @node
     def root():
@@ -510,7 +508,7 @@ def test_dynamic_submission_during_condition_wait_is_drained(tmp_path):
         thread.join(3)
     assert not thread.is_alive()
     run = result["run"]
-    assert run.status == "ok" and run.result == "gated"
+    assert run.status == "ok" and run.result == 99
     assert late_done.is_set()
     records = _read_log(tmp_path)
     statuses = {r["node"]: r["status"] for r in _node_records(records)}
@@ -520,17 +518,11 @@ def test_dynamic_submission_during_condition_wait_is_drained(tmp_path):
 
 def test_caller_owned_pool_is_usable_after_failed_run(tmp_path):
     @node
-    def boom():
-        raise ValueError("boom")
-
-    @node
     def fine():
         return 3
 
     @node
     def campaign():
-        boom.submit()
-        fine.submit()
         raise ValueError("root failed")
 
     shared = RecursivePool(max_workers=2)

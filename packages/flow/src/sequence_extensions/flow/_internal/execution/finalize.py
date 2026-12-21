@@ -125,26 +125,6 @@ class Finalize:
                     rec = dict(rec)
                 group.entries.append(rec)
             return
-        attempt = state.attempt
-        if state.timed_out:
-            timeout = state.timeout_value
-            error = TimeoutError(f"attempt {attempt} exceeded {timeout} s")
-            pass_.final_errors[node] = error
-            ended = state.ended or Records.utcnow()
-            clock_end = state.clock_end if state.clock_end is not None else time.perf_counter()
-            group.entries.append(
-                AttemptRecords.pending_node_record(
-                    pass_.ctx,
-                    node,
-                    state,
-                    status="timeout",
-                    value=None,
-                    error=error,
-                    ended=ended,
-                    duration_ms=int((clock_end - state.clock) * 1000),
-                )
-            )
-            return
         if resolved is None:
             return
         value = None
@@ -299,8 +279,23 @@ class Finalize:
         return result_value, error
 
     @staticmethod
+    def _reachable_nodes(graph):
+        root = graph._root
+        seen = set()
+        stack = [root]
+        while stack:
+            node = stack.pop()
+            if node is None or node in seen:
+                continue
+            seen.add(node)
+            stack.extend(node.argument_deps())
+            stack.extend(getattr(node, "_return_refs", ()))
+        return seen
+
+    @staticmethod
     def ordered_node_records(graph, pass_, *, run_failed):
         lines = []
+        reachable = Finalize._reachable_nodes(graph)
         ordered_nodes = [
             node
             for _index, node in sorted(
@@ -313,7 +308,7 @@ class Finalize:
             entries = sorted(group.entries, key=lambda rec: rec.get("attempt", 0))
             lines.extend(entries)
         for node in graph.nodes:
-            if node._kind == "gather":
+            if node._kind == "gather" or node not in reachable:
                 continue
             group = pass_.groups.get(node)
             if group is not None and group.entries:

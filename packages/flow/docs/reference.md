@@ -50,7 +50,9 @@ with FlowExecutor(max_workers=8, log="runs") as flow:
 
 A node call returns a fresh lazy `RecursiveFuture` handle and never runs the
 body or returns a value; outside a graph it is a detached root, and inside an
-active graph it registers one occurrence. `construct(handle)` with a lazy root
+active graph it registers one occurrence. `.submit(...)` is a compatibility
+alias for that in-graph call: it requires an active graph, returns the same lazy
+handle, and does not schedule work. `construct(handle)` with a lazy root
 yields a root-only graph when the root's `auto_resolve` is `False` and expands
 the root body when it is `True`; `construct(campaign, args...)` over a bare
 `@node` function remains the compatibility path and expands the root body
@@ -75,14 +77,21 @@ signature; process mode uses picklable `ProcessBody` exposing the original
 signature). `resolve` and `run` reuse that future: policy override/reset uses
 futures `override_policy`/`reset_policy`, input mutation uses futures
 `override`/`reset_input`/`override_arguments`/`reset_arguments`, and no flow
-future is rebuilt. `run` submits the root future once to `RecursivePool`;
-nested no-dependency submissions start as bounded eagerly-aware flow threads to
-preserve `.submit()` fire-and-forget and body-wait behavior; detached/dynamic
-work drains, `on_attempt` hooks assemble records, the `on_resolved` callback
-records each node's resolved outcome with returned work already followed, failure
-origins on those outcomes supply skip causes, and the cancellation watcher
-cancels futures, events, and the evaluation. `Pass` is an
-observer/runtime, not a per-node scheduler.
+future is rebuilt. `run` submits the root future once to `RecursivePool`; every
+node that executes is reachable through returned work, argument dependencies, or
+`gather`, and a dropped handle is an unexecuted occurrence. `on_attempt` hooks
+assemble records, the `on_resolved` callback records each node's resolved
+outcome with returned work already followed, failure origins on those outcomes
+supply skip causes, and the cancellation watcher cancels occurrence futures and
+the evaluation. Futures enforces a node's timeout over that node's own function
+body (its attempt, thread or process child) and gives each retry a fresh limit;
+expiry reports the attempt as `timeout` (`TimeoutError`), abandons the attempt,
+and kills a timed-out process child. A parent's timeout does not bound returned
+work or a child sub-workflow: a returned child needs its own timeout, its record
+is `timeout`, and the parent fails as `error` with the propagated `TimeoutError`.
+There is no subtree timeout or cancellation, and a returned pending plain
+`concurrent.futures.Future` is awaited without a timeout of its own; flow arms no
+returned-work timer. `Pass` is an observer/runtime, not a per-node scheduler.
 
 ## Public surface
 
@@ -100,7 +109,7 @@ The decorator accepts `@node` or `@node(...)`; its keywords are `retries`,
 | --- | --- | --- |
 | `retries` | `0` | extra attempts after a failed one (`2` means up to 3). |
 | `retry_delay_seconds` | `0.0` | backoff between attempts. |
-| `timeout` | `None` | per-attempt wall budget; raises `TimeoutError`. |
+| `timeout` | `None` | per-attempt wall budget for the node's own function body (thread or process child); each retry gets a fresh limit, expiry reports `timeout` (`TimeoutError`), and a timed-out process child is killed. Does not bound returned work or child sub-workflows. |
 | `save_payloads` | `False` | write each executed attempt's projected args/kwargs and result or error to a JSON sidecar beside the log and record its path and sha256. |
 | `auto_resolve` | `False` | open this node during `FlowExecutor.resolve`. |
 | `name` | function name | node name used in identities, plans, and records. |
@@ -111,8 +120,10 @@ unset on the node and resolves to the effective default with policy source
 `NodeFunction` whose call returns a fresh lazy `RecursiveFuture` handle and never
 runs the body or returns a value: outside a graph the handle is a detached root,
 and inside an active graph it registers and returns one occurrence. `.submit(...)`
-is a compatibility alias that requires an active graph; bare calls inside a
-process worker are rejected. The occurrence owns one persistent
+is a compatibility alias for an in-graph call: it requires an active graph,
+returns the same lazy handle, and does not schedule work; node calls (bare or
+`.submit()`) inside a process worker are rejected. The occurrence owns one
+persistent
 `RecursiveFuture(..., process=..., timeout=..., retries=..., retry_delay=...,
 on_attempt=..., on_resolved=..., guard=...)` created with the real call arguments; the thread
 wrapper preserves the original signature, and process mode uses the picklable
@@ -150,13 +161,15 @@ The executor is a context manager. It owns its default pool; a caller-supplied
 `pool=` is never settled by the executor. Graph evaluation goes through the
 pool's `submit` API: flow submits the root occurrence's persistent future once,
 so futures owns graph scheduling, dependency resolution, returned-work
-resolution, policy override, and downstream invalidation. Flow keeps the run
-envelope: audit, policy precedence, plan, log, occurrence identity, process
-records, and cancellation. `Pass` is an observer/runtime over the futures graph;
-nested no-dependency submissions start as bounded eagerly-aware flow threads,
-detached work drains, the `on_resolved` callback records resolved node outcomes
-(returned work followed) whose origins supply skip causes, and the cancellation
-watcher cancels futures, events, and the evaluation. `Finalize`, `AttemptRecords`, and `AttemptExecution` adapt
+resolution, per-attempt timeout enforcement, policy override, and downstream
+invalidation. Flow keeps the run envelope: audit, policy precedence, plan, log,
+occurrence identity, process records, and cancellation. Every executed node is
+reachable through returned work, argument dependencies, or `gather`; a dropped
+handle is an unexecuted occurrence. `Pass` is an observer/runtime over the
+futures graph with no eager threads and no detached drain; the `on_resolved`
+callback records resolved node outcomes (returned work followed) whose origins
+supply skip causes, and the cancellation watcher cancels occurrence futures and
+the evaluation. `Finalize`, `AttemptRecords`, and `AttemptExecution` adapt
 records and process replay. The graph is mutable state passed in; the executor
 never stores it.
 
@@ -168,7 +181,7 @@ never stores it.
 | `override(graph, node, *, params=None, policy=None, auto_resolve=None)` | Target one node by future handle, uniquely matching `@node` function, or the root (`node=None`); a bare name is refused and must go through `graph.find(name, ...)`. Refuse any read-only parameter with its reason; validate `auto_resolve` as a boolean (`auto_resolve must be true or false`) and set that occurrence's flag. Parameter and policy changes invalidate the node's metadata subtree and sync its future through `NodeFuture.sync` to futures input/policy overrides, which invalidate transitive dependents. Policy keys are `retries`, `retry_delay_seconds`, `timeout`, `save_payloads`. |
 | `reset_overrides(graph, node)` | Restore declared/base parameters and policy, invalidating the same subtree and syncing the occurrence's future through `NodeFuture.sync`. |
 | `export_plan(graph, path=None, *, values=False)` | Return (and optionally write) a `flow-plan/3` graph document. Default omits per-node parameter values; `values=True` keeps bound values. |
-| `run(graph, *, cancel=None)` | Validate the graph, evaluate lazily as bodies register child handles, execute everything, ignore `auto_resolve`, clear provisional values, write a complete log. `Run.result` is the root's actual final value after returned work resolves. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
+| `run(graph, *, cancel=None)` | Validate the graph, evaluate lazily as bodies register child handles, execute all reachable work (returned work, argument dependencies, and `gather`; a dropped handle is an unexecuted occurrence), ignore `auto_resolve`, clear provisional values, write a complete log. `Run.result` is the root's actual final value after returned work resolves. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
 
 Policy precedence is explicit code override (`override(policy=...)`), then
 plan policy, then an `@node` keyword, then the built-in default, applied field
@@ -220,8 +233,7 @@ requires an active graph.
 `ended`, `error`, `failed_nodes`. `result` is the root's actual final value after
 returned handles and futures resolve as returned work (`None` on error or
 cancellation). A failed run raises the node's exception with `.run` attached;
-`failed_nodes` lists non-root error/skipped paths, including fire-and-forget
-failures.
+`failed_nodes` lists non-root error/skipped paths among reachable work.
 
 ## Plans — `flow-plan/3`
 
@@ -312,8 +324,8 @@ path is exclusive across threads and POSIX processes.
 the run log, and identity. Thread-mode node wrappers preserve the original
 function signature; process mode uses the picklable `ProcessBody` that exposes
 it. Node aliases are per module so module-level nodes pickle. A timed-out child
-is killed and the parent writes the `timeout` record; the child's surviving
-attempt record replays before `run_end`. The root body runs on the driver, so
+is killed and the parent writes the `timeout` record; attempt records a child
+returns replay before `run_end`. The root body runs on the driver, so
 process-mode fan-out is built in the parent process; node calls (bare or
 `.submit()`) and returning a live future inside a process worker are rejected.
 Scripts using process mode need an `if __name__ == "__main__":` guard.

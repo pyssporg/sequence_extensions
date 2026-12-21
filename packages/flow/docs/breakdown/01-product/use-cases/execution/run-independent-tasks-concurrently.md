@@ -23,10 +23,10 @@ Independent steps inside one run execute at the same time instead of in series, 
 
 **The goal** is overlapping independent work while the run returns only after all of it finishes.
 
-**The observable outcome** is that independent steps overlap and complete together, and the run returns only after every step it launched has finished. More ready work than can run at once waits, and the run still returns only after all of it finishes. Concurrency is bounded by the caller's chosen limit and one machine.
+**The observable outcome** is that independent steps overlap and complete together, and the run returns only after every step it launched — reachable returned work, argument dependencies, and `gather` — has finished. More ready work than can run at once waits, and the run still returns only after all of it finishes. Concurrency is bounded by the caller's chosen limit and one machine.
 
 1. Independent steps in one run execute at the same time rather than one after another.
-2. The run returns only after every step it launched has finished, including work started without waiting on its result.
+2. The run returns only after every step it launched — reachable returned work, argument dependencies, and `gather` — has finished; a dropped handle is an unexecuted occurrence.
 3. More ready work than can run at once waits and still finishes before the run returns.
 4. Concurrency is bounded by the caller's chosen limit and stays on one machine; work beyond the limit waits in the same run.
 5. Work that depends on another step does not start early; ordering is (Order dependent tasks) `CP-018`.

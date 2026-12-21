@@ -158,8 +158,7 @@ def test_cancel_during_condition_wait_completes_run_before_gated_body_releases(t
 
     @node
     def root():
-        gated.submit()
-        return "root"
+        return gated.submit()
 
     stop = threading.Event()
     flow = FlowExecutor(max_workers=2, log=tmp_path)

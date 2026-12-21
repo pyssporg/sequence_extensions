@@ -29,9 +29,6 @@ class AttemptState:
         "kwargs",
         "raw_result",
         "returned",
-        "timer",
-        "timed_out",
-        "timeout_value",
     )
 
     def __init__(self, attempt, args, kwargs):
@@ -45,9 +42,6 @@ class AttemptState:
         self.kwargs = kwargs
         self.raw_result = None
         self.returned = None
-        self.timer = None
-        self.timed_out = False
-        self.timeout_value = None
 
     def mark_ended(self):
         self.ended = Records.utcnow()

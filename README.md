@@ -91,8 +91,9 @@ The PyPI name `sequence-extensions` is held by an unrelated, older project
 ## Quickstart
 
 A node is a function with retry/backoff/timeout policy; `FlowExecutor` constructs
-the graph, resolves or exports it, and runs it. Plain calls are sequential,
-`.submit()` is concurrent, and futures passed as arguments are dependency edges.
+the graph, resolves or exports it, and runs it. Plain calls and `.submit()` both
+create lazy handles; evaluation follows returned work, argument dependencies, and
+`gather`.
 
 ```python
 from sequence_extensions.flow import FlowExecutor, gather, node
@@ -105,7 +106,7 @@ def simulate(case: int) -> dict:
 
 @node
 def campaign(cases: list[int]) -> list:
-    sims = [simulate.submit(c) for c in cases]  # .submit(): concurrent
+    sims = [simulate.submit(c) for c in cases]  # .submit(): lazy alias like a plain call
     return gather(sims)  # one value, awaited by the node
 
 

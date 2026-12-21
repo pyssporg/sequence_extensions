@@ -23,7 +23,7 @@ run semantics and record kinds are (Flow run semantics and the run log) `INFO-05
   account. All accept a path or record list.
 - `RunLog` ships no comparison member; run and plan comparison are external on
   the plain JSON logs and documents.
-- Drain waits for bounded eager threads and detached futures; a node that can hang needs `timeout=`.
+- A run returns after every reachable step — returned work, argument dependencies, and `gather` — finishes; a dropped handle does not execute, and a node that can hang needs its own `timeout=`, which bounds that node's attempt (thread or process child) and gives each retry a fresh limit. Returned work and child sub-workflows need their own timeout, because a parent's timeout does not bound them; a returned pending plain `concurrent.futures.Future` is awaited without a timeout of its own.
 - A thread a node body starts does not inherit the run context; calling `run`
   inside a node is rejected.
 - `gather` accepts mappings and orderable tuple subclasses; a custom mapping

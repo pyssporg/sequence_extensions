@@ -135,7 +135,6 @@ class FlowNode:
         self._process_body = None
         self._synced_arguments = None
         self._active_pass = None
-        self._eager_children = []
         self._pending_result = None
         self._pending_result_set = False
         if function is not None:

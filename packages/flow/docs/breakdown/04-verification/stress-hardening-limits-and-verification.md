@@ -29,7 +29,7 @@ decision is recorded in the product-wide decision archive.
 - The suite map and current snapshot are owned by (How the flow suite is organised) `TEST-005`.
 - `pytest packages/flow/tests/test_hardening.py` - 38 regressions; `pytest packages/runner/tests/test_runner.py` - the O2/O8 regressions.
 - `ruff check packages tests` - clean.
-- `UPDATE_REF=1 pytest packages/flow/tests/e2e` - reference logs regenerated for D1/D5.
+- `UPDATE_REF=1 pytest packages/flow/tests/e2e` - reference logs regenerated for D1.
 
 The stress-hardening finding list, dispositions, and regression evidence are
 owned by (Stress-hardening findings and dispositions) `INFO-014`. This node

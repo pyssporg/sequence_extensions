@@ -22,7 +22,7 @@ The public types and operations sit over the futures library; the six-name surfa
 - `@node` wraps a function with policy (`retries`, `retry_delay_seconds`, `timeout`, `save_payloads`, `auto_resolve`, `name`);
   calling it returns a fresh lazy `RecursiveFuture` handle and never executes the body or returns a value. Outside a graph the
   handle is a detached root; inside an active graph it registers and returns one occurrence. `.submit()` is a compatibility
-  alias that requires an active graph and returns that occurrence's future.
+  alias that requires an active graph, returns that occurrence's lazy future, and does not schedule work.
 - `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier;
   public members are `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes`. `find` accepts a name or a future
   handle; `nodes` exposes private occurrence metadata records by identity (`name`, `path`, `instance`) with `params`, `policy`,
@@ -30,10 +30,13 @@ The public types and operations sit over the futures library; the six-name surfa
 - `FlowExecutor` owns the default pool, operations, and cancellation contract; `pool=` or `process_workers=` select execution,
   and a caller-owned pool is never closed. Each occurrence owns one persistent `RecursiveFuture` created with real call args
   (thread wrapper preserving signature; picklable process `ProcessBody` exposing it), reused across resolve/run passes and never
-  rebuilt. `run` submits the root future once to `RecursivePool`; futures owns graph scheduling, dependency and returned-work
-  resolution, policy override, and downstream invalidation. Flow's `Pass` is an observer/runtime with bounded eager threads for
-  no-dependency submissions, detached-work drain, `on_resolved` recording of resolved node outcomes with returned work followed, failure origins on those outcomes as skip causes, and
-  a cancellation watcher that cancels futures, events, and the evaluation.
+  rebuilt. `run` submits the root future once to `RecursivePool`; every executed node is reachable through returned work,
+  argument dependencies, or `gather`, and a dropped handle is an unexecuted occurrence. Futures owns graph scheduling,
+  dependency and returned-work resolution, per-attempt timeout enforcement (that node's own body, with a fresh limit per
+  retry, recording the attempt as `timeout`; returned or child-subworkflow work needs its own timeout), policy override, and downstream invalidation. Flow's
+  `Pass` is an observer/runtime with no eager threads and no detached drain; `on_resolved` records resolved node outcomes with
+  returned work followed, failure origins on those outcomes supply skip causes, and a cancellation watcher cancels occurrence
+  futures and the evaluation.
 - `construct(node, *args, plan=None, **kwargs)` returns a validated graph. A lazy future-handle root takes no extra args and
   yields a root-only graph when `auto_resolve=False` and expands the root body when `auto_resolve=True`; a bare `@node`
   function called with arguments remains the compatibility path that expands the root body. With `plan=`, it loads and validates
@@ -43,7 +46,7 @@ The public types and operations sit over the futures library; the six-name surfa
   `RecursiveFuture.run()` with settled dependency values and provisional metadata, settling returned handles one level at a
   time and resolving unvalued or stale argument dependencies first; `enable_auto_resolve` marks one node; `override`/`reset_overrides`
   target a future handle, uniquely matching `@node` function, or root and sync the occurrence future; `export_plan` writes or returns
-  the document; `run(graph, *, cancel=None)` validates the graph, evaluates lazily as bodies register child handles, ignores
+  the document; `run(graph, *, cancel=None)` validates the graph, evaluates lazily as bodies register child handles, runs only returned/argument/gather-reachable work, ignores
   `auto_resolve`, clears provisional values, and writes a complete log. A declared cycle raises `CycleError` before execution.
 - `Run` carries `result`, `run_id`, `node`, `status` (`ok`/`error`/`cancelled`), `log`, `duration_ms`, `attempt`, `started`, `ended`,
   `error`, and `failed_nodes`; `result` is the root's actual final value after returned work resolves; failure raises the
@@ -53,7 +56,7 @@ The public types and operations sit over the futures library; the six-name surfa
   and run logs (no node records).
 - Occurrences build persistent `RecursiveFuture(..., process=..., timeout=..., retries=..., retry_delay=..., on_attempt=...,
   on_resolved=..., guard=...)` instances; gather uses `AttemptExecution.collect_unwrapped` with `process=False`. Futures owns retry, backoff,
-  timeout, process kill, attempt and resolved callbacks, scheduling, dependency and returned-work resolution, policy override, and downstream
+  per-attempt timeout, process kill, attempt and resolved callbacks, scheduling, dependency and returned-work resolution, policy override, and downstream
   invalidation, plus the public surfaces flow calls (`run()`/`result()`, `validate`, `RecursivePool.submit`
   returning an `Evaluation`). Flow owns audit, policy precedence, plan, run log, identity, process envelope, occurrence metadata,
   override/reset/export, resolved-outcome recording through `on_resolved`, failure-cause resolution in `Finalize.dependency_error_for_node`, and process child

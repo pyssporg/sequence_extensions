@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 import time
 from collections import namedtuple
 
@@ -147,10 +146,10 @@ def test_composite_failure_is_recorded_and_propagates(tmp_path):
     assert RunLog.records(next(tmp_path.glob("*.jsonl")))[-1]["status"] == "error"
 
 
-def test_composite_timeout_bounds_body_and_retries(tmp_path):
+def test_composite_timeout_bounds_only_its_own_body(tmp_path):
     @node
     def slow():
-        time.sleep(0.2)
+        time.sleep(0.1)
         return 1
 
     @node(timeout=0.05)
@@ -158,21 +157,19 @@ def test_composite_timeout_bounds_body_and_retries(tmp_path):
         return slow.submit()
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
-        with pytest.raises(TimeoutError):
-            flow.run(flow.construct(composite))
-    records = _node_records(next(tmp_path.glob("*.jsonl")))
+        run = flow.run(flow.construct(composite))
+    assert run.status == "ok" and run.result == 1
+    records = _node_records(run.log)
     composite_rec = next(r for r in records if r["node"] == "composite")
-    assert composite_rec["status"] == "timeout"
+    slow_rec = next(r for r in records if r["node"] == "slow")
+    assert composite_rec["status"] == "ok"
+    assert slow_rec["status"] == "ok"
 
 
-def test_failure_drains_pending_future_subtree(tmp_path):
-    started = threading.Event()
-
+def test_failure_logs_reachable_future_subtree(tmp_path):
     @node
     def slow():
-        started.set()
-        time.sleep(0.05)
-        return 1
+        raise ValueError("root failed")
 
     @node
     def composite():
@@ -180,16 +177,15 @@ def test_failure_drains_pending_future_subtree(tmp_path):
 
     @node
     def root():
-        composite.submit()
-        assert started.wait(5)
-        raise ValueError("root failed")
+        return composite.submit()
 
     with FlowExecutor(max_workers=2, log=tmp_path) as flow:
         with pytest.raises(ValueError, match="root failed"):
             flow.run(flow.construct(root))
     records = RunLog.records(next(tmp_path.glob("*.jsonl")))
     assert records[-1]["record"] == "run_end"
-    assert {r.get("node") for r in records} >= {"root", "composite", "slow"}
+    nodes = {r.get("node"): r.get("status") for r in records if r["record"] == "node"}
+    assert nodes == {"root": "error", "composite": "error", "slow": "error"}
 
 
 def test_fixed_clock_concurrent_fanout_is_byte_stable(tmp_path):

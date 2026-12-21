@@ -9,7 +9,7 @@ from pathlib import Path
 
 from sequence_extensions.flow._internal.normalise import normalise_exception
 
-from ..config.context import Context, FlowContext
+from ..config.context import FlowContext
 from ..graph import GraphNodes
 from ..occurrences import occurrence_of
 from ..recording.records import Records
@@ -210,50 +210,6 @@ class RunSession(OperationSession):
         if self.mode != "run" or self.ctx.pass_obj is None:
             return
         self.pass_.register_node(node, sync=True)
-        parent = Context.current_node()
-        if parent is not None and parent is not node:
-            if node not in parent._eager_children:
-                parent._eager_children.append(node)
-        if not self.ctx.cancelled.is_set():
-            self.pass_.start_eager(node)
-
-    def _drain_detached(self, root, *, skip=False):
-        if skip:
-            return
-        self.pass_.wait_all_eager()
-        attempted = set()
-        while True:
-            candidate = None
-            for node in list(self.graph.nodes):
-                if node is root or node in attempted:
-                    continue
-                future = node._future
-                if future is None:
-                    continue
-                if self.pass_.resolved_for(node) is not None:
-                    continue
-                if self.ctx.cancelled.is_set():
-                    return
-                candidate = node
-                break
-            if candidate is None:
-                return
-            attempted.add(candidate)
-            self.pass_.register_node(candidate, sync=True)
-            try:
-                evaluation = self.pool.submit(candidate._future)
-            except BaseException as exc:
-                self.pass_.dispatch_errors[candidate] = exc
-                continue
-            self.pass_._evaluation = evaluation
-            try:
-                evaluation.result()
-            except BaseException:
-                pass
-            finally:
-                if self.pass_._evaluation is evaluation:
-                    self.pass_._evaluation = None
-            self.pass_.wait_all_eager()
 
     def run(self):
         graph = self.graph
@@ -297,7 +253,6 @@ class RunSession(OperationSession):
                 runlog.write(start_record)
             root = graph._root
             root_future = pass_.future_for(root)
-            eval_cancelled = False
             eval_error = None
             if ctx.cancelled.is_set():
                 pass_.cancel_all()
@@ -315,25 +270,13 @@ class RunSession(OperationSession):
                     try:
                         evaluation.result()
                     except concurrent.futures.CancelledError:
-                        eval_cancelled = True
+                        pass
                     except BaseException as exc:
                         eval_error = exc
             if (
                 self.cancel is not None and self.cancel.is_set()
             ) or ctx.cancelled.is_set():
                 watcher_done.wait(5)
-            root_failed = bool(eval_cancelled or eval_error is not None)
-            if root_failed and not ctx.cancelled.is_set():
-                root_state = pass_.attempt_states_for(root)
-                timed_out = any(state.timed_out for state in root_state)
-                if self.executor._owned_pool is not None:
-                    pass_.cancel_all(exclude=root, mark_cancelled=False)
-                    pass_.record_fallback_outcomes()
-                    run_failed = True
-                elif not timed_out:
-                    self._drain_detached(root)
-            elif not ctx.cancelled.is_set():
-                self._drain_detached(root)
             result_value, error = Finalize.finalize_run(
                 graph, pass_, run_failed=run_failed
             )

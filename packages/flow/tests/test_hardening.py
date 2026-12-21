@@ -1,4 +1,4 @@
-"""Hardening: serialization, retries, strict JSON, fire-and-forget, gather shapes."""
+"""Hardening: serialization, retries, strict JSON, dropped handles, gather shapes."""
 
 from __future__ import annotations
 
@@ -110,18 +110,20 @@ def test_non_finite_floats_are_strict_json(tmp_path):
     }
 
 
-def test_fire_and_forget_failure_is_listed_in_failed_nodes(tmp_path):
+def test_returned_failure_is_listed_in_failed_nodes(tmp_path):
     @node
     def bad():
-        raise ValueError("forgotten")
+        raise ValueError("returned")
 
     @node
     def root():
-        bad.submit()
-        return "ok"
+        return bad.submit()
 
-    run = _run(root, log=tmp_path)
-    assert run.status == "ok"
+    with FlowExecutor(log=tmp_path) as flow:
+        with pytest.raises(ValueError, match="returned") as excinfo:
+            flow.run(flow.construct(root))
+    run = excinfo.value.run
+    assert run.status == "error"
     assert run.failed_nodes == (("root", "bad"),)
     end = next(r for r in RunLog.records(run.log) if r["record"] == "run_end")
     assert end["failed_nodes"] == [["root", "bad"]]

@@ -15,7 +15,7 @@ The engineer resolving or overriding node policy uses this node to know policy p
 
 ---
 
-Policy fields are `retries` (default `0`), `retry_delay_seconds` (default `0.0`), `timeout` (default `None`),
+Policy fields are `retries` (default `0`), `retry_delay_seconds` (default `0.0`), `timeout` (default `None`, per attempt),
 and `save_payloads` (boolean, default `False`). Policy precedence is explicit code override (`override(policy=...)`),
 then plan policy, then an `@node` keyword, then the built-in default, applied field by field. The log records the
 effective values and each field's source (`code`, `plan`, `node`, `builtin`); plan policy and export carry the
@@ -32,5 +32,5 @@ There is no global configuration and no run-options object: executor keywords ar
 shapes the log.
 
 This node owns the layer's policy semantics and executor option surface, and excludes the futures library, which
-owns retry, backoff, timeout, process kill, and attempt callbacks. The public engine split is (Flow engine — graph
+owns retry, backoff, per-attempt timeout, process kill, and attempt callbacks. The public engine split is (Flow engine — graph
 value, executor service, and the run log) `INFO-011`.

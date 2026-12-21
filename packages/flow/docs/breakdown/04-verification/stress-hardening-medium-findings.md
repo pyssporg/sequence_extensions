@@ -2,7 +2,7 @@
 id: INFO-065
 type: info
 title: Stress-hardening medium findings
-summary: Four medium determinism and audit findings, from hash-seed variance and fixed-clock races to strict JSON and failed-node visibility
+summary: Three medium determinism and audit findings, from hash-seed variance and fixed-clock races to strict JSON
 date: 2026-12-15
 status: current
 ---
@@ -28,7 +28,3 @@ These findings belong to (Stress-hardening findings and dispositions) `INFO-014`
 - D4 (medium): logs emit `NaN`/`Infinity`, invalid strict JSON. `jsonable` maps non-finite floats
   to `{"float": "nan"}` (also `"inf"`/`"-inf"`); `allow_nan=False`. Evidence:
   `test_non_finite_floats_are_strict_json`.
-- D5 (medium): fire-and-forget child failure leaves `Run.status` ok, with only the log knowing.
-  `Run.failed_nodes` and `run_end.failed_nodes` list settled failing paths; `status` stays the root
-  verdict. Evidence: `test_fire_and_forget_failure_is_listed_in_failed_nodes` and
-  `test_retried_then_successful_node_is_not_a_failure`.

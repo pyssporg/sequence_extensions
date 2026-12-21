@@ -114,7 +114,7 @@ with FlowExecutor(log="runs") as flow:
     run = flow.run(flow.construct(campaign, model, stop_times, workdir))
 ```
 
-Use both timeouts: the subprocess timeout kills the tool; the node `timeout=` is the campaign-level backstop (it abandons the attempt and retries — see the mechanics above).
+Use both timeouts: the subprocess timeout kills the tool; the node `timeout=` bounds that node's own attempt and gives each retry a fresh limit (it abandons the attempt and retries — see the mechanics above). Put `timeout=` on every step that may hang (for example `simulate`), because a composite's timeout does not bound its returned children.
 
 ### HPC (SLURM) variant
 

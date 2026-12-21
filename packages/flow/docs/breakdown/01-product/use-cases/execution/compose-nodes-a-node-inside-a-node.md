@@ -30,6 +30,6 @@ A reusable sub-workflow — a calibration campaign, a report phase, a model buil
 4. Nesting may go several levels deep and several nested levels may run concurrently.
 5. Starting a second run inside an active run is refused; under the reference-log promise in (Keep a run log byte-stable for reference storage) `CP-029`, identical nested fan-out produces the same log bytes.
 
-**Where it fits.** Concurrent runs at top level are (Run flows concurrently in one process) `CP-023`; retry and time-limit policy on a reused sub-workflow is (Apply policy once to a reusable sub-workflow) `CP-080`; the run record is (Audit a run) `CP-020`; fingerprinting determinism is (Verify two runs executed identically) `CP-025`. Composition and one-node run-boundary decisions are recorded in the product-wide decision archive.
+**Where it fits.** Concurrent runs at top level are (Run flows concurrently in one process) `CP-023`; node policy and fan-out on a reused sub-workflow is (Apply node policy and fan out from a reusable sub-workflow) `CP-080`; the run record is (Audit a run) `CP-020`; fingerprinting determinism is (Verify two runs executed identically) `CP-025`. Composition and one-node run-boundary decisions are recorded in the product-wide decision archive.
 
-**Where it strains.** A time limit on a nested sub-workflow may discard records from the abandoned subtree, so a failed nested attempt's inner records may be absent.
+**Where it strains.** A time limit on a nested sub-workflow bounds only that node's own attempt, not its inner steps or returned work, and a timed-out attempt is abandoned so its late result never enters the record.

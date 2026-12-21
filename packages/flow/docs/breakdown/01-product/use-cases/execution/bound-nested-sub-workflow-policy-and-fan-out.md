@@ -1,36 +1,38 @@
 ---
 id: CP-080
 type: capability
-title: Apply policy once to a reusable sub-workflow
-summary: Retry and time limit set on a reused sub-workflow cover its whole subtree, and fan-out inside it still works at a concurrency limit of one
+title: Apply node policy and fan out from a reusable sub-workflow
+summary: Node policy set on a reused sub-workflow bounds that node's own attempt; inner steps and returned work need their own policy to be bounded, and fan-out inside it works at a concurrency limit of one
 date: 2026-12-15
 status: current
 ---
 
-# Apply policy once to a reusable sub-workflow
+# Apply node policy and fan out from a reusable sub-workflow
 
 ## Purpose
 
-The team applying retry or time-limit policy to a reused sub-workflow uses this capability to cover
-its whole subtree without repeating the policy on each inner step; without it, nested policy is
-duplicated or fan-out fails at low concurrency.
+The team applying retry or time-limit policy to a reused sub-workflow uses this capability to know
+that policy bounds that node's own attempt, that inner steps and returned work need their own policy
+to be bounded, and that fan-out inside a concurrency limit of one still works; without it, policy is
+assumed to cover every nested step or fan-out fails at low concurrency.
 
 ---
 
-Retry and time-limit policy declared on a reused sub-workflow covers its whole subtree, and fan-out from inside that sub-workflow works even at a concurrency limit of one. The team sets the policy once on the sub-workflow instead of on every inner step.
+Node policy declared on a reused sub-workflow bounds that node's own attempt: a retry reruns the sub-workflow body as a new attempt of the sub-workflow, and a time limit bounds that attempt. Inner steps and returned work need their own policy to be bounded, and a sub-workflow failure is recorded once on the sub-workflow and once on the failing child. Fan-out from inside the sub-workflow works even at a concurrency limit of one.
 
-**The request** is "apply retry and time-limit policy once for the whole sub-workflow and let it fan out."
+**The request** is "apply node policy on a reusable sub-workflow, bound the steps that may hang with their own policy, and let it fan out."
 
-**The goal** is subtree-wide policy without repeating it per inner step, while fan-out inside the sub-workflow keeps working.
+**The goal** is policy applied where each attempt is bounded — on the sub-workflow node and on inner steps that need their own limit — while fan-out inside the sub-workflow keeps working.
 
-**The observable outcome** is that a retry on the sub-workflow reruns the subtree as a new attempt of the sub-workflow, each attempt's time limit bounds the whole subtree, and a failure is recorded once for the sub-workflow and once for the failing child. Fan-out inside the reused sub-workflow works at a concurrency limit of one. A time limit that expires may discard late records from the abandoned subtree.
+**The observable outcome** is that a retry on the sub-workflow reruns its body as a new attempt of the sub-workflow, its time limit bounds that attempt alone, and a sub-workflow failure is recorded once for the sub-workflow and once for the failing child. Inner steps and returned work run under their own policy; a parent's limit does not bound them. Fan-out inside the reused sub-workflow works at a concurrency limit of one. A timed-out attempt is abandoned, and its late result never enters the record.
 
-1. Retrying the sub-workflow reruns its subtree as a new attempt of the sub-workflow rather than retrying one inner step.
-2. A time limit on the sub-workflow bounds the whole subtree, and its expiry stops the abandoned subtree.
-3. A failure is recorded once for the sub-workflow and once for the failing child.
-4. Fan-out inside the reused sub-workflow works at a concurrency limit of one.
-5. Work that runs on another core cannot itself start nested work; that fan-out must be started in the parent, and a time limit may discard late records from an abandoned subtree.
+1. Retrying the sub-workflow reruns its body as a new attempt of the sub-workflow rather than retrying one inner step.
+2. A time limit on the sub-workflow bounds that node's own attempt only, and each retry gets a fresh limit.
+3. Inner steps and returned work need their own timeout policy to be bounded; a parent's time limit does not bound them.
+4. A failure is recorded once for the sub-workflow and once for the failing child.
+5. Fan-out inside the reused sub-workflow works at a concurrency limit of one.
+6. Work that runs on another core cannot itself start nested work; that fan-out must be started in the parent, and a timed-out attempt's late result never enters the record.
 
 **Where it fits.** The composition capability is (Reuse a sub-workflow as one step) `CP-030`; byte stability of nested fan-out is (Keep a run log byte-stable for reference storage) `CP-029`.
 
-**Where it strains.** Work that runs on another core cannot itself start nested work, so that fan-out must be built in the parent; a time limit may discard the abandoned subtree's records.
+**Where it strains.** Work that runs on another core cannot itself start nested work, so that fan-out must be built in the parent. Policy on a node bounds that node's own attempt, so a composite's time limit does not bound its returned children or inner steps; each step that may hang needs its own timeout.
