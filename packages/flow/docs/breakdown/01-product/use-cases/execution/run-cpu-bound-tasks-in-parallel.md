@@ -29,6 +29,6 @@ Compute-heavy tasks run as process-backed work in separate processes on several 
 4. A failure, timeout, or crash in separate-process work is recorded against its step and attempt, and the run returns instead of hanging.
 5. Running beyond one machine is out of scope.
 
-**Where it fits.** Parallel work within one process, including the chosen limit and a shared budget, is (Run a campaign in parallel within a chosen budget) `CP-017`; dependency ordering is (Order dependent tasks) `CP-018`; concurrent flows are (Run flows concurrently in one process) `CP-023`.
+**Where it fits.** Per-attempt time limits and retries are the futures package's (Set retry and time limits on a step) capability; running one step directly is its (Run and inspect one step on its own) capability; parallel work within one process, including the chosen limit and a shared budget, is (Run a campaign in parallel within a chosen budget) `CP-017`; dependency ordering is (Order dependent tasks) `CP-018`; concurrent flows are (Run flows concurrently in one process) `CP-023`.
 
 **Where it strains.** Only work placed in a separate process gets multi-core speedup; work that stays in one process gains none. Work in a separate process cannot start nested work, so that fan-out must be built in the parent, and running beyond one machine is out of scope.

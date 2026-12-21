@@ -11,14 +11,12 @@ failure handling and dependent cancellation, graph-shape viewing as text or
 plain data, lifecycle observation, attempt bounds, named input and policy
 override and reset, eager downstream invalidation across declared and returned
 edges, and selective re-evaluation of only the changed step and its dependents.
-The library is the engine's
-substrate and a product of its own, with zero runtime dependencies and no
+The library is a product of its own, with zero runtime dependencies and no
 sibling import or declaration; the layer order and the one-way rule live in the
 repository architecture document. The package is imported as
 `sequence_extensions.futures`; its package root re-exports 16 public names
 across the three public modules `recursive_future.py`, `recursive_graph.py`,
-and `recursive_pool.py`, while the `sequence_extensions` root re-exports
-`RecursiveFuture`, `RecursivePool`, and `AttemptPolicy`. Graph traversal,
+and `recursive_pool.py`. Graph traversal,
 shape, validation, and failure-origin diagnosis live on `RecursiveGraph` and
 the graph helpers; the private `_internal` subpackage holds implementation
 details only.

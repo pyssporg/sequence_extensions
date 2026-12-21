@@ -35,9 +35,9 @@ Public modules:
 
 The old `node`, `pool`, `policy`, `shape`, and `mechanics` public module paths
 are removed. `mechanics` helpers are gone; `normalise_exception` is private
-core/flow behaviour. Containers are opaque values: use `unpack` (below) for
-list-like futures fan-in; flow's `gather` provides flow-level shape-preserving
-container substitution.
+core behaviour. Containers are opaque values: use `unpack` (below) for
+list-like futures fan-in; shape-preserving container substitution belongs to a
+caller-owned layer.
 
 ## `RecursiveFuture` — one step
 
@@ -183,9 +183,8 @@ Guidelines:
 - For `dict`/`set` shapes, write an explicit collect step that receives the
   keys/template and the futures as separate arguments; do not expect a container
   argument to become edges automatically.
-- In flow, `gather(...)` is the flow-level container fan-in that creates a node;
-  `unpack` is the futures-level list collector and can be returned from a flow
-  node body when a plain futures list collector is wanted.
+- `unpack` is the futures-level list collector and can be returned from a step
+  body when a plain futures list collector is wanted.
 - Never rely on a future stored inside a container running indirectly: if it
   should run, expose it through `unpack`, as a declared argument, or as the
   step's returned future.
@@ -194,7 +193,7 @@ Guidelines:
 
 `RecursiveGraph(roots, *, dependencies=None)` is a read-only view over one root
 or an iterable of roots. `dependencies` optionally supplies a dependency lookup
-for arbitrary non-future nodes (used by flow's own DAG validation).
+for arbitrary non-future nodes for a caller-owned DAG validation.
 
 - Iteration (`__iter__`, `iter_nodes()`, `nodes()`) yields each reachable node
   once in deterministic dependency post-order. Shared nodes appear once; a

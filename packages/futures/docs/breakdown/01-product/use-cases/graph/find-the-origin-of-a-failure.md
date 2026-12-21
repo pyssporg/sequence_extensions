@@ -31,4 +31,4 @@ A node can be cancelled without running because a dependency failed somewhere up
 
 **Where it fits.** Failure handling and dependent cancellation are (Compose and evaluate a dependency graph) `CP-066`; clearing or changing a step's outcome is (Control re-evaluation of a graph) `CP-092`; reading a step's own outcome is (Run and inspect one step on its own) `CP-093`; inspecting the graph is (Inspect and validate a graph) `CP-088`.
 
-**Where it strains.** The lookup explains a node blocked by a dependency failure; it does not stop work, decide a verdict, or record one. Direct cancellation has no failure origin, a still-pending dependency supplies no origin yet, and clearing or invalidating the stored outcome removes its origin.
+**Where it strains.** The lookup explains a node blocked by a dependency failure; it does not stop work, decide what the failure means, or keep history. Direct cancellation has no failure origin, a still-pending dependency supplies no origin yet, and clearing or invalidating the stored outcome removes its origin.

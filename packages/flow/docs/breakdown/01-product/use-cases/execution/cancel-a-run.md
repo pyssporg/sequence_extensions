@@ -20,7 +20,7 @@ A long or misconfigured campaign can be stopped while it runs, leaving a complet
 
 **The request** is "stop this one run without killing the host process."
 
-**The goal** is to stop new work, skip what has not started, stop process-backed running work, discard late in-process results, and leave a complete record of the cancellation.
+**The goal** is to stop new work, record what has not started as skipped, stop process-backed running work, discard late in-process results, and leave a complete record of the cancellation.
 
 **The observable outcome** is that the run ends as cancelled after the operator asks it to stop. No new task starts, failed work is not retried, and work that had not started is recorded as skipped. Running process-backed work may be stopped, while an in-process task already running is not waited on and its late result is discarded and never enters the record. Other runs in the same process and the host continue. Cancellation is a normal outcome, not an error, and the record is complete when the run returns.
 
@@ -30,6 +30,6 @@ A long or misconfigured campaign can be stopped while it runs, leaving a complet
 4. Stopping one run leaves other runs in the same process and the host unaffected, and cancellation is not reported as an error.
 5. The record is complete when the run returns; a hard stop remains outside the engine, and a hung in-process task still needs its own time limit (Retry, back off, and bound a task) `CP-019`.
 
-**Where it fits.** The record the cancellation closes is (Audit a run) `CP-020`; keeping other runs alive is (Run flows concurrently in one process) `CP-023`.
+**Where it fits.** Stopping pending evaluation work without preempting running work is the futures package's (Cancel an evaluation and its pending work) capability; the record the cancellation closes is (Audit a run) `CP-020`; keeping other runs alive is (Run flows concurrently in one process) `CP-023`.
 
 **Where it strains.** Cancellation does not wait for an in-process running task and discards its late result; a hung in-process task still needs its own time limit, and a hard stop remains outside the engine. Process-backed running work may be stopped, but the record is complete only when the run returns.
