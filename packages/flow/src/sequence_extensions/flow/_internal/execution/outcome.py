@@ -2,12 +2,25 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 from dataclasses import dataclass
 
 
 @dataclass
-class PartialResult:
-    value: object
+class ResolvedOutcome:
+    """One occurrence's resolved outcome derived from its future result."""
+
+    status: str
+    value: object = None
+    error: BaseException | None = None
+    origin: object | None = None
+
+    def result(self):
+        if self.status == "ok":
+            return self.value
+        if self.status == "error":
+            raise self.error
+        raise concurrent.futures.CancelledError()
 
 
 @dataclass

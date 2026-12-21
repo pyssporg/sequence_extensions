@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-import concurrent.futures
 import threading
 
-from sequence_extensions.futures import RecursiveFuture
-
 from ..graph import GraphNodes
-from ..occurrences import occurrence_of
 from .attempt import AttemptExecution, AttemptRecords, AttemptState
 from .gather import Gather
 from .node_future import NodeFuture
-from .outcome import ChildFailure, PartialResult
+from .outcome import ChildFailure
 
 
 class Pending:
@@ -31,25 +27,6 @@ class RecordGroup:
         self.pending = None
 
 
-class ResolvedOutcome:
-    """One occurrence's resolved outcome recorded from futures' on_resolved hook."""
-
-    __slots__ = ("status", "value", "error", "origin")
-
-    def __init__(self, status, value, error, origin):
-        self.status = status
-        self.value = value
-        self.error = error
-        self.origin = origin
-
-    def result(self):
-        if self.status == "ok":
-            return self.value
-        if self.status == "error":
-            raise self.error
-        raise concurrent.futures.CancelledError()
-
-
 class Pass:
     """One run or resolve operation over flow occurrence metadata."""
 
@@ -65,8 +42,6 @@ class Pass:
         self.final_errors = {}
         self.dispatch_errors = {}
         self.node_call_args = {}
-        self.resolved = {}
-        self.resolve_target = None
         self._evaluation = None
         self._lock = threading.RLock()
 
@@ -105,19 +80,8 @@ class Pass:
         with self._lock:
             return self.futures.get(node, node._future if node is not None else None)
 
-    def resolved_for(self, node):
-        with self._lock:
-            return self.resolved.get(node)
-
-    def on_future_resolved(self, node, status, value, error, origin):
-        with self._lock:
-            self.resolved[node] = ResolvedOutcome(status, value, error, origin)
-
     def run_node_body(self, node, args, kwargs):
         args, kwargs = AttemptExecution.unwrap_args(args, kwargs)
-        if self.mode == "resolve":
-            args = tuple(self._resolve_wrapped(a) for a in args)
-            kwargs = {k: self._resolve_wrapped(v) for k, v in kwargs.items()}
         states = self.attempt_states_for(node)
         state = AttemptState.new_state(args, kwargs, states)
 
@@ -135,48 +99,12 @@ class Pass:
             process_worker=False,
             before=before,
         )
-        if self.mode == "run" or (self.mode == "resolve" and node is not self.resolve_target):
-            return self.convert_result_for_run(node, result, state)
-        if self.mode == "resolve":
-            refs = []
-            GraphNodes.flatten_nodes(result, refs)
-            node._return_refs = refs
-            return PartialResult(result)
-        return result
-
-    @staticmethod
-    def _resolve_wrapped(value):
-        occurrence = occurrence_of(value)
-        if occurrence is None:
-            return value
-        resolved, complete = GraphNodes.resolved_value(occurrence)
-        return resolved if complete else value
-
-    def convert_result_for_run(self, node, result, state):
         refs = []
         GraphNodes.flatten_nodes(result, refs)
         node._return_refs = refs
-        occurrence = occurrence_of(result)
-        if occurrence is not None:
-            returned = occurrence._future
-        elif isinstance(result, (RecursiveFuture, concurrent.futures.Future)):
-            returned = result
-        elif Gather.contains_dependency(result):
-            deps = []
-            template = Gather.scan_template(result, deps)
-            dep_futures = []
-            for dep in deps:
-                dep_occurrence = occurrence_of(dep)
-                dep_futures.append(
-                    dep_occurrence._future if dep_occurrence is not None else dep
-                )
-            returned = RecursiveFuture(
-                AttemptExecution.collect_unwrapped, template, *dep_futures, process=False
-            )
-        else:
-            return result
-        state.returned = returned
-        return returned
+        if Gather.contains_dependency(result):
+            state.returned = result
+        return result
 
     def on_future_attempt(self, node, attempt, status, error, duration):
         if self.mode != "run" or node._kind == "gather":

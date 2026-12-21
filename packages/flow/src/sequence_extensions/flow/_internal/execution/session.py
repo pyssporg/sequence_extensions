@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from sequence_extensions.flow._internal.normalise import normalise_exception
+from sequence_extensions.futures import RecursiveFuture
 
 from ..config.context import FlowContext
 from ..graph import GraphNodes
@@ -15,7 +16,7 @@ from ..recording.records import Records
 from ..recording.runlog import RunLog
 from ..run import Run
 from .finalize import Finalize
-from .outcome import ChildResult, PartialResult
+from .outcome import ChildResult
 from .pass_engine import Pass
 
 try:
@@ -74,8 +75,8 @@ class ResolveSession(OperationSession):
         if explicit:
             target = self.graph.lookup_target_node(node)
             if not self._complete(target):
-                self._evaluate(target)
-            return self._snapshot(settle_pending=True)
+                self._evaluate(target, set())
+            return self._snapshot()
         attempted = set()
         while True:
             candidates = [
@@ -89,41 +90,58 @@ class ResolveSession(OperationSession):
                 break
             candidate = candidates[0]
             attempted.add(candidate)
-            self._evaluate(candidate)
-        return self._snapshot(settle_pending=False)
+            self._evaluate(candidate, set())
+        return self._snapshot()
 
     @staticmethod
     def _complete(node):
         return GraphNodes.resolved_value(node)[1]
 
-    def _evaluate(self, node):
-        self.pass_.register_node(node, sync=True)
-        future = node._future
-        if future is None:
+    def _evaluate(self, node, resolving):
+        if node in resolving:
             return
-        if future.done():
-            if future.cancelled() or future.exception() is not None:
-                future.clear_state()
-            else:
-                return
-        self.pass_.resolve_target = node
+        resolving.add(node)
         try:
-            evaluation = self.executor.ensure_pool().submit(future)
+            self.pass_.register_node(node, sync=True)
+            future = node._future
+            if future is None:
+                return
+            if future.done():
+                if future.cancelled() or future.exception() is not None:
+                    future.clear_state()
+                else:
+                    return
+            for dep in node.argument_deps():
+                if not self._complete(dep):
+                    self._evaluate(dep, resolving)
             try:
-                evaluation.result()
+                if self._needs_pool(node):
+                    evaluation = self.executor.ensure_pool().submit(future)
+                    evaluation.result()
+                else:
+                    future.run()
             except BaseException:
-                self._clear_failed_outcomes()
-                raise
-        finally:
-            self.pass_.resolve_target = None
-        self._refresh_return_refs()
-
-    def _clear_failed_outcomes(self):
-        for future in self.pass_.futures.values():
-            if future is None or not future.done():
-                continue
-            if future.cancelled() or future.exception() is not None:
                 future.clear_state()
+                raise
+            self._refresh_return_refs()
+        finally:
+            resolving.discard(node)
+
+    @staticmethod
+    def _needs_pool(node):
+        for dep in node.argument_deps():
+            future = dep._future
+            if future is None or not future.done() or future.cancelled():
+                continue
+            try:
+                if future.exception() is not None:
+                    continue
+                raw = future.result()
+            except BaseException:
+                continue
+            if isinstance(raw, (RecursiveFuture, concurrent.futures.Future)):
+                return True
+        return False
 
     def _refresh_return_refs(self):
         for node in list(self.graph.nodes):
@@ -134,22 +152,17 @@ class ResolveSession(OperationSession):
                 raw = future.result()
             except BaseException:
                 continue
-            while isinstance(raw, (ChildResult, PartialResult)):
-                raw = raw.value
+            raw = ChildResult.unwrap(raw)
             refs = []
             GraphNodes.flatten_nodes(raw, refs)
             node._return_refs = GraphNodes.unique_node_list(refs)
 
-    def _snapshot(self, *, settle_pending):
-        cache = {}
+    def _snapshot(self):
         out = {}
         for node in self.graph.nodes:
-            value, complete = GraphNodes.resolved_value(node, cache=cache)
-            if not complete:
-                continue
-            if not settle_pending and node._return_refs:
-                continue
-            out[node] = value
+            value, complete = GraphNodes.resolved_value(node)
+            if complete:
+                out[node] = value
         return out
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sequence_extensions.flow import gather, node
+from sequence_extensions.futures import unpack
 
 
 def fit(prepared: dict, epochs: int) -> dict:
@@ -29,7 +30,7 @@ def expand(limit: int, epochs: int = 3):
     prepared = [prepare.submit(case) for case in cases]
     trained = [train.submit(item, epochs=epochs) for item in prepared]
     gathered = gather(trained)
-    return [evaluate.submit(gathered)]
+    return unpack([evaluate.submit(gathered)])
 
 
 @node

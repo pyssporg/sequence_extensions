@@ -549,6 +549,7 @@ def test_override_validation_refusals(overrides, match):
 
 AUTO_FLOW = """\
 from sequence_extensions.flow import node
+from sequence_extensions.futures import unpack
 
 @node(auto_resolve=True)
 def prepare(case):
@@ -556,7 +557,7 @@ def prepare(case):
 
 @node(auto_resolve=True)
 def expand(limit):
-    return [prepare.submit(f"c{i}") for i in range(limit)]
+    return unpack([prepare.submit(f"c{i}") for i in range(limit)])
 
 @node
 def campaign(limit):
@@ -565,6 +566,7 @@ def campaign(limit):
 
 CHOSEN_FLOW = """\
 from sequence_extensions.flow import node
+from sequence_extensions.futures import unpack
 
 @node
 def leaf(value):
@@ -572,11 +574,12 @@ def leaf(value):
 
 @node
 def campaign():
-    return [leaf.submit(1), leaf.submit(2)]
+    return unpack([leaf.submit(1), leaf.submit(2)])
 """
 
 DESCENDANT_FLOW = """\
 from sequence_extensions.flow import node
+from sequence_extensions.futures import unpack
 
 @node
 def leaf(value, factor=1):
@@ -584,7 +587,7 @@ def leaf(value, factor=1):
 
 @node
 def expand():
-    return [leaf.submit(1), leaf.submit(2)]
+    return unpack([leaf.submit(1), leaf.submit(2)])
 
 @node
 def campaign():

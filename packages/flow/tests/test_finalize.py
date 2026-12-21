@@ -8,8 +8,8 @@ import pytest
 
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 from sequence_extensions.flow._internal.execution.finalize import Finalize
-from sequence_extensions.flow._internal.execution.pass_engine import ResolvedOutcome
-from sequence_extensions.flow._internal.execution.process import ChildFailure, ChildResult
+from sequence_extensions.flow._internal.execution.outcome import ResolvedOutcome
+from sequence_extensions.flow._internal.execution.process import ChildResult
 
 
 def test_failed_gather_dependency_cause_reaches_dependent_skip(tmp_path):
@@ -65,7 +65,7 @@ def test_dependency_error_for_node_walks_gathers_and_dedupes_dependents():
         )
 
 
-def test_dependency_error_for_node_reads_future_states_and_node_errors():
+def test_dependency_error_for_node_reads_future_outcomes():
     @node
     def boom():
         raise ValueError("upstream")
@@ -81,44 +81,12 @@ def test_dependency_error_for_node_reads_future_states_and_node_errors():
     with FlowExecutor(log=None) as flow:
         graph = flow.construct(root)
         leaf_node = graph.find("leaf")
-        boom_node = graph.find("boom")
-
-        def pass_with_resolved(resolved):
-            return SimpleNamespace(
-                final_errors={},
-                resolved={boom_node: resolved} if resolved is not None else {},
-            )
-
-        cancelled = ResolvedOutcome("cancelled", None, None, None)
-        assert (
-            Finalize.dependency_error_for_node(leaf_node, pass_with_resolved(cancelled))
-            is None
-        )
-
-        pending = None
-        assert (
-            Finalize.dependency_error_for_node(leaf_node, pass_with_resolved(pending))
-            is None
-        )
-
-        failure = ValueError("future failure")
-        failed = ResolvedOutcome("error", None, failure, None)
-        assert (
-            Finalize.dependency_error_for_node(leaf_node, pass_with_resolved(failed))
-            is failure
-        )
-
-        child_error = ValueError("child failure")
-        child_failed = ResolvedOutcome(
-            "error", None, ChildFailure(child_error, [], {}), None
-        )
-        assert (
-            Finalize.dependency_error_for_node(leaf_node, pass_with_resolved(child_failed))
-            is child_error
-        )
-
-        pass_ = SimpleNamespace(final_errors={}, futures={})
+        pass_ = SimpleNamespace(final_errors={})
         assert Finalize.dependency_error_for_node(leaf_node, pass_) is None
+        with pytest.raises(ValueError, match="upstream"):
+            flow.run(graph)
+        error = Finalize.dependency_error_for_node(leaf_node, pass_)
+        assert isinstance(error, ValueError)
 
 
 def test_finalize_pending_without_state_accepts_only_child_results():
@@ -191,27 +159,40 @@ def test_returned_node_failure_cause_reaches_parent_record(tmp_path):
     assert records[-1]["failed_nodes"] == [["composite", "boom"]]
 
 
-def test_returned_dependency_error_reads_ref_resolved_error():
+def test_returned_dependency_error_reads_ref_future_outcomes():
+    @node
+    def boom():
+        raise ValueError("returned outcome")
+
+    @node
+    def failing_root():
+        return boom.submit()
+
     @node
     def leaf():
         return 1
 
     @node
-    def root():
+    def ok_root():
         return leaf.submit()
 
     with FlowExecutor(log=None) as flow:
-        leaf_node = flow.construct(root).find("leaf")
-    holder = SimpleNamespace(_return_refs=[leaf_node])
-    error = ValueError("returned outcome")
+        graph = flow.construct(failing_root)
+        with pytest.raises(ValueError, match="returned outcome"):
+            flow.run(graph)
+        assert isinstance(
+            Finalize.returned_dependency_error(graph._root, SimpleNamespace(final_errors={})),
+            ValueError,
+        )
 
-    completed = ResolvedOutcome("error", None, error, None)
-    pass_ = SimpleNamespace(final_errors={}, resolved={leaf_node: completed})
-    assert Finalize.returned_dependency_error(holder, pass_) is error
-
-    cancelled = ResolvedOutcome("cancelled", None, None, None)
-    pass_ = SimpleNamespace(final_errors={}, resolved={leaf_node: cancelled})
-    assert Finalize.returned_dependency_error(holder, pass_) is None
+        ok_graph = flow.construct(ok_root)
+        flow.run(ok_graph)
+        assert (
+            Finalize.returned_dependency_error(
+                ok_graph._root, SimpleNamespace(final_errors={})
+            )
+            is None
+        )
 
 
 def test_returned_work_resolved_value_is_logged_without_handle(tmp_path):

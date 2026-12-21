@@ -16,7 +16,7 @@ without it, a green suite is mistaken for evidence that the changed behaviour is
 
 ---
 
-The package suite is `packages/flow/tests/`. The current snapshot is **303 tests** (279 outside
+The package suite is `packages/flow/tests/`. The current snapshot is **302 tests** (278 outside
 the 24 example tests in `test_examples.py`); refresh the number with
 `pytest packages/flow --collect-only -q` in the workspace virtualenv. The committed e2e golden
 fixture guard is active.
@@ -25,7 +25,7 @@ fixture guard is active.
 - `test_node.py` proves decoration, lazy `RecursiveFuture` handle calls, run-time policy execution, retry, timeout, `.submit()` alias semantics, blocking/iteration guards, plain-future return and dependency, metadata, and pickling.
 - `test_lazy_graph.py` proves lazy calls return fresh detached future handles, root-only versus expanded `construct` by `auto_resolve`, `resolve` expanding/materializing children and returning snapshot values one level at a time, and lazy `run` including gather and process paths.
 - `test_run.py` proves run identity, log records, failures and skipped records, policy values/sources, owned/caller pools, concurrency bounds, fixed-clock reference mode, clearing of inspection state and recomputation, and fixed-path exclusivity.
-- `test_nested.py` proves nesting, gather shapes, returned containers of node handles, composite failure, per-node attempt timeout, and fixed-clock determinism.
+- `test_nested.py` proves nesting, gather shapes, returned node handles via explicit `unpack` (bare containers stay opaque), composite failure, per-node attempt timeout, and fixed-clock determinism.
 - `test_options.py` proves `FlowExecutor` keywords, defaults, validation, and disabled logging.
 - `test_runlog.py` proves serialization policy, writer thread safety, schema 4, abandon, and reference mode.
 - `test_runlog_tools.py` proves reading-toolkit selection, summarize, and real-run logs.
@@ -33,8 +33,8 @@ fixture guard is active.
 - `test_process_failure.py` proves worker death, unpicklable exception transport, child kill, parent-written timeout record, and complete `run_end`.
 - `test_acceptance.py` proves the benchmark campaign end to end.
 - `test_hardening.py` proves serialization corner cases, iterative retries, strict JSON, returned-failure `failed_nodes`, gather mapping/tuple shapes, unbound future failure, and the generic guard hook.
-- `test_settle.py` proves returned-work resolution through futures' `on_resolved` outcomes, dropped-handle non-execution, gathered-work logging, retried attempt records, graph records matching the file, and per-node attempt timeout settlement.
-- `test_finalize.py` proves pending-attempt finalization, resolved-outcome cause resolution for occurrence/gather dependencies, returned-work logging, and child-record replay.
+- `test_settle.py` proves returned-work resolution through graph futures outcomes (`GraphNodes.outcome`), dropped-handle non-execution, gathered-work logging, retried attempt records, graph records matching the file, and per-node attempt timeout settlement.
+- `test_finalize.py` proves pending-attempt finalization, cause resolution from futures outcomes for occurrence/gather dependencies, returned-work logging, and child-record replay.
 - `test_cancellation.py` proves cooperative cancellation before/during a run, cancellation wakeup for a gated body, no raise, complete cancelled log, per-run isolation, post-timeout reuse, and failure-origin lookup through cancelled intermediates.
 - `test_persistent_futures.py` proves one persistent `RecursiveFuture` per occurrence with no flow rebuild across resolve/run, policy override, process mode, gather futures, and outcome clearing between runs.
 

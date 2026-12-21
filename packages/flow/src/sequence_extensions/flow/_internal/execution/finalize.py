@@ -7,6 +7,8 @@ import time
 
 from sequence_extensions.flow._internal.normalise import normalise_exception
 
+from ..graph import GraphNodes
+from ..occurrences import occurrence_of
 from ..recording.records import Records
 from .attempt import AttemptRecords
 from .outcome import ChildFailure, ChildResult
@@ -16,14 +18,8 @@ class Finalize:
     """Finalize a run's values, errors, records, and failure paths."""
 
     @staticmethod
-    def _resolved(pass_, node):
-        getter = getattr(pass_, "resolved_for", None)
-        if callable(getter):
-            return getter(node)
-        resolved = getattr(pass_, "resolved", None)
-        if isinstance(resolved, dict):
-            return resolved.get(node)
-        return None
+    def _resolved(_pass, node):
+        return GraphNodes.outcome(node)
 
     @staticmethod
     def _origin_error(origin):
@@ -249,16 +245,32 @@ class Finalize:
     @staticmethod
     def _reachable_nodes(graph):
         root = graph._root
-        seen = set()
-        stack = [root]
+        seen_nodes = set()
+        seen_futures = set()
+        stack = [getattr(root, "_future", None)]
         while stack:
-            node = stack.pop()
-            if node is None or node in seen:
+            item = stack.pop()
+            if item is None:
                 continue
-            seen.add(node)
-            stack.extend(node.argument_deps())
-            stack.extend(getattr(node, "_return_refs", ()))
-        return seen
+            if isinstance(item, (int, str, bytes)):
+                continue
+            marker = id(item)
+            if marker in seen_futures:
+                continue
+            seen_futures.add(marker)
+            node = occurrence_of(item)
+            if node is not None:
+                seen_nodes.add(node)
+                stack.append(getattr(node, "_future", None))
+            declared = getattr(item, "declared_dependencies", None)
+            if declared:
+                stack.extend(declared)
+            returned = getattr(item, "returned_dependency", None)
+            if returned is not None:
+                stack.append(returned)
+        if root is not None and getattr(root, "_future", None) is None:
+            seen_nodes.add(root)
+        return seen_nodes
 
     @staticmethod
     def ordered_node_records(graph, pass_, *, run_failed):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from sequence_extensions.flow import FlowExecutor, RunLog, node
+from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 
 
 @node
@@ -28,11 +28,13 @@ def after(value: str) -> str:
 @node
 def cancel_demo(started: threading.Event, release: threading.Event) -> dict:
     gate = gated.submit(started, release)
-    return {
-        "after": after.submit(gate),
-        "gate": gate,
-        "pending": pending.submit(),
-    }
+    return gather(
+        {
+            "after": after.submit(gate),
+            "gate": gate,
+            "pending": pending.submit(),
+        }
+    )
 
 
 def cancel_run(out_dir: Path, *, workers: int = 1) -> dict:

@@ -19,16 +19,18 @@ def shapes_root():
     first = shape_leaf.submit(1)
     second = shape_leaf.submit(2)
     third = shape_leaf.submit(3)
-    return {
-        "bare": gather(first),
-        "dict": gather({"left": first, "right": second}),
-        "frozenset": gather(frozenset({second, third})),
-        "iterable": gather(iter([first, second])),
-        "list": gather([first, second]),
-        "pair": gather(Pair(first, second)),
-        "set": gather({first, third}),
-        "tuple": gather((first, second)),
-    }
+    return gather(
+        {
+            "bare": gather(first),
+            "dict": gather({"left": first, "right": second}),
+            "frozenset": gather(frozenset({second, third})),
+            "iterable": gather(iter([first, second])),
+            "list": gather([first, second]),
+            "pair": gather(Pair(first, second)),
+            "set": gather({first, third}),
+            "tuple": gather((first, second)),
+        }
+    )
 
 
 def gather_shapes(*, workers: int = 1) -> dict:

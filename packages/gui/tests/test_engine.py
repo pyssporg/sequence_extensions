@@ -44,6 +44,7 @@ RESOLVE_FLOW = '''\
 from __future__ import annotations
 
 from sequence_extensions.flow import node
+from sequence_extensions.futures import unpack
 
 
 @node(auto_resolve=True)
@@ -53,7 +54,7 @@ def child(case: str) -> dict:
 
 @node(auto_resolve=True)
 def expand(limit: int) -> list:
-    return [child.submit(f"c{i}") for i in range(limit)]
+    return unpack([child.submit(f"c{i}") for i in range(limit)])
 
 
 @node

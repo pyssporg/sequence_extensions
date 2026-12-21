@@ -176,7 +176,7 @@ def test_auto_resolve_true_expands_construct_and_resolves_frontier():
         assert calls == ["root"]
         snapshot = flow_executor.resolve(graph)
         assert snapshot[graph.find("leaf")] == 2
-        assert graph._root not in snapshot
+        assert snapshot[graph._root] == 2
         snapshot = flow_executor.resolve(graph, graph._root)
         assert snapshot[graph._root] == 2
     assert calls.count("leaf") == 1

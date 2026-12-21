@@ -8,7 +8,7 @@ import functools
 from sequence_extensions.futures import RecursiveFuture
 
 from .containers import walk_containers
-from .execution.outcome import ChildResult, PartialResult
+from .execution.outcome import ChildResult, ResolvedOutcome
 from .node_policy import NodePolicy
 from .occurrences import occurrence_of
 
@@ -62,59 +62,59 @@ class GraphNodes:
         return out
 
     @staticmethod
-    def _follow_futures(value, seen=None):
-        if seen is None:
-            seen = set()
-        while True:
-            value = ChildResult.unwrap(value)
-            while isinstance(value, PartialResult):
-                value = ChildResult.unwrap(value.value)
-            if not isinstance(value, (RecursiveFuture, concurrent.futures.Future)):
-                return value, True
-            marker = id(value)
-            if marker in seen or not value.done() or value.cancelled():
-                return None, False
-            seen.add(marker)
-            try:
-                value = value.result()
-            except BaseException:
-                return None, False
-
-    @staticmethod
-    def resolved_value(node, visiting=None, cache=None):
-        """Return ``(value, complete)`` for one node from its future raw outcome."""
-        if cache is None:
-            cache = {}
-        if node in cache:
-            return cache[node]
+    def outcome(node, visiting=None):
+        """Derive one node's resolved outcome from its future result and graph."""
         if visiting is None:
             visiting = set()
         if node in visiting:
-            return (None, False)
+            return None
         future = getattr(node, "_future", None)
         if future is None or not future.done():
-            result = (None, False)
-            cache[node] = result
-            return result
+            return None
         visiting.add(node)
         try:
-            try:
-                raw = future.result()
-            except BaseException:
-                result = (None, False)
-            else:
-                raw, followed = GraphNodes._follow_futures(raw)
-                if not followed:
-                    result = (None, False)
-                else:
-                    resolved, complete, _refs = GraphNodes.substitute_refs(
-                        raw, lambda ref: GraphNodes.resolved_value(ref, visiting, cache)
-                    )
-                    result = (resolved, complete)
+            return GraphNodes._future_outcome(future, visiting, frozenset())
         finally:
             visiting.discard(node)
-        cache[node] = result
-        return result
+
+    @staticmethod
+    def _future_outcome(future, visiting_nodes, visiting_futures):
+        if future is None or not future.done():
+            return None
+        marker = id(future)
+        if marker in visiting_futures:
+            return None
+        next_visiting = visiting_futures | {marker}
+        if future.cancelled():
+            return ResolvedOutcome("cancelled", None, None, future.failure_origin)
+        try:
+            exc = future.exception()
+        except BaseException as err:
+            exc = err
+        if exc is not None:
+            return ResolvedOutcome("error", None, exc, future.failure_origin)
+        try:
+            raw = future.result()
+        except BaseException as err:
+            return ResolvedOutcome("error", None, err, future.failure_origin)
+        return GraphNodes._value_outcome(raw, visiting_nodes, next_visiting)
+
+    @staticmethod
+    def _value_outcome(value, visiting_nodes, visiting_futures):
+        if isinstance(value, (RecursiveFuture, concurrent.futures.Future)):
+            return GraphNodes._future_outcome(value, visiting_nodes, visiting_futures)
+        node = occurrence_of(value)
+        if node is not None:
+            return GraphNodes.outcome(node, visiting_nodes)
+        return ResolvedOutcome("ok", value, None, None)
+
+    @staticmethod
+    def resolved_value(node, visiting=None, cache=None):
+        """Return ``(value, complete)`` for one node from its future result."""
+        resolved = GraphNodes.outcome(node, visiting)
+        if resolved is not None and resolved.status == "ok":
+            return ChildResult.unwrap(resolved.value), True
+        return None, False
 
     @staticmethod
     def substitute_refs(value, resolver):
@@ -131,11 +131,7 @@ class GraphNodes:
                     return resolved
                 complete = False
                 return None
-            resolved, done = GraphNodes._follow_futures(item)
-            if not done:
-                complete = False
-                return None
-            return resolved
+            return item
 
         resolved = walk_containers(
             value,
@@ -287,12 +283,6 @@ class FlowNode:
         if pass_ is None:
             return
         pass_.on_future_attempt(self, attempt, status, error, duration)
-
-    def _record_future_resolved(self, _step, status, value, error, origin):
-        pass_ = self._active_pass
-        if pass_ is None:
-            return
-        pass_.on_future_resolved(self, status, value, error, origin)
 
     def _spec(self, name):
         for spec in self._specs:

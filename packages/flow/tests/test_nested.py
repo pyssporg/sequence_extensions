@@ -8,6 +8,7 @@ from collections import namedtuple
 import pytest
 
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
+from sequence_extensions.futures import unpack
 
 
 def _node_records(log_path):
@@ -120,7 +121,7 @@ def test_returned_container_of_nodes_is_awaited(tmp_path):
 
     @node
     def composite():
-        return [leaf.submit(1), leaf.submit(2)]
+        return unpack([leaf.submit(1), leaf.submit(2)])
 
     with FlowExecutor(log=None) as flow:
         run = flow.run(flow.construct(composite))
