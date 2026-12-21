@@ -29,6 +29,6 @@ An observer can report one step execution's start and settlement, with a failure
 4. Every fresh execution reports again.
 5. An observer that fails does not break the run or change the step's outcome.
 
-**Where it fits.** What a failure means is (Cancel only work that depends on a failure) `CP-076`; per-attempt reports are (Set retry and time limits on a step) `CP-090`; running one step alone is (Run one step on its own) `CP-093`; re-execution after a change is (Re-evaluate only changed steps and dependents) `CP-092`.
+**Where it fits.** Failure handling and dependent cancellation are (Compose and evaluate a dependency graph) `CP-066`; per-attempt reports are (Set retry and time limits on a step) `CP-090`; running and inspecting one step alone is (Run and inspect one step on its own) `CP-093`; re-execution after a change is (Control re-evaluation of a graph) `CP-092`.
 
 **Where it strains.** Observations are notifications, not controls: they cannot cancel, retry, or rewrite a step, and an observer's failure never affects the run.

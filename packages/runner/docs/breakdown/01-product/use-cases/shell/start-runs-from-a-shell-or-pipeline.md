@@ -29,6 +29,6 @@ A Makefile, CI job, cron entry, or batch script starts a flow without a driver s
 4. A plan that is unreadable, in the wrong format, or does not fit the flow, a missing required input, or an unknown flow stops before any step runs and is reported as a configuration error.
 5. On exit, the run's verdict and the log location are reported, and a complete run log is available where asked for.
 
-**Where it fits.** The plan's inputs and policy are the flow package's (Set a flow's parameters outside the code) capability; the plan's shape before a run is its (See a flow before it runs) capability; launching from a host program is (Run a flow from a host program) `CP-057` and embedding the engine is its (Embed the engine in a host application) capability; the complete run record is its (Audit a run) capability.
+**Where it fits.** The plan's inputs and policy are the flow package's (Set a flow's parameters outside the code) capability; the plan's shape before a run is its (See a flow before it runs) capability; launching from a host program is (Run a flow through the headless runner) `CP-057` and embedding the engine is its (Embed the engine in a host application) capability; the complete run record is its (Audit a run) capability.
 
-**Where it strains.** It starts a local run on the machine where the command is typed and reads plans carrying plain data; it does not itself reach HPC, and runs needing live objects or process workers use a host program or a recipe.
+**Where it strains.** It starts a local run on the machine where the command is typed and reads plans carrying plain data; it does not itself reach HPC (Run a flow at HPC through a recipe) `CP-083`, and runs needing live objects or process workers use a host program or a recipe.

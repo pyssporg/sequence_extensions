@@ -12,4 +12,4 @@ Enter through `INDEX.md`, open the topic folder matching the question, then the 
 - A promise change edits its leaf in the same change; tests proving it carry a trailing `# CP-xxx` comment linking each test to its leaf. New user-visible behaviour adds or extends a leaf and links its proving tests the same way.
 - Keep leaves standalone use cases with no evidence block, test path, or verification record; tests and the verification layer own proof.
 - New leaves take the next free id; after adding or retiring a leaf, update the product catalog and regenerate `INDEX.md` with `bdf registers`; never hand-edit the generated block.
-- Cross-references between leaves cite ids (`CP-076`), never paths; a retired id appears in no leaf, README, INDEX, or catalog.
+- Cross-references between leaves cite ids (`CP-066`), never paths; a retired id appears in no leaf, README, INDEX, or catalog.

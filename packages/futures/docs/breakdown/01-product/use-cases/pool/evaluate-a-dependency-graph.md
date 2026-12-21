@@ -1,35 +1,33 @@
 ---
 id: CP-066
 type: capability
-title: Evaluate a dependency graph
-summary: Evaluate a dependency graph in dependency order within a concurrency bound, running shared steps once, reusing unchanged work, and resolving returned work to its final value.
+title: Compose and evaluate a dependency graph
+summary: Compose a graph by passing futures as inputs and evaluate it in dependency order within a concurrency bound, running shared steps once, reusing unchanged work, resolving returned work, and isolating failures.
 date: 2026-12-18
 status: current
 ---
 
-# Evaluate a dependency graph
+# Compose and evaluate a dependency graph
 
 ## Purpose
 
-The engineer running a multi-step calculation uses this capability to run a requested dependency graph and get its final result; without it, ordering, shared execution, concurrency, and returned-work resolution must be hand-coded.
+The engineer running a multi-step calculation uses this capability to compose steps through future inputs and run the dependency graph to its final result; without it, ordering, shared execution, concurrency, dependency wiring, and failure isolation must be hand-coded.
 
 ---
 
-A caller asks for one result and expects the evaluation to follow dependencies: run reachable steps in dependency order within the caller's concurrency bound, run a shared step once, reuse unchanged work, and resolve returned work recursively to its final value for the root and for any dependent input. Failures and cycles surface visibly.
+A calculation splits into steps, and some need another step's result. Passing a future as an input declares that dependency and supplies its result in the input slot: a step with several future inputs depends on all of them, a future shared by several steps stays one node, an external pending result contributes only a value or failure, and declaring a dependency starts nothing. Evaluating a request runs reachable steps in dependency order within the caller's concurrency bound, runs a shared step once, reuses unchanged work, and resolves returned work recursively to its final value for the root and for any dependent input. A failure is never hidden or turned into a value: the error reaches the caller unchanged, dependents of a failed or cancelled step are cancelled transitively and never run, independent work continues, and the library decides no verdict and keeps no run record.
 
-**The request** is "run these steps in dependency order and give me the final result."
+**The request** is "compose these steps through their input futures and run them in dependency order to give me the final result."
 
-**The goal** is an evaluation that runs each reachable step once in dependency order within the bound, gives dependents their inputs' final values, reuses unchanged work, and surfaces failures and cycles.
+**The goal** is an evaluation that follows declared dependencies, runs each reachable step once in dependency order within the bound, gives dependents their inputs' final values, reuses unchanged work, and surfaces failures and cycles.
 
-**The observable outcome** is that a caller can request one result and get its final value, with only reachable steps run, shared work done once, returned work resolved recursively, failures or cycles surfaced instead of hanging, and a concurrent evaluation rejected when it reaches a busy step.
+**The observable outcome** is that a caller can wire steps through futures and request one result, get its final value, see a shared step run once, unchanged work reused, failures reach the caller unchanged while dependents cancel and independent work continues, and cycles fail instead of hanging.
 
-1. Reachable steps run in dependency order within the declared concurrency bound, and a step with several dependencies receives all their final values.
-2. A step several dependents consume runs once per evaluation and gives each the same result; an unchanged re-request runs no settled step again.
-3. Returned pending work is resolved recursively to its final value for the root and for dependents; a failure inside returned work surfaces, and external pending work joins value-only.
-4. A failure reaches the caller unchanged while dependents are cancelled and independent work continues through (Cancel only work that depends on a failure) `CP-076`.
-5. A cycle fails visibly instead of hanging.
-6. Concurrent pool evaluations do not share in-flight work: an evaluation that reaches a step already being evaluated by another pool evaluation rejects itself at that point, cancels its own pending work, leaves running work to finish, and keeps results it already settled; direct standalone runs do not claim steps.
+1. Passing a future as an input makes the consuming step depend on it and supplies its result, including for several future inputs; a shared future stays one node, an external pending result stays value-only, and declaring a dependency starts nothing.
+2. Reachable steps run in dependency order within the declared concurrency bound, a shared step runs once and gives each dependent the same result, returned pending work resolves recursively to its final value, and an unchanged evaluation reruns no settled step.
+3. A failure reaches the caller unchanged and exposes no successful value; dependents of a failed or cancelled step are cancelled transitively and never run; independent work continues; no failure becomes a value, and no verdict or run record is kept.
+4. A cycle fails visibly instead of hanging, and a cycle in returned work fails during evaluation.
 
-**Where it fits.** Passing a future as an input is (Pass a future as an input to a step) `CP-094`; cancelling dependents of a failure is (Cancel only work that depends on a failure) `CP-076`; cancelling the evaluation is (Cancel an evaluation and its pending work) `CP-097`; selective re-evaluation is (Re-evaluate only changed steps and dependents) `CP-092`; forcing a full chain re-run is (Force a re-run of the full chain) `CP-104`; seeing the shape is (Inspect a graph's shape and connections) `CP-088`.
+**Where it fits.** Running one step alone is (Run and inspect one step on its own) `CP-093`; cancelling an evaluation is (Cancel an evaluation and its pending work) `CP-097`; selective or forced re-evaluation is (Control re-evaluation of a graph) `CP-092`; inspecting or validating the graph is (Inspect and validate a graph) `CP-088`; tracing a blocked dependent's cause is (Find the origin of a failure) `CP-105`.
 
-**Where it strains.** Parallelism stays inside one running program and is bounded, not distributed. "Runs once" and "reruns nothing" hold for an unchanged evaluation; a changed input invalidates affected work through (Re-evaluate only changed steps and dependents) `CP-092`. A concurrent evaluation that reaches a step another pool evaluation already owns is rejected; it does not wait for or share that step. Resolution belongs to evaluation, not the step's own result, and the library keeps no run record.
+**Where it strains.** Parallelism stays inside one running program and is bounded, not distributed. "Runs once" and "reruns nothing" hold for an unchanged evaluation; a changed input, cleared state, or forced rerun changes what runs through (Control re-evaluation of a graph) `CP-092`. Resolution belongs to evaluation, not the step's own result, and the library keeps no run record.

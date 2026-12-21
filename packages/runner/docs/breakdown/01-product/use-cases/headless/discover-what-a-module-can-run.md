@@ -29,6 +29,6 @@ A host or pipeline needs to see what a module exposes before it selects a flow o
 4. Each reported flow remains inspectable for the inputs it accepts without executing it.
 5. Discovery runs no flow and writes no run record.
 
-**Where it fits.** It precedes (Run a flow from a host program) `CP-057` and (Produce a plan without running) `CP-081`; the plan shape that follows selection is the flow package's (See a flow before it runs) capability, and shell listing is part of (Start runs from a shell or pipeline) `CP-028`.
+**Where it fits.** It precedes (Run a flow through the headless runner) `CP-057`; the plan shape that follows selection is the flow package's (See a flow before it runs) capability, and shell listing is part of (Start runs from a shell or pipeline) `CP-028`.
 
 **Where it strains.** It reports only flows exposed as attributes of the module, so a flow not exposed there is invisible. A duplicate flow name is refused rather than resolved, and the shell listing stops at names and first documentation lines; a caller that needs input details inspects the discovered flow itself.

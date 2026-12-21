@@ -142,7 +142,7 @@ def test_returned_work_resolves_to_final_value_and_shape_records_edge():
 
 
 def test_returned_work_cycle_fails_during_evaluation():
-    # CP-066, CP-098
+    # CP-066, CP-088
     holder = []
     a = RecursiveFuture(lambda: holder[0])
     b = RecursiveFuture(lambda: holder[1])
@@ -153,7 +153,7 @@ def test_returned_work_cycle_fails_during_evaluation():
 
 
 def test_failure_propagates_unchanged_cancels_dependents_only():
-    # CP-076, CP-105
+    # CP-066, CP-105
     error = ValueError("failure")
     release = threading.Event()
     side_effect = []
@@ -186,7 +186,7 @@ def test_failure_propagates_unchanged_cancels_dependents_only():
 
 
 def test_root_failure_reaches_caller_unchanged():
-    # CP-076
+    # CP-066
     error = RuntimeError("boom")
 
     def bad():
@@ -221,7 +221,7 @@ def test_reuse_and_selective_rerun_after_override():
 
 
 def test_force_reruns_full_chain_once_per_shared_step():
-    # CP-104
+    # CP-092
     calls = []
 
     def make(label, value):
@@ -357,7 +357,7 @@ def test_plain_future_dependency_is_resolved():
 
 
 def test_plain_future_dependency_failure_cancels_dependent():
-    # CP-076
+    # CP-066
     external = concurrent.futures.Future()
     node = RecursiveFuture(lambda value: value, external)
     with RecursivePool(2) as pool:
@@ -564,7 +564,7 @@ def test_cancel_queued_evaluation_before_worker_start():
 
 
 def test_returned_work_self_cycle_raises_cycle_error():
-    # CP-066, CP-098
+    # CP-066, CP-088
     holder = []
     node = RecursiveFuture(lambda: holder[0]).set_name("self")
     holder.append(node)
@@ -574,7 +574,7 @@ def test_returned_work_self_cycle_raises_cycle_error():
 
 
 def test_plain_future_returned_cycle_raises_cycle_error():
-    # CP-066, CP-098
+    # CP-066, CP-088
     first = concurrent.futures.Future()
     second = concurrent.futures.Future()
     first.set_result(second)
@@ -586,7 +586,7 @@ def test_plain_future_returned_cycle_raises_cycle_error():
 
 
 def test_plain_future_dependency_cycle_raises_cycle_error():
-    # CP-066, CP-098
+    # CP-066, CP-088
     first = concurrent.futures.Future()
     second = concurrent.futures.Future()
     first.set_result(second)
@@ -598,7 +598,7 @@ def test_plain_future_dependency_cycle_raises_cycle_error():
 
 
 def test_validate_accepts_recorded_returned_edges_then_evaluation_raises_cycle_error():
-    # CP-098, CP-066
+    # CP-066, CP-088
     a = RecursiveFuture(lambda: b).set_name("a")
     b = RecursiveFuture(lambda: a).set_name("b")
     a.run()
@@ -614,7 +614,7 @@ def test_validate_accepts_recorded_returned_edges_then_evaluation_raises_cycle_e
 
 
 def test_evaluation_done_callbacks_run_in_order_immediately_and_isolated():
-    # CP-068
+    # CP-093
     started = threading.Event()
     gate = threading.Event()
 
@@ -664,7 +664,7 @@ def test_evaluation_failure_cleans_pending_work_and_closes_handle():
 
 
 def test_done_callback_reenters_evaluation_and_pool_without_deadlock():
-    # CP-068
+    # CP-093
     gate = threading.Event()
     started = threading.Event()
 
@@ -698,7 +698,7 @@ def test_done_callback_reenters_evaluation_and_pool_without_deadlock():
 
 
 def test_force_while_root_running_is_deferred_and_preserves_first_result():
-    # CP-104, CP-066
+    # CP-066, CP-092
     started = threading.Event()
     release = threading.Event()
     calls = []
@@ -735,7 +735,7 @@ def test_force_while_root_running_is_deferred_and_preserves_first_result():
 
 
 def test_repeated_deferred_force_requests_serialize():
-    # CP-104
+    # CP-092
     calls = []
     started = [threading.Event() for _ in range(3)]
     gates = [threading.Event() for _ in range(3)]
@@ -773,7 +773,7 @@ def test_repeated_deferred_force_requests_serialize():
 
 
 def test_cancel_deferred_force_evaluation_prevents_rerun():
-    # CP-104, CP-097
+    # CP-092, CP-097
     started = threading.Event()
     release = threading.Event()
     calls = []
@@ -805,7 +805,7 @@ def test_cancel_deferred_force_evaluation_prevents_rerun():
 
 
 def test_mixed_returned_and_declared_cycle_raises_cycle_error_quickly():
-    # CP-098, CP-066
+    # CP-066, CP-088
     holder = []
     a = RecursiveFuture(lambda: holder[0]).set_name("a")
     b = RecursiveFuture(lambda value: value, a).set_name("b")
@@ -823,7 +823,7 @@ def test_mixed_returned_and_declared_cycle_raises_cycle_error_quickly():
 
 
 def test_override_and_reset_invalidate_settled_outcome():
-    # CP-091, CP-101
+    # CP-092
     node = RecursiveFuture(lambda a, b=2: a + b, 1)
     assert node.run() == 3
     assert node.done() and node.result() == 3 and node.exception() is None
@@ -846,7 +846,7 @@ def test_override_and_reset_invalidate_settled_outcome():
 
 
 def test_override_and_reset_clear_failure_origin():
-    # CP-105, CP-091, CP-101
+    # CP-092, CP-105
     error = ValueError("cause")
 
     def bad():
@@ -882,7 +882,7 @@ def test_override_and_reset_clear_failure_origin():
 
 
 def test_reset_input_reruns_changed_step_and_dependents_only():
-    # CP-092, CP-091
+    # CP-092
     calls = []
 
     def make(label, value):
@@ -918,7 +918,7 @@ def test_reset_input_reruns_changed_step_and_dependents_only():
 
 
 def test_running_pool_attempt_keeps_start_inputs_when_overridden():
-    # CP-091, CP-092
+    # CP-092
     started = threading.Event()
     release = threading.Event()
     calls = []
@@ -968,7 +968,7 @@ def test_unpack_collects_an_iterable_of_futures_into_a_result():
 
 
 def test_returned_work_failure_propagates_and_records_failure_origin():
-    # CP-105, CP-076, CP-066
+    # CP-066, CP-105
     error = ValueError("returned boom")
 
     def bad():

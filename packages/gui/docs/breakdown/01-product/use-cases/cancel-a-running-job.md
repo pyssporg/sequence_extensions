@@ -29,6 +29,6 @@ The operator watching a run that is wrong or stuck needs to stop it without kill
 4. Other jobs and the web server keep running.
 5. The browser shows the stopped outcome.
 
-**Where it fits.** It sits during (Start a run and read its verdict) `CP-085` and after attempts have appeared under (Watch a run while it runs) `CP-062`; the plan whose run it stops is (See the plan as a graph) `CP-038`. Choosing and preparing that run is (Pick a flow to run) `CP-083` and (Set a run's inputs in the browser) `CP-084`, and per-node policy is (Tune per-node policy for one plan occurrence) `CP-086`.
+**Where it fits.** It sits during (Start a run and read its verdict) `CP-085` and after attempts have appeared under (Watch a run while it runs) `CP-062`; preparing the plan whose run it stops is (Prepare a run in the browser) `CP-038`.
 
 **Where it strains.** Stopping is a hard stop, not a checkpoint the run can observe. A stopped job ends with no result, so the verdict can show only cancellation and the attempts already reported. A step that was running when it stopped leaves no completed record, and the GUI cannot show what that step had done internally.

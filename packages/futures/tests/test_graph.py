@@ -27,7 +27,7 @@ class _PlainNode:
 
 
 def test_iterate_nodes_postorder_once_with_shared_node():
-    # CP-102
+    # CP-088
     shared = RecursiveFuture(lambda: 1).set_name("shared")
     left = RecursiveFuture(lambda x: x, shared).set_name("left")
     right = RecursiveFuture(lambda x: x, shared).set_name("right")
@@ -37,7 +37,7 @@ def test_iterate_nodes_postorder_once_with_shared_node():
 
 
 def test_iteration_does_not_execute_or_mutate():
-    # CP-102
+    # CP-088
     calls = []
     node = RecursiveFuture(lambda: calls.append(1) or 1)
     list(RecursiveGraph(node).iter_nodes())
@@ -46,7 +46,7 @@ def test_iteration_does_not_execute_or_mutate():
 
 
 def test_retrieve_graph_information_from_node():
-    # CP-103
+    # CP-088
     root = RecursiveFuture(lambda x: x, RecursiveFuture(lambda: 1)).set_name("root")
     graph = RecursiveGraph(root)
     assert graph.roots == (root,)
@@ -55,7 +55,7 @@ def test_retrieve_graph_information_from_node():
 
 
 def test_validate_rejects_declared_cycle():
-    # CP-098
+    # CP-088
     def identity(x):
         return x
 
@@ -69,7 +69,7 @@ def test_validate_rejects_declared_cycle():
 
 
 def test_validate_accepts_acyclic_and_generic_lookup():
-    # CP-098
+    # CP-088
     a = RecursiveFuture(lambda: 1)
     b = RecursiveFuture(lambda x: x, a)
     assert validate(b) is None
@@ -128,7 +128,7 @@ def test_failure_origin_traces_through_cancelled_intermediate():
 
 
 def test_failure_origin_is_absent_for_direct_cancellation_and_after_clear():
-    # CP-105, CP-101
+    # CP-092, CP-105
     started = threading.Event()
     release = threading.Event()
 
@@ -223,7 +223,7 @@ def test_failure_origin_reports_failed_step_itself():
 
 
 def test_graph_supports_arbitrary_nodes_through_all_views():
-    # CP-102, CP-098, CP-088
+    # CP-088
     leaf = _PlainNode("leaf")
     mid = _PlainNode("mid", (leaf,))
     root = _PlainNode("root", (mid,))
@@ -269,7 +269,7 @@ def test_graph_supports_arbitrary_nodes_through_all_views():
 
 
 def test_custom_lookup_graph_still_includes_future_returned_edges():
-    # CP-088, CP-102
+    # CP-088
     inner = RecursiveFuture(lambda: 1).set_name("inner")
     outer = RecursiveFuture(lambda: inner).set_name("outer")
     outer.run()
@@ -294,7 +294,7 @@ def test_custom_lookup_graph_still_includes_future_returned_edges():
 
 
 def test_iter_postorder_handles_deep_chain_without_recursion_error():
-    # CP-102
+    # CP-088
     previous = _PlainNode("n0")
     for index in range(1, 1500):
         previous = _PlainNode(f"n{index}", (previous,))

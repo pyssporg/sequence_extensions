@@ -1,6 +1,6 @@
 ---
 title: Use cases
-summary: The capabilities a program calls through the futures library, split into step-level future, graph-relationship, and graph-evaluation pool topics
+summary: The capabilities a program calls through the futures library, split into step-level future, graph-inspection, and graph-evaluation pool topics
 ---
 
 # Use cases
@@ -9,7 +9,7 @@ summary: The capabilities a program calls through the futures library, split int
 
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with `bdf registers`. -->
-- [Future steps](future/INDEX.md) — The capabilities a program calls to build, run, observe, and bound one step on its own
-- [Graph relationships](graph/INDEX.md) — The capabilities a program calls to iterate over a graph's nodes, retrieve the graph from a node, inspect its shape and connections, validate it, and find the origin of a failure
-- [Pool evaluation](pool/INDEX.md) — The capabilities a program calls to evaluate a graph, force or selectively re-run steps, and cancel evaluations
+- [Future steps](future/INDEX.md) — The capabilities a program calls to run and inspect one step on its own, observe it, and bound its attempts
+- [Graph relationships](graph/INDEX.md) — The capabilities a program calls to inspect and validate a graph and find the origin of a failure
+- [Pool evaluation](pool/INDEX.md) — The capabilities a program calls to compose and evaluate a graph, control re-evaluation, and cancel evaluations
 <!-- pb:index:end -->

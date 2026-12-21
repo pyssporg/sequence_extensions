@@ -120,7 +120,7 @@ def test_direct_run_rejects_pending_failed_and_cancelled_inputs():
 
 
 def test_direct_run_uses_settled_value_future_inputs():
-    # CP-093, CP-094
+    # CP-066, CP-093
     source = RecursiveFuture(lambda: 5)
     assert source.run() == 5
     consumer = RecursiveFuture(lambda value: value + 1, source)
@@ -129,7 +129,7 @@ def test_direct_run_uses_settled_value_future_inputs():
 
 
 def test_direct_run_reports_body_error_and_does_not_run_twice():
-    # CP-068
+    # CP-093
     calls = []
 
     def bad():
@@ -146,7 +146,7 @@ def test_direct_run_reports_body_error_and_does_not_run_twice():
 
 
 def test_result_inspection_and_wait_timeout_without_stopping_work():
-    # CP-068
+    # CP-093
     gate = threading.Event()
     started = threading.Event()
 
@@ -169,7 +169,7 @@ def test_result_inspection_and_wait_timeout_without_stopping_work():
 
 
 def test_step_cancel_marks_running_outcome_cancelled():
-    # CP-068
+    # CP-093
     gate = threading.Event()
     started = threading.Event()
     reports = []
@@ -192,7 +192,7 @@ def test_step_cancel_marks_running_outcome_cancelled():
 
 
 def test_unrun_result_raises_runtime_error():
-    # CP-068
+    # CP-093
     node = RecursiveFuture(lambda: 1)
     with pytest.raises(RuntimeError):
         node.result()
@@ -508,7 +508,7 @@ def test_observer_hooks_fire_and_are_safe():
 
 
 def test_override_input_and_dependency_revision():
-    # CP-091
+    # CP-092
     def combine(a, b=2):
         return a + b
 
@@ -534,7 +534,7 @@ def test_override_input_and_dependency_revision():
 
 
 def test_override_rejects_reserved_and_unknown_names():
-    # CP-091
+    # CP-092
     node = RecursiveFuture(lambda x: x, 1)
     with pytest.raises(TypeError):
         node.override(timeout=1)
@@ -543,7 +543,7 @@ def test_override_rejects_reserved_and_unknown_names():
 
 
 def test_clear_state_blocks_late_settlement_and_keeps_inputs():
-    # CP-101
+    # CP-092
     gate = threading.Event()
     started = threading.Event()
 
@@ -569,7 +569,7 @@ def test_clear_state_blocks_late_settlement_and_keeps_inputs():
 
 
 def test_clear_state_erases_failure_origin_and_done_outcome():
-    # CP-101
+    # CP-092
     node = RecursiveFuture(_boom)
     with pytest.raises(ValueError):
         node.run()
@@ -579,7 +579,7 @@ def test_clear_state_erases_failure_origin_and_done_outcome():
 
 
 def test_clear_state_validation():
-    # CP-101
+    # CP-092
     node = RecursiveFuture(lambda: 1)
     assert node.clear_state() is node
     with pytest.raises(RuntimeError):
@@ -616,7 +616,7 @@ def test_process_timeout_kills_child(tmp_path):
 
 
 def test_process_cancel_kills_child(tmp_path):
-    # CP-068
+    # CP-093
     marker = tmp_path / "marker"
     node = RecursiveFuture(_sleep_then_mark, 2.0, str(marker), process=True)
     worker = threading.Thread(target=_run_ignoring_cancelled, args=(node,))
@@ -629,7 +629,7 @@ def test_process_cancel_kills_child(tmp_path):
 
 
 def test_add_done_callback_receives_node():
-    # CP-068
+    # CP-093
     seen = []
     node = RecursiveFuture(lambda: 3)
     node.run()
@@ -638,7 +638,7 @@ def test_add_done_callback_receives_node():
 
 
 def test_override_while_running_lets_old_waiter_settle_without_clobbering_state():
-    # CP-091, CP-101
+    # CP-092
     started = threading.Event()
     gate = threading.Event()
 
@@ -729,7 +729,7 @@ def test_failed_dependency_cancellation_records_origin_before_callbacks():
 
 
 def test_hook_attempt_and_done_callback_exact_order_and_isolation():
-    # CP-089, CP-068
+    # CP-089, CP-093
     events = []
 
     def body():
@@ -758,7 +758,7 @@ def test_hook_attempt_and_done_callback_exact_order_and_isolation():
 
 
 def test_failure_hook_attempt_and_done_callback_exact_order():
-    # CP-089, CP-068
+    # CP-089, CP-093
     events = []
 
     def bad():
@@ -792,7 +792,7 @@ def test_failure_hook_attempt_and_done_callback_exact_order():
 
 
 def test_override_and_reset_positional_only_and_keyword_only_inputs():
-    # CP-091
+    # CP-092
     def posonly(a, /, b):
         return a, b
 
@@ -818,7 +818,7 @@ def test_override_and_reset_positional_only_and_keyword_only_inputs():
 
 
 def test_public_arguments_and_dependencies_are_read_only_snapshots():
-    # CP-091, CP-094
+    # CP-066, CP-092
     dep = RecursiveFuture(lambda: 1).set_name("dep")
     node = RecursiveFuture(lambda a, b=2: a + b, dep, b=3).set_name("node")
     arguments = node.arguments
@@ -874,7 +874,7 @@ def test_process_child_exit_without_result_raises_child_process_error(tmp_path):
 
 
 def test_post_start_cancel_reports_start_and_end_without_error():
-    # CP-089, CP-068
+    # CP-089, CP-093
     started = threading.Event()
     release = threading.Event()
     events = []
@@ -959,7 +959,7 @@ def test_all_attempts_timeout_final_failure_is_timeout():
 
 
 def test_cancel_during_retry_delay_ends_wait_without_second_attempt():
-    # CP-090, CP-068
+    # CP-090, CP-093
     calls = []
     reports = []
     first_attempt = threading.Event()

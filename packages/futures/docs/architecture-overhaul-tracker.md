@@ -74,7 +74,7 @@ No open design decisions remain.
 - [x] Whole evaluation rejects when it reaches a step already owned by another pool evaluation; cancels its pending work, lets running work finish, keeps settled results; direct `run()` does not claim steps.
 - [x] Root and input returned work resolved; returned-work cycles fail visibly.
 - [x] Failure reaches caller unchanged; dependents cancelled transitively and never run; independent work continues.
-- [x] Re-evaluate only changed steps and dependents; unchanged work reused; stale results cannot overwrite.
+- [x] Control re-evaluation of a graph; unchanged work reused; stale results cannot overwrite.
 - [x] Force a one-time full-chain rerun without changing inputs, limits, observers, or relationships.
 - [x] Cancel pending work owned by one evaluation; running work continues; other evaluations unaffected.
 
@@ -92,7 +92,7 @@ No open design decisions remain.
 
 - [x] Resolve all open decisions above (recorded in tracker and affected use-case leaves).
 - [x] Produce API sketch for the three `Recursive*` surfaces and internal module map.
-- [x] Build a use-case-to-contract-test matrix covering CP-066, CP-068, CP-076, CP-088, CP-089, CP-090, CP-091, CP-092, CP-093, CP-094, CP-097, CP-098, CP-101, CP-102, CP-103, CP-104, CP-105.
+- [x] Build a use-case-to-contract-test matrix covering CP-066, CP-088, CP-089, CP-090, CP-092, CP-093, CP-097, CP-105.
 - [x] Record current behavioral baseline for tests that survive the interface change.
 - [x] Confirm `flow` migration order and umbrella impact.
 
@@ -102,7 +102,7 @@ No open design decisions remain.
 - [x] Consolidate argument layout/dependency discovery/override/reset.
 - [x] Implement the shared attempt engine and thread/process backends; retire duplicated retry loops and private Future manipulation.
 - [x] Implement future surface operations, including direct input availability checks, clear-state, and stale-settlement guard.
-- [x] Tests for CP-068, CP-089, CP-090, CP-091, CP-093, CP-094, CP-101; include pending/failed/cancelled input refusal.
+- [x] Tests for CP-066, CP-089, CP-090, CP-092, CP-093; include pending/failed/cancelled input refusal.
 
 ### Phase 2 — Graph surface
 
@@ -110,7 +110,7 @@ No open design decisions remain.
 - [x] Move shape types/rendering/validation under graph; expose returned-edge metadata through a public read model.
 - [x] Implement failure-origin metadata/query with current-outcome lifetime; cover cancelled intermediates and returned work.
 - [x] Remove monkey-patching and duplicate walks.
-- [x] Tests for CP-088, CP-098, CP-102, CP-103, CP-105.
+- [x] Tests for CP-088, CP-105.
 
 ### Phase 3 — Pool surface
 
@@ -119,7 +119,7 @@ No open design decisions remain.
 - [x] Implement bounded scheduling, dependency failure propagation, and evaluation cancellation.
 - [x] Implement returned-work resolution and evaluation-time wait-cycle detection.
 - [x] Implement reuse/comparison gate, selective rerun, clear-state invalidation, and one-time force.
-- [x] Tests for CP-066, CP-076, CP-092, CP-097, CP-104, including busy-step rejection, concurrent-evaluation, and stale-settlement scenarios.
+- [x] Tests for CP-066, CP-092, CP-097, including busy-step rejection, concurrent-evaluation, and stale-settlement scenarios.
 
 ### Phase 4 — Consumer migration and removal
 
@@ -140,7 +140,7 @@ No open design decisions remain.
 - [x] No per-pool/evaluation state on nodes; no cross-evaluation shared mutable resolution state.
 - [x] `flow` imports no futures internal or removed hooks; uses only the three surfaces.
 - [x] No public `mechanics` helpers; `resolve_containers` lives privately in flow; `ErrorValue` removed.
-- [x] All 17 active futures use cases have tests tied to their `CP-xxx` ids.
+- [x] All 8 active futures use cases have tests tied to their `CP-xxx` ids.
 - [x] `pytest packages/futures/tests` passes.
 - [x] `pytest packages/flow/tests` passes (and other workspace tests affected by umbrella/flow migration).
 - [x] Full workspace suite command from `AGENTS.md` passes; `ruff check packages tests` passes.
@@ -160,7 +160,7 @@ Status: initial overhaul, follow-up internal restructure, and flow bridge cleanu
 
 Evidence:
 - Full workspace suite: `612 passed`; engine coverage `91.45%` (target 90%); `ruff check packages tests` clean; `git diff --check` clean.
-- Futures package tests: 46 tests covering all 17 active use cases; package-level coverage is thinner in internals: `_internal/arguments.py` 59%, `recursive_pool.py` 77%, `_internal/engine.py` 86%, `recursive_graph.py` 88%.
+- Futures package tests: 46 tests covering all active use cases; package-level coverage is thinner in internals: `_internal/arguments.py` 59%, `recursive_pool.py` 77%, `_internal/engine.py` 86%, `recursive_graph.py` 88%.
 - Architecture-health proxy report on `packages/futures/src`: 2 components (`futures`, `futures/_internal`), `entanglement_ratio: 1.0`, `components_in_cycles: 2` — an AST import-level cycle caused by `_internal/child.py:40` lazily importing public `RecursiveFuture` (not a runtime cycle).
 
 Verdict: public surface overhaul succeeded; no further public redesign needed. The next worthwhile work is an internal restructuring pass around state ownership, evaluation decomposition, and callback/ordering safety.
@@ -198,7 +198,7 @@ Accepted recommendations: repair the open contract failures, then re-partition t
 - [x] **Evaluation core re-partitioned.** Scheduling/claims/locking stay in `_internal/evaluation.py`; unified resolution and origin policy moved to `_internal/resolution.py`; combined wait graph moved to `_internal/wait_graph.py`. Dispatch is injected by the pool, executor futures are observed, and unexpected worker exceptions surface to the evaluation.
 - [x] **Graph view consistency.** `RecursiveGraph` shape/render/to_dict honor `dependencies=` for arbitrary nodes; `iter_postorder` is iterative (deep graph covered).
 - [x] **Dead internal cleanup.** Removed unused `Outcome` mutators, `TimedRun` inspection properties, unused state wrapper, and duplicate `_function_name` helper.
-- [x] **Contracts and release metadata aligned.** CP-091/CP-092 now state invalidation/no-current-result semantics; `reference.md` documents deferred force and graph lookup; stale 02-architecture leaves and indexes now match the three public surfaces; `packages/futures/pyproject.toml` version is `5.0.0`.
+- [x] **Contracts and release metadata aligned.** CP-092 now states invalidation/no-current-result semantics; `reference.md` documents deferred force and graph lookup; stale 02-architecture leaves and indexes now match the three public surfaces; `packages/futures/pyproject.toml` version is `5.0.0`.
 - [x] **Regression/evidence tests expanded.** Futures tests now cover deferred/cancelled/repeated force, mixed cycles, arbitrary-node graph views, deep traversal, input invalidation/selective rerun, returned-work failure/origin/input resolution, observer lifecycle, retry timeout/delay edges, cross-evaluation cancellation, deterministic concurrency, and real failure-origin cancellation clearing.
 
 Verification after follow-up: `.venv/bin/python -m pytest -q --disable-warnings --maxfail=5` -> `662 passed, 3 warnings`; coverage run (workspace except GUI) -> `549 passed`, total coverage `93.49%` (target 90%); `.venv/bin/ruff check packages tests` -> `All checks passed!`; `git diff --check` clean.

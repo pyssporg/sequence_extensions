@@ -29,6 +29,6 @@ An operator who has started a run and is waiting for it asks to watch it while i
 4. The run stops reporting itself as under way only after the last attempt appears.
 5. Looking away and coming back does not lose attempts already shown.
 
-**Where it fits.** It sits after a run starts from the plan (See the plan as a graph) `CP-038` presents and after (Start a run and read its verdict) `CP-085` begins it; the attempts it shows come from the same run record the other surfaces show, and stopping that run early belongs to (Cancel a running job) `CP-087`. Holding a previewed plan from running belongs to flow preview.
+**Where it fits.** It sits after a run starts from the plan (Prepare a run in the browser) `CP-038` prepares and after (Start a run and read its verdict) `CP-085` begins it; the attempts it shows come from the same run record the other surfaces show, and stopping that run early belongs to (Cancel a running job) `CP-087`. Holding a previewed plan from running belongs to flow preview.
 
 **Where it strains.** A single long attempt shows nothing new until it finishes, so a very long step looks like no progress at all. A hang appears only as the absence of new attempts, not as a distinct condition; the view cannot tell a hung step from one that is merely quiet.

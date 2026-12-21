@@ -1,34 +1,34 @@
 ---
 id: CP-092
 type: capability
-title: Re-evaluate only changed steps and dependents
-summary: After an input change or reset, the next evaluation reruns only the changed step and its dependents, keeping other work and preventing stale results from overwriting.
+title: Control re-evaluation of a graph
+summary: Overwrite or reset one input, clear one step's run state, or force a rerun without changing the graph; the next evaluation reruns only affected work and stale results cannot overwrite.
 date: 2026-12-18
 status: current
 ---
 
-# Re-evaluate only changed steps and dependents
+# Control re-evaluation of a graph
 
 ## Purpose
 
-The engineer changing or resetting an input on an evaluated graph uses this capability to re-run only the affected path next time; without it, every what-if repeats the whole graph or leaves stale results.
+The engineer holding a built or evaluated graph uses this capability to change one input, clear one step's state, or force a fresh chain and see only affected work rerun; without it, every variation rebuilds the graph or leaves stale results.
 
 ---
 
-Once a named input changes or is reset on a graph that has run, the changed step's stored outcome and failure origin are invalidated, and the next evaluation reruns that step and its downstream dependents, keeping settled upstream and unrelated branches. A read of the changed step before that evaluation reports no current result. A change or reset during a run leaves the running attempt with the inputs it started with and applies on the next evaluation.
+A built graph may need one named input overwritten without rebuilding it, one step's stored state cleared, or its reachable chain rerun while nothing changed. An overwrite targets one occurrence: other inputs and connections stay unchanged, resetting returns the input to its construction baseline and baseline dependency, an unknown name is refused, siblings and shared upstream are untouched, a running attempt keeps the inputs it started with, and object contents stay caller-owned. Clearing one step removes its stored outcome and failure origin without stopping running work or releasing capacity, blocks late settlement, and leaves its inputs, limits, observations, and relationships unchanged. Forcing reruns every reachable step once through shared nodes without changing inputs or graph, leaving unrelated branches untouched. After an input change or reset the next evaluation reruns only that step and its downstream dependents, with settled upstream and unrelated branches kept, and a read before then reports no current result.
 
-**The request** is "after I change or reset this input, rerun on the next evaluation only the step and the steps that depend on it, not the settled work before it."
+**The request** is "change one input or step state, or rerun this chain, and have the next evaluation redo only what is affected."
 
-**The goal** is selective re-evaluation next time of the changed step and its downstream dependents, with settled upstream reused, unrelated branches untouched, the changed step's stored outcome cleared until then, a running attempt unchanged, and stale results unable to overwrite the new value.
+**The goal** is one controlled change — overwrite, reset, clear, or force — that leaves the rest of the graph intact, reruns only affected work, and prevents stale results from overwriting fresh ones.
 
-**The observable outcome** is that a caller can change one input and see the changed step's stored outcome cleared until the next evaluation, have only its affected path rerun then, keep settled upstream and unrelated branches, and rely on a running attempt staying unchanged while stale results cannot overwrite the new value.
+**The observable outcome** is that a caller can overwrite or reset one occurrence's input, clear one step's run state, or force a full chain rerun, see only affected work rerun on the next evaluation, keep other work and relationships intact, and rely on stale results unable to overwrite fresh values.
 
-1. After a change or reset on an evaluated graph, the next evaluation runs only that step and its downstream dependents; settled upstream does not run again.
-2. Unrelated branches keep their results and do not run again.
-3. Before the next evaluation a read of the changed step reports no current result; after it, a later read yields the new value, and a stale result from an earlier evaluation cannot overwrite it.
-4. A change or reset during a run leaves the running attempt with the inputs it started with and applies on the next evaluation.
-5. A changed step that returned another graph replaces it without leaving a stale connection.
+1. Overwriting one named input of one occurrence, or resetting it to its construction baseline and baseline dependency, leaves other inputs, connections, siblings, and shared upstream unchanged; an unknown name is refused, and object contents stay caller-owned.
+2. Clearing one step's stored run state removes its stored outcome and failure origin, leaves inputs, limits, observations, and relationships unchanged, cannot stop running work or release capacity, blocks late settlement, and makes a later evaluation treat the step as unrun.
+3. Forcing reruns every step reachable from the starting step once through shared nodes without changing inputs or graph, leaves unrelated branches untouched, and lets later evaluations reuse the fresh results.
+4. After an input change or reset, the next evaluation runs only that step and its downstream dependents while unrelated branches keep their results; before it a read reports no current result, and a stale result cannot overwrite the new value.
+5. An input change or reset during a run leaves the running attempt on its start inputs and applies on the next run or evaluation; a changed step that returned another graph replaces it without leaving a stale connection.
 
-**Where it fits.** Overwriting the input is (Overwrite one input of a step) `CP-091`; clearing run state instead is (Reset a step's run state) `CP-101`; forcing the whole chain is (Force a re-run of the full chain) `CP-104`; evaluating the graph is (Evaluate a dependency graph) `CP-066`; seeing the refreshed shape is (Inspect a graph's shape and connections) `CP-088`.
+**Where it fits.** Composing and evaluating the graph is (Compose and evaluate a dependency graph) `CP-066`; inspecting its shape is (Inspect and validate a graph) `CP-088`; running one step fresh is (Run and inspect one step on its own) `CP-093`; cancelling an evaluation is (Cancel an evaluation and its pending work) `CP-097`; tracing a failure's cause is (Find the origin of a failure) `CP-105`.
 
-**Where it strains.** Re-evaluation happens on the next evaluation; until then the changed step has no current result to read. Only steps downstream of the changed step rerun; a step with no downstream reruns alone. Clearing run state is separate through (Reset a step's run state) `CP-101`, not an input change, and the previous result is invalidated, not kept as history. To rerun every reachable step even when nothing changed, force (Force a re-run of the full chain) `CP-104`.
+**Where it strains.** Re-evaluation happens on the next evaluation; until then a changed or cleared step has no current result to read, and the previous result is invalidated rather than kept as history. Only steps affected by the change rerun; forcing reruns the chain reachable from its starting step, not unrelated branches, changes no inputs, limits, observations, or relationships, and is a one-time choice rather than a standing mode. Clearing is local and never stops running work or releases capacity.

@@ -15,20 +15,20 @@ The engineer authoring a sweep campaign uses this capability to express it as or
 
 ---
 
-An engineer authors a sweep campaign as ordinary Python: discovering cases, simulating each, and aggregating one verdict. The engineer wants the campaign in the language the work is written in, with each step also runnable alone like any other function.
+An engineer authors a sweep campaign as ordinary Python: discovering cases, simulating each, and aggregating one verdict. Each step is an ordinary function that can run on its own, and the campaign needs no schema, registry, or XML.
 
-**The request** is "define the campaign in the language the work is written in."
+**The request** is "define and run the campaign in the language the work is written in."
 
-**The goal** is a module as workflow and functions as actions, with no schema, registry, or XML, and every step runnable alone outside any campaign.
+**The goal** is a campaign expressed as ordinary Python functions, calls, and returns, with every step runnable alone and the whole run returning its result and leaving its record when recording is on.
 
-**The observable outcome** is that the engineer discovers cases, simulates each, and aggregates one verdict in ordinary Python functions, calls, and returns; running the campaign returns its own result and leaves the run's record; a node function called alone yields a lazy handle and running it through the executor returns its value, leaving no record when logging is off; an impossible policy choice is rejected before any run starts, naming the choice. The campaign is Python; external workflow descriptions are outside this capability.
+**The observable outcome** is that the engineer discovers cases, simulates each, and aggregates one verdict in ordinary Python functions, calls, and returns; a step can run on its own and return its value; the whole run returns its result and leaves its complete record when recording is on; and an impossible policy choice is rejected before any run starts, naming the choice. The campaign is Python; external workflow descriptions are outside this capability.
 
 1. Cases are discovered, simulated, and aggregated into one verdict in ordinary Python functions, calls, and returns, with no schema, registry, or XML.
-2. Running the campaign returns its own result and leaves the run's complete record.
-3. A step function called alone yields a lazy handle, and running it through the executor returns its value and leaves no record when logging is off.
+2. A step can run on its own and return its value.
+3. The whole run returns its result and leaves its complete record when recording is on.
 4. An impossible policy choice is rejected before any run starts, naming the choice.
 5. The campaign is Python; a schema, registry, or XML form is out of scope.
 
-**Where it fits.** Its steps are (Run independent tasks concurrently) `CP-017`; retry and wall-budget policy is (Retry, back off, and bound a task) `CP-019`; the record is (Audit a run) `CP-020`; same code and inputs executing the same way is (Verify two runs executed identically) `CP-025`.
+**Where it fits.** Its steps are (Run a campaign in parallel within a chosen budget) `CP-017`; retry and wall-clock policy is (Retry, back off, and bound a task) `CP-019`; the record is (Audit a run) `CP-020`; same code and inputs executing the same way is (Verify two runs executed identically) `CP-025`.
 
 **Where it strains.** A campaign is Python; no schema, registry, or XML form is offered. Policy impossibility fails at declaration before work starts.

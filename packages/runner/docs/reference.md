@@ -38,7 +38,7 @@ over it. The
 - `HeadlessRun` — frozen dataclass with `flow_name`, `plan`, and `run` (`None` for plan-only); `to_dict()` returns `{"flow_name", "plan", "run"}` with the run's `result` projected to deterministic plain data.
 - `resolve_flow(source, *, flow_name=None, document=None, root_inputs=None, overrides=(), target=None, cwd=None, executor_options=None)` — load, select, build the graph from the root inputs or a supplied document (`construct(..., plan=...)`), apply overrides (a node override may also carry `auto_resolve: bool`), and resolve the `auto_resolve` frontier or the `target` occurrence (running its prerequisites as needed); `target` is `{name}` or `{name, path, instance}` (both `path` and `instance` or neither), and an unknown target node raises `ValueError`. It parses the target first, applies overrides once, and re-locates the target before resolving. Export the plan with values and return a `HeadlessInspection` whose node snapshots come from the flow resolve snapshot; no run log is written. `cwd` is process-global and restored on exit.
 - `HeadlessInspection` — frozen dataclass with `flow_name`, `plan`, and `nodes` snapshots (`name`, `path`, `instance`, `provisional`, `value`, where `value` is `None` when not provisional); `to_dict()` returns `{"flow_name", "plan", "nodes"}`.
-- `json_safe(value)` — deterministic JSON-safe projection of a result value (non-finite floats, paths, bytes, cycles, and containers).
+- `json_safe(value)` — deterministic JSON-safe projection of a result value (sets, paths, bytes, non-finite numbers, cycles, and containers).
 - `project_run(run)` — project a run account to plain JSON-safe data, or `None` when no run exists.
 
 ```python

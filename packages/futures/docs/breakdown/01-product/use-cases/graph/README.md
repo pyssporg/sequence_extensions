@@ -1,6 +1,6 @@
-# Graph relationships — iterating, retrieving, inspecting, validating, and diagnosing a graph
+# Graph relationships — inspecting, validating, and diagnosing a graph
 
-This folder holds capabilities for a graph of steps and their relationships: iterating over reachable nodes in dependency order, retrieving information about the graph from a node, inspecting declared and recorded shape and relationships, validating and rejecting cycles, and finding the origin of a failure behind a node that did not run. A step's own result and passing a future as an input belong to `future/`; evaluation, returned-work resolution, failure handling, cancellation, and selective re-evaluation belong to `pool/`.
+This folder holds capabilities for a graph of steps and their relationships: inspecting a node's reachable graph — its steps in dependency order, roots, connections, and dependents — validating declared dependencies and rejecting cycles, and finding the origin of a failure behind a node that did not run. A step's own direct run and outcome inspection belong to `future/`; composing and evaluating a graph, returned-work resolution, failure handling, cancellation, and re-evaluation control belong to `pool/`.
 
 ## How to read this folder
 

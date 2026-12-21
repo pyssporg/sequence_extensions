@@ -21,14 +21,14 @@ Several campaigns run at the same time in one process, for example a server hand
 
 **The goal** is that each campaign manages its own work or shares a deliberately chosen budget, and stopping one does not stop the other.
 
-**The observable outcome** is that two campaigns in one process both complete and each leaves a complete record of its own run; stopping one campaign's work leaves the other running and its remaining work completes; each manages its own work by default; a caller may deliberately share one concurrency budget; and a campaign that runs work on another core and then stops does not cancel another campaign's queued work. Isolation is within one process and one machine.
+**The observable outcome** is that two campaigns in one process both complete and each leaves a complete record of its own run; stopping one campaign's work leaves the other running and its remaining work completes; each manages its own work by default; a caller may deliberately share one concurrency budget; and a campaign that runs process-backed work and then stops does not cancel another campaign's queued work. Isolation is within one process and one machine.
 
 1. Two campaigns running at the same time in one process both complete, each leaving a complete record of its own run.
 2. Stopping one campaign's work leaves the other campaign's remaining work to complete.
 3. Each campaign manages its own work by default, while a caller may deliberately share one concurrency budget.
-4. A campaign that runs work on another core and then stops does not cancel another campaign's queued work.
+4. A campaign that runs process-backed work and then stops does not cancel another campaign's queued work.
 5. Isolation is within one process and one machine; across hosts is out of scope.
 
-**Where it fits.** Concurrency limits and shared-budget ownership are (Bound the concurrency) `CP-021`; compute-heavy work is (Run CPU-bound tasks in parallel) `CP-022`; embedding in a host is (Embed the engine in a host application) `CP-027`.
+**Where it fits.** Concurrency limits and a shared budget are (Run a campaign in parallel within a chosen budget) `CP-017`; compute-heavy work is (Run CPU-bound tasks in parallel) `CP-022`; embedding in a host is (Embed the flow engine in a host application) `CP-027`.
 
 **Where it strains.** Isolation is within one process and one machine; across hosts is out of scope. A deliberately shared budget means campaigns contend for it, and stopping one run does not stop another's work.

@@ -28,6 +28,6 @@ A caller may stop an evaluation before all its work begins. Cancelling stops the
 3. Only work this evaluation scheduled is cancelled; other evaluations continue and keep their results.
 4. Cancellation is not a verdict or record; the caller reads each step's result or cancellation and decides what it means.
 
-**Where it fits.** Evaluating the graph is (Evaluate a dependency graph) `CP-066`; cancelling one step directly is (Wait for and inspect a step's own result) `CP-068`; cancelling work that depends on a failure is (Cancel only work that depends on a failure) `CP-076`; re-evaluating changed work is (Re-evaluate only changed steps and dependents) `CP-092`.
+**Where it fits.** Evaluating the graph, including dependent cancellation on failure, is (Compose and evaluate a dependency graph) `CP-066`; cancelling one step directly is (Run and inspect one step on its own) `CP-093`; re-evaluating changed work is (Control re-evaluation of a graph) `CP-092`.
 
-**Where it strains.** Cancellation stops pending work, not work already running; stopping one running step directly is (Wait for and inspect a step's own result) `CP-068`. Cancelling does not rewind results already settled.
+**Where it strains.** Cancellation stops pending work, not work already running; stopping one running step directly is (Run and inspect one step on its own) `CP-093`. Cancelling does not rewind results already settled.
