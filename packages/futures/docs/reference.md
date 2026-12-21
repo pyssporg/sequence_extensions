@@ -67,24 +67,50 @@ child; thread-mode timeout cannot preempt the body, process-mode timeout kills
 the child.
 
 Inspection: `name`, `function`, `arguments`, `dependencies`,
-`declared_dependencies`, `returned_dependency`, `revision`, `generation`,
-`failure_origin`, `done()`, `cancelled()`, `succeeded()`, `result(timeout=None)`,
-`exception(timeout=None)`, `add_done_callback(fn)` (callback receives the step;
-callback exceptions are isolated). `arguments` returns a fresh dict snapshot and
+`declared_dependencies`, `returned_dependency`, `policy`, `revision`,
+`generation`, `failure_origin`, `done()`, `cancelled()`, `succeeded()`,
+`result(timeout=None)`, `exception(timeout=None)`, `add_done_callback(fn)`
+(callback receives the step; callback exceptions are isolated). `policy` returns
+the current frozen `AttemptPolicy`. `arguments` returns a fresh dict snapshot and
 `dependencies` a fresh list snapshot; mutating the returned container does not
-affect the step — use the override/reset methods to change inputs. An
-unrun, cleared, or invalidated step raises `RuntimeError` on
-`result()`/`exception()`.
+affect the step — use the override/reset methods to change inputs. An unrun,
+cleared, or invalidated step raises `RuntimeError` on `result()`/`exception()`.
 
-Input mutation (each invalidates the stored outcome/origin and bumps revision):
+Input and policy mutation (each bumps revision and invalidates the stored
+outcome and failure origin on the target; input override/reset and policy
+override/reset also eagerly clear cached outcomes, failure origin, and execution
+refs on transitive reverse dependents across declared and recorded returned
+edges):
 
 - `override(**named)` — merge named parameters by signature.
 - `reset_input(name)` — restore one parameter to construction baseline.
 - `override_arguments(*args, **kwargs)` — replace arguments wholesale.
 - `reset_arguments()` — restore construction arguments wholesale.
+- `override_policy(*, timeout=<omitted>, retries=<omitted>, retry_delay=<omitted>)`
+  — partially update the attempt policy; omitted keywords keep current values,
+  explicit `timeout=None` clears the timeout, and explicit `retries`/`retry_delay`
+  replace theirs. Values are validated through `AttemptPolicy`: bool is rejected;
+  `timeout` must be finite > 0 or `None`; `retries` a non-negative int;
+  `retry_delay` finite >= 0; invalid values raise `ValueError` and unknown
+  keywords raise `TypeError`. Failed validation mutates nothing; `on_attempt` is
+  preserved; returns self.
+- `reset_policy()` — restore the construction-time resolved policy, including its
+  original `on_attempt`; bumps revision, invalidates target outcome/failure
+  origin, returns self.
 
-`clear_state()` clears the stored outcome, cancellation intent/origin, and blocks
-late settlement without stopping running work or changing inputs/declared edges.
+`on_attempt`, lifecycle hooks, `guard`, and `process` remain construction-only.
+An execution snapshots the policy at start: a running attempt keeps its start
+policy, and the next execution uses the new policy. Downstream invalidation
+clears cached outcomes/failure origin/execution refs on transitive dependents
+across declared and recorded returned edges, while dependents keep their
+revision, old `Outcome` cells, and claims; old settled `Evaluation` results are
+preserved, and running evaluations keep their start snapshots and claims (so new
+evaluations can still raise `BusyStepError` until claim release). `force` and
+reuse semantics are unchanged. `clear_state()` stays local: it clears the stored
+outcome, cancellation intent/origin, and blocks late settlement without stopping
+running work, changing inputs/declared edges, or invalidating dependents. A
+mutation's failure-origin clear reaches the target and invalidated dependents;
+`failure_origin` survives only while the cancelled outcome is current.
 
 Execution:
 
@@ -144,7 +170,9 @@ from a pool worker.
   work is resolved recursively for the root and dependency inputs; returned-work
   cycles raise `CycleError` during evaluation.
 - Reuse: unchanged steps reuse their current outcomes; changing/clearing inputs
-  invalidates affected work; only changed steps and dependents rerun. `force=True`
+  or overriding/resetting policy invalidates affected work, including transitive
+  dependents across declared and returned edges; only changed steps and
+  dependents rerun. `force=True`
   reruns every reachable step once per evaluation without changing inputs,
   limits, observers, or relationships; while the root is owned by another
   evaluation, the forced evaluation is deferred and applies on the next

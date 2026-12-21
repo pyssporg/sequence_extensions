@@ -12,8 +12,9 @@ from .timeout import TimedRun
 class Execution:
     """One in-flight execution of a step at a particular node generation."""
 
-    def __init__(self, step):
+    def __init__(self, step, *, policy):
         self.step = step
+        self.policy = policy
         self.cancel_event = threading.Event()
         self.claim = AttemptClaim()
         self._lock = threading.Lock()
@@ -57,7 +58,7 @@ class Execution:
         if claimed is not None:
             attempt, started = claimed
             Attempt.report_attempt(
-                self.step.policy.on_attempt,
+                self.policy.on_attempt,
                 attempt,
                 "cancelled",
                 None,
@@ -157,7 +158,7 @@ def _process_attempt(step, execution, args, kwargs, policy, attempt_number):
 
 def run_attempts(step, execution, raw, generation, args, kwargs) -> None:
     """Run one step's attempts and settle its raw outcome; never raises."""
-    policy = step.policy
+    policy = execution.policy
     total = policy.retries + 1
     process = step.process
     try:

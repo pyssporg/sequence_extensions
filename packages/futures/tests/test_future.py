@@ -247,6 +247,205 @@ def test_policy_validation_and_mutually_exclusive_options():
     assert AttemptPolicy().retries == 0
 
 
+def test_override_policy_changes_effective_policy_and_preserves_on_attempt():
+    calls = []
+    reports = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise ValueError("again")
+        return "ok"
+
+    def observe(*args):
+        reports.append(args)
+
+    node = RecursiveFuture(flaky, retries=0, on_attempt=observe)
+    assert isinstance(node.policy, AttemptPolicy)
+    assert node.policy.retries == 0
+    with pytest.raises(ValueError, match="again"):
+        node.run()
+    assert calls == [1]
+    assert node.override_policy(retries=2, retry_delay=0) is node
+    assert node.policy.retries == 2
+    assert node.policy.retry_delay == 0.0
+    assert node.policy.on_attempt is observe
+    assert node.revision == 1
+    assert node.run() == "ok"
+    assert len(calls) == 3
+    assert [report[1] for report in reports] == ["error", "error", "ok"]
+
+    node.override_policy(timeout=0.5)
+    assert node.policy.timeout == 0.5
+    assert node.policy.retries == 2 and node.policy.retry_delay == 0.0
+    node.override_policy(timeout=None)
+    assert node.policy.timeout is None
+    node.override_policy(retries=0, retry_delay=0.25)
+    assert node.policy.retries == 0 and node.policy.retry_delay == 0.25
+    assert node.policy.on_attempt is observe
+    with pytest.raises(AttributeError):
+        node.policy = AttemptPolicy()
+
+
+def test_reset_policy_restores_construction_policy_and_invalidates():
+    reports = []
+
+    def observe(*args):
+        reports.append(args)
+
+    node = RecursiveFuture(
+        lambda: 42,
+        timeout=2.0,
+        retries=1,
+        retry_delay=0.5,
+        on_attempt=observe,
+    )
+    assert node.run() == 42
+    assert node.done()
+    revision = node.revision
+    node.override_policy(timeout=2.0)
+    assert node.revision == revision + 1
+    assert not node.done()
+    node.override_policy(timeout=None, retries=0)
+    revision = node.revision
+    assert node.reset_policy() is node
+    assert node.revision == revision + 1
+    assert node.policy.timeout == 2.0
+    assert node.policy.retries == 1
+    assert node.policy.retry_delay == 0.5
+    assert node.policy.on_attempt is observe
+    assert not node.done()
+    with pytest.raises(RuntimeError):
+        node.result()
+    assert node.run() == 42
+    revision = node.revision
+    assert node.reset_policy() is node
+    assert node.revision == revision + 1
+    assert node.policy.timeout == 2.0
+    assert not node.done()
+
+
+def test_override_policy_validation_mutates_nothing():
+    node = RecursiveFuture(lambda: 1, timeout=1.0, retries=1, retry_delay=0.25)
+    assert node.run() == 1
+    policy = node.policy
+    revision = node.revision
+    for kwargs in (
+        {"timeout": 0},
+        {"timeout": -1},
+        {"timeout": float("inf")},
+        {"timeout": float("nan")},
+        {"timeout": True},
+        {"retries": -1},
+        {"retries": True},
+        {"retries": 1.5},
+        {"retries": 1.0},
+        {"retry_delay": -0.1},
+        {"retry_delay": float("inf")},
+        {"retry_delay": float("nan")},
+        {"retry_delay": True},
+    ):
+        with pytest.raises(ValueError):
+            node.override_policy(**kwargs)
+        assert node.policy == policy
+        assert node.revision == revision
+        assert node.done() and node.result() == 1
+    with pytest.raises(TypeError):
+        node.override_policy(bogus=1)
+    assert node.policy == policy
+    assert node.revision == revision
+    assert node.done()
+
+
+def test_override_policy_after_settled_outcome_clears_state_and_allows_next_run():
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("once")
+        return "ok"
+
+    node = RecursiveFuture(flaky)
+    with pytest.raises(ValueError, match="once"):
+        node.run()
+    assert node.done() and isinstance(node.exception(), ValueError)
+    node.override_policy(retries=1)
+    assert not node.done()
+    with pytest.raises(RuntimeError):
+        node.result()
+    with pytest.raises(RuntimeError):
+        node.exception()
+    assert node.run() == "ok"
+    assert len(calls) == 2
+
+    started = threading.Event()
+    gate = threading.Event()
+    error = ValueError("origin")
+
+    def bad():
+        started.set()
+        gate.wait(5)
+        raise error
+
+    failed = RecursiveFuture(bad).set_name("failed")
+    dependent = RecursiveFuture(lambda value: value, failed).set_name("dependent")
+    with RecursivePool(2) as pool:
+        try:
+            evaluation = pool.submit(dependent)
+            assert started.wait(2)
+            gate.set()
+            with pytest.raises(concurrent.futures.CancelledError):
+                evaluation.result(timeout=2)
+            assert dependent.cancelled()
+            assert dependent.failure_origin is not None
+            dependent.override_policy(retries=1)
+            assert not dependent.done()
+            assert dependent.failure_origin is None
+            dependent.override_arguments(7)
+            assert dependent.run() == 7
+        finally:
+            gate.set()
+
+
+def test_running_attempt_keeps_start_policy_across_override():
+    calls = []
+    started = threading.Event()
+    gate = threading.Event()
+
+    def body():
+        calls.append(1)
+        if len(calls) == 1:
+            started.set()
+            gate.wait(5)
+        if len(calls) < 4:
+            raise ValueError("again")
+        return "ok"
+
+    node = RecursiveFuture(body, retries=0)
+    errors = []
+
+    def target():
+        try:
+            node.run()
+        except BaseException as exc:
+            errors.append(exc)
+
+    worker = threading.Thread(target=target)
+    worker.start()
+    try:
+        assert started.wait(2)
+        assert node.override_policy(retries=5, retry_delay=0) is node
+        assert node.policy.retries == 5
+    finally:
+        gate.set()
+    worker.join(2)
+    assert len(errors) == 1 and isinstance(errors[0], ValueError)
+    assert calls == [1]
+    assert node.run() == "ok"
+    assert len(calls) == 4
+
+
 def test_observer_hooks_fire_and_are_safe():
     # CP-089
     events = []

@@ -8,8 +8,9 @@ a step built with `process=True` runs each attempt in a fresh child process.
 The library supports dependency-ordered evaluation, exact step results,
 recursive pool-side resolution of returned work, bounded result inspection,
 failure handling and dependent cancellation, graph-shape viewing as text or
-plain data, lifecycle observation, attempt bounds, named input override and
-reset, and selective re-evaluation of only the changed step and its dependents.
+plain data, lifecycle observation, attempt bounds, named input and policy
+override and reset, eager downstream invalidation across declared and returned
+edges, and selective re-evaluation of only the changed step and its dependents.
 The library is the engine's
 substrate and a product of its own, with zero runtime dependencies and no
 sibling import or declaration; the layer order and the one-way rule live in the

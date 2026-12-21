@@ -1092,3 +1092,205 @@ def test_cancelling_one_evaluation_leaves_other_evaluations_intact():
     assert second_node.cancelled() and second_node.done()
     assert second_calls == []
     assert third_calls == [1]
+
+
+def test_declared_chain_override_clears_downstream_and_reuses_isolated_branch():
+    calls = []
+
+    def make(label, value):
+        calls.append(label)
+        return value
+
+    upstream = RecursiveFuture(make, "upstream", 1).set_name("upstream")
+    middle = RecursiveFuture(
+        lambda value: calls.append("middle") or value + 1, upstream
+    ).set_name("middle")
+    isolated = RecursiveFuture(make, "isolated", 100).set_name("isolated")
+    root = RecursiveFuture(
+        lambda mid, other: calls.append("root") or (mid, other), middle, isolated
+    ).set_name("root")
+    with RecursivePool(2) as pool:
+        old = pool.submit(root)
+        assert old.result(timeout=2) == (2, 100)
+        upstream.override_arguments("upstream", 10)
+        for node in (upstream, middle, root):
+            assert not node.done()
+            with pytest.raises(RuntimeError):
+                node.result()
+        assert isolated.done() and isolated.result() == 100
+        assert old.result(timeout=2) == (2, 100)
+        calls.clear()
+        assert pool.result(root, timeout=2) == (11, 100)
+        assert sorted(calls) == ["middle", "root", "upstream"]
+        calls.clear()
+        upstream.override_policy(retries=1)
+        for node in (upstream, middle, root):
+            assert not node.done()
+            with pytest.raises(RuntimeError):
+                node.result()
+        assert isolated.done() and isolated.result() == 100
+        assert pool.result(root, timeout=2) == (11, 100)
+        assert sorted(calls) == ["middle", "root", "upstream"]
+
+
+def test_reset_input_arguments_and_policy_clear_downstream():
+    upstream = RecursiveFuture(lambda value, offset=0: value + offset, 1).set_name(
+        "upstream"
+    )
+    middle = RecursiveFuture(lambda value: value * 2, upstream).set_name("middle")
+    root = RecursiveFuture(lambda value: value + 1, middle).set_name("root")
+    with RecursivePool(2) as pool:
+        assert pool.result(root, timeout=2) == 3
+        upstream.override(offset=5)
+        assert pool.result(root, timeout=2) == 13
+        upstream.reset_input("offset")
+        for node in (upstream, middle, root):
+            assert not node.done()
+        assert pool.result(root, timeout=2) == 3
+        upstream.override_arguments(10)
+        assert pool.result(root, timeout=2) == 21
+        upstream.reset_arguments()
+        for node in (upstream, middle, root):
+            assert not node.done()
+        assert pool.result(root, timeout=2) == 3
+        upstream.override_policy(retries=1)
+        for node in (upstream, middle, root):
+            assert not node.done()
+        assert pool.result(root, timeout=2) == 3
+        upstream.reset_policy()
+        for node in (upstream, middle, root):
+            assert not node.done()
+        assert pool.result(root, timeout=2) == 3
+
+
+def test_override_on_failed_upstream_clears_dependent_failure_origin():
+    error = ValueError("boom")
+
+    def bad(value, flag=0):
+        if flag:
+            return value
+        raise error
+
+    upstream = RecursiveFuture(bad, "v").set_name("upstream")
+    dependent = RecursiveFuture(lambda value: value, upstream).set_name("dependent")
+    with RecursivePool(2) as pool:
+        with pytest.raises(concurrent.futures.CancelledError):
+            pool.result(dependent, timeout=2)
+        assert dependent.failure_origin is not None
+        upstream.override(flag=1)
+        assert not upstream.done() and not dependent.done()
+        assert dependent.failure_origin is None
+        with pytest.raises(RuntimeError):
+            dependent.result()
+        assert pool.result(dependent, timeout=2) == "v"
+
+
+def test_returned_work_edge_override_clears_outer_and_root_and_cleans_stale_edge():
+    calls = []
+    inner1 = RecursiveFuture(
+        lambda value: calls.append("inner1") or value, 1
+    ).set_name("inner1")
+    inner2 = RecursiveFuture(
+        lambda value: calls.append("inner2") or value, 100
+    ).set_name("inner2")
+    holder = [inner1]
+    outer = RecursiveFuture(lambda: calls.append("outer") or holder[0]).set_name("outer")
+    root = RecursiveFuture(
+        lambda value: calls.append("root") or value * 2, outer
+    ).set_name("root")
+    with RecursivePool(2) as pool:
+        assert pool.result(root, timeout=2) == 2
+        assert outer.returned_dependency is inner1
+        inner1.override_arguments(5)
+        for node in (inner1, outer, root):
+            assert not node.done()
+            with pytest.raises(RuntimeError):
+                node.result()
+        assert pool.result(root, timeout=2) == 10
+        holder[0] = inner2
+        assert pool.result(root, timeout=2, force=True) == 200
+        assert outer.returned_dependency is inner2
+        inner1.override_arguments(7)
+        assert not inner1.done()
+        assert outer.done() and root.done()
+        calls.clear()
+        assert pool.result(root, timeout=2) == 200
+        assert "inner1" not in calls
+
+
+def test_shared_diamond_override_clears_all_and_force_reruns():
+    calls = []
+    a = RecursiveFuture(lambda offset=0: calls.append("a") or 1 + offset).set_name("a")
+    b = RecursiveFuture(lambda value: calls.append("b") or value + 1, a).set_name("b")
+    c = RecursiveFuture(lambda value: calls.append("c") or value + 2, a).set_name("c")
+    root = RecursiveFuture(
+        lambda left, right: calls.append("root") or left + right, b, c
+    ).set_name("root")
+    with RecursivePool(2) as pool:
+        assert pool.result(root, timeout=2) == 5
+        calls.clear()
+        a.override(offset=10)
+        for node in (a, b, c, root):
+            assert not node.done()
+            with pytest.raises(RuntimeError):
+                node.result()
+        assert pool.result(root, timeout=2) == 25
+        assert sorted(calls) == ["a", "b", "c", "root"]
+        calls.clear()
+        assert pool.result(root, timeout=2) == 25
+        assert calls == []
+        assert pool.result(root, timeout=2, force=True) == 25
+        assert sorted(calls) == ["a", "b", "c", "root"]
+        assert calls.count("a") == 1
+
+
+def test_override_during_running_dependent_clears_it_and_keeps_claims_until_release():
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def upstream_body(value):
+        calls.append(("upstream", value))
+        return value
+
+    upstream = RecursiveFuture(upstream_body, 1).set_name("upstream")
+
+    def slow(value):
+        calls.append(("dependent", value))
+        if value == 1:
+            started.set()
+            release.wait(5)
+        return value * 10
+
+    dependent = RecursiveFuture(slow, upstream).set_name("dependent")
+    with RecursivePool(2) as pool:
+        try:
+            assert pool.result(upstream, timeout=2) == 1
+            first = pool.submit(dependent)
+            assert started.wait(2)
+            upstream.override_arguments(2)
+            assert not upstream.done() and not dependent.done()
+            with pytest.raises(RuntimeError):
+                dependent.result()
+            rejected = pool.submit(dependent)
+            with pytest.raises(BusyStepError):
+                rejected.result(timeout=1)
+            release.set()
+            assert first.result(timeout=2) == 10
+            assert not dependent.done()
+            with pytest.raises(RuntimeError):
+                dependent.result()
+            assert pool.result(dependent, timeout=2) == 20
+        finally:
+            release.set()
+    assert calls == [("upstream", 1), ("dependent", 1), ("upstream", 2), ("dependent", 2)]
+
+
+def test_clear_state_remains_local_and_does_not_invalidate_dependents():
+    upstream = RecursiveFuture(lambda value: value + 1, 1).set_name("upstream")
+    dependent = RecursiveFuture(lambda value: value * 2, upstream).set_name("dependent")
+    with RecursivePool(2) as pool:
+        assert pool.result(dependent, timeout=2) == 4
+    upstream.clear_state()
+    assert not upstream.done()
+    assert dependent.done() and dependent.result() == 4

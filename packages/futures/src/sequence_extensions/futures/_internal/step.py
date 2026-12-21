@@ -33,15 +33,25 @@ class StepInterface:
     ):
         self.node = node
         self.state = state
-        self.policy = policy
         self.process = process
         self.on_start = on_start
         self.on_end = on_end
         self.on_error = on_error
+        with state.lock:
+            state.policy = policy
+            state.default_policy = policy
 
     @property
     def function(self):
         return self.node.function
+
+    @property
+    def policy(self):
+        return self.snapshot_policy()
+
+    def snapshot_policy(self):
+        with self.state.lock:
+            return self.state.policy
 
     # ------------------------------------------------------------ #
     # Outcome lifecycle
@@ -52,7 +62,7 @@ class StepInterface:
     def start_execution(self):
         with self.state.lock:
             generation, outcome = self.state.begin_outcome_locked()
-            execution = Execution(self)
+            execution = Execution(self, policy=self.state.policy)
             self.state.execution = execution
             self.state.execution_generation = generation
             return execution, generation, outcome

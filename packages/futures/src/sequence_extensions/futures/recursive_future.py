@@ -2,6 +2,7 @@
 
 import concurrent.futures
 
+from ._internal import invalidation
 from ._internal.arguments import Arguments
 from ._internal.core import FutureBase, function_name
 from ._internal.engine import run_attempts
@@ -12,6 +13,18 @@ from ._internal.state import StepState
 from ._internal.step import StepInterface
 
 __all__ = ["AttemptPolicy", "RecursiveFuture", "UnavailableInputError"]
+
+_UNSET = object()
+
+
+def _declared_states(dependencies):
+    states = []
+    for dep in dependencies:
+        if isinstance(dep, FutureBase):
+            state = invalidation.state_of(dep)
+            if state is not None:
+                states.append(state)
+    return states
 
 
 class RecursiveFuture(FutureBase):
@@ -87,6 +100,7 @@ class RecursiveFuture(FutureBase):
             on_end=on_end,
             on_error=on_error,
         )
+        invalidation.replace_declared(state, _declared_states(state.dependencies))
 
     # ------------------------------------------------------------ #
     # Read-only introspection
@@ -123,6 +137,11 @@ class RecursiveFuture(FutureBase):
             return self._state.returned_dependency
 
     @property
+    def policy(self) -> AttemptPolicy:
+        with self._state.lock:
+            return self._state.policy
+
+    @property
     def failure_origin(self):
         """The failed step behind the current cancellation, when one exists."""
         with self._state.lock:
@@ -152,7 +171,9 @@ class RecursiveFuture(FutureBase):
             self._state.arguments = arguments
             self._state.dependencies = dependencies
             self._state.revision += 1
+            invalidation.replace_declared(self._state, _declared_states(dependencies))
             self._state.invalidate_locked()
+        invalidation.invalidate_dependents(self._state)
         return self
 
     def reset_arguments(self) -> "RecursiveFuture":
@@ -162,7 +183,9 @@ class RecursiveFuture(FutureBase):
             self._state.arguments = arguments
             self._state.dependencies = dependencies
             self._state.revision += 1
+            invalidation.replace_declared(self._state, _declared_states(dependencies))
             self._state.invalidate_locked()
+        invalidation.invalidate_dependents(self._state)
         return self
 
     def override(self, **named) -> "RecursiveFuture":
@@ -173,7 +196,9 @@ class RecursiveFuture(FutureBase):
             self._state.arguments = merged
             self._state.dependencies = dependencies
             self._state.revision += 1
+            invalidation.replace_declared(self._state, _declared_states(dependencies))
             self._state.invalidate_locked()
+        invalidation.invalidate_dependents(self._state)
         return self
 
     def reset_input(self, name) -> "RecursiveFuture":
@@ -186,13 +211,47 @@ class RecursiveFuture(FutureBase):
             self._state.arguments = reset
             self._state.dependencies = dependencies
             self._state.revision += 1
+            invalidation.replace_declared(self._state, _declared_states(dependencies))
             self._state.invalidate_locked()
+        invalidation.invalidate_dependents(self._state)
         return self
 
     def clear_state(self) -> "RecursiveFuture":
         """Clear the stored run outcome and origin; stale settlements are ignored."""
         with self._state.lock:
             self._state.invalidate_locked()
+        return self
+
+    # ------------------------------------------------------------ #
+    # Policy mutation (invalidates stored outcome and origin)
+    # ------------------------------------------------------------ #
+    def override_policy(
+        self,
+        *,
+        timeout=_UNSET,
+        retries=_UNSET,
+        retry_delay=_UNSET,
+    ) -> "RecursiveFuture":
+        with self._state.lock:
+            current = self._state.policy
+            policy = AttemptPolicy(
+                timeout=current.timeout if timeout is _UNSET else timeout,
+                retries=current.retries if retries is _UNSET else retries,
+                retry_delay=current.retry_delay if retry_delay is _UNSET else retry_delay,
+                on_attempt=current.on_attempt,
+            )
+            self._state.policy = policy
+            self._state.revision += 1
+            self._state.invalidate_locked()
+        invalidation.invalidate_dependents(self._state)
+        return self
+
+    def reset_policy(self) -> "RecursiveFuture":
+        with self._state.lock:
+            self._state.policy = self._state.default_policy
+            self._state.revision += 1
+            self._state.invalidate_locked()
+        invalidation.invalidate_dependents(self._state)
         return self
 
     # ------------------------------------------------------------ #

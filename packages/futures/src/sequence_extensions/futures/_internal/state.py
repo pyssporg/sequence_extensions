@@ -2,6 +2,7 @@
 
 import threading
 
+from . import invalidation
 from .core import FutureBase
 from .outcome import Outcome, normalise_exception
 
@@ -24,6 +25,8 @@ class StepState:
         self.arguments = {}
         self.dependencies = []
         self.default_arguments = {}
+        self.policy = None
+        self.default_policy = None
 
     # ------------------------------------------------------------ #
     # Revision / generation / outcome lifecycle
@@ -47,6 +50,7 @@ class StepState:
         self.outcome_returned_signature = None
         self.failure_origin = None
         self.returned_dependency = None
+        invalidation.set_returned(self, None)
         return self.generation, outcome
 
     def dependency_signatures_locked(self) -> tuple:
@@ -88,6 +92,9 @@ class StepState:
             return
         returned = value if isinstance(value, FutureBase) else None
         self.returned_dependency = returned
+        invalidation.set_returned(
+            self, invalidation.state_of(returned) if returned is not None else None
+        )
         self.outcome_revision = self.revision
         self.outcome_dependencies = self.dependency_signatures_locked()
         self.outcome_returned_signature = self.returned_signature_locked()
@@ -97,6 +104,7 @@ class StepState:
         if generation != self.generation or self.outcome is not outcome:
             return
         self.returned_dependency = None
+        invalidation.set_returned(self, None)
         self.outcome_revision = self.revision
         self.outcome_dependencies = self.dependency_signatures_locked()
         self.outcome_returned_signature = None
@@ -106,6 +114,7 @@ class StepState:
         if generation != self.generation or self.outcome is not outcome:
             return
         self.returned_dependency = None
+        invalidation.set_returned(self, None)
         self.outcome_revision = self.revision
         self.outcome_dependencies = self.dependency_signatures_locked()
         self.outcome_returned_signature = None

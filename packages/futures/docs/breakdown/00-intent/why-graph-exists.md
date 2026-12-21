@@ -19,7 +19,7 @@ The engineer deciding whether to build dependency-ordered or process-bounded wor
 
 The library also covers the mechanics around that composition. It settles a future once and swallows the cancellation race; `process=True` runs one bounded attempt per callable in a child process, so a timeout, retry, or cancel can actually stop the work; and waiting, cancellation, and returned-work resolution are the library's concern rather than something every caller re-derives. The future, graph, and pool surfaces are one facet of the library, not its whole reason.
 
-The library is the engine's substrate and a product of its own; flow is its only runtime consumer and uses only the public surfaces. Scheduling and result resolution live here; the caller keeps policy, run identity, and audit, so the library offers execution primitives, not verdicts. A step remains an ordinary Python function, so no workflow model is introduced.
+The library is the engine's substrate and a product of its own; flow is its only runtime consumer and uses only the public surfaces. Scheduling and result resolution live here; the caller keeps policy precedence, run identity, and audit, so the library offers execution primitives, not verdicts. A step remains an ordinary Python function, so no workflow model is introduced.
 
 It refuses three things:
 
@@ -27,6 +27,6 @@ It refuses three things:
 2. The package imports and declares no sibling; the one-way rule and the layer order live in the repository architecture document ([`__init__.py:1`](packages/futures/src/sequence_extensions/futures/__init__.py:1)).
 3. It is not a scheduler, a persistence store, a workflow language, or an audit log; those belong to a surrounding product or to recipes around it.
 
-Success means a caller can express a dependency graph, resolve a returned pending result during evaluation, bound and inspect a result, run a bounded attempt in a child process, change an input and re-run only affected steps, and view a graph's declared and recorded returned shape.
+Success means a caller can express a dependency graph, resolve a returned pending result during evaluation, bound and inspect a result, run a bounded attempt in a child process, change an input or policy and re-run affected steps, and view a graph's declared and recorded returned shape.
 
-The limits follow from that scope. Parallelism is in process and bounded; it is not distributed. A wait timeout bounds only the wait, not the step; `process=True` is the path when work already started must be stoppable. Failures propagate to the caller, who owns the payload and its meaning. The library keeps no run record; run identity, run policy, and the verdict stay with the caller.
+The limits follow from that scope. Parallelism is in process and bounded; it is not distributed. A wait timeout bounds only the wait, not the step; `process=True` is the path when work already started must be stoppable. Failures propagate to the caller, who owns the payload and its meaning. The library keeps no run record; policy precedence, run identity, audit, and the verdict stay with the caller.

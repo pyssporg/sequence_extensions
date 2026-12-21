@@ -15,34 +15,34 @@ The caller configuring attempts or handling errors on a graph future uses this n
 
 ---
 
-Attempt options are reserved keyword-only names on `RecursiveFuture`; a callable argument with one is unsupported, and `override(**named)`, `reset_input(name)`, and `override_arguments(...)` reject those names with `TypeError` before mutation; `reset_arguments()` restores the construction arguments (`packages/futures/src/sequence_extensions/futures/_internal/arguments.py:1`). `process` selects the child-process mode; the policy options are:
+Attempt options are reserved keyword-only names on `RecursiveFuture`; callable arguments carrying one are unsupported. `override`, `reset_input`, `override_arguments` reject reserved names with `TypeError` before mutation; `reset_arguments()` restores construction arguments (`packages/futures/src/sequence_extensions/futures/_internal/arguments.py:1`). Policy options:
 
 | Option | Scope, default | Meaning |
 | --- | --- | --- |
-| `policy` | `RecursiveFuture`, `None` | `AttemptPolicy` bundle; not both with flat options |
-| `process` | `RecursiveFuture`, `False` | Pool thread; `True`: child-process attempt engine |
-| `timeout` | `RecursiveFuture`, `None` | Per-attempt limit in seconds |
-| `retries` | `RecursiveFuture`, `0` | Extra attempts after the first |
-| `retry_delay` | `RecursiveFuture`, `0.0` | Seconds between attempts; wakes on cancel |
-| `on_attempt` | `RecursiveFuture`, `None` | Per-attempt `(attempt, status, error, duration)` callback |
-| `guard` | `RecursiveFuture`, `None` | `guard(future)` before `result()`/`exception()` blocks on a not-yet-done or cleared step |
-| `on_start` | `RecursiveFuture`, `None` | Once per node execution, before the body starts |
-| `on_end` | `RecursiveFuture`, `None` | Once per node execution, at settlement |
-| `on_error` | `RecursiveFuture`, `None` | Once per failing node, before `on_end`; not on cancel |
+| `policy` | step, `None` | `AttemptPolicy` bundle; exclusive with flat options |
+| `process` | step, `False` | Pool thread; `True`: child-process engine |
+| `timeout` | step, `None` | Per-attempt limit (seconds) |
+| `retries` | step, `0` | Extra attempts after the first |
+| `retry_delay` | step, `0.0` | Seconds between attempts; wakes on cancel |
+| `on_attempt` | step, `None` | Per-attempt callback `(attempt, status, error, duration)` |
+| `guard` | step, `None` | Reject wait: `guard(future)` before blocking `result()`/`exception()` |
+| `on_start` | step, `None` | Before the body starts |
+| `on_end` | step, `None` | Once per execution, at settlement |
+| `on_error` | step, `None` | Once per failing node, before `on_end`; not on cancel |
 
-With `process` `True`, each attempt runs after its dependencies resolve; thread mode `timeout` uses `run_with_timeout`, process mode kills the child; `on_attempt` receives `(attempt, status, error, duration)` once per attempt with status in `{"ok", "error", "timeout", "cancelled"}` and swallows callback exceptions. Lifecycle hooks `on_start`/`on_end`/`on_error` fire on `RecursiveFuture` once per execution (not per attempt): `on_start` fires when the node begins (before the body), a failing node fires `on_error(node, error)` immediately before `on_end`, and any terminal settlement fires `on_end`; post-start cancellation fires `on_start` then `on_end` with no `on_error`, pending or pre-start cancellation and cancellation from a failed dependency fire nothing, and every fresh execution, including repeated `run()` calls and re-execution after an override or reset, fires them again; they are swallowed on exception and run on the settling thread. `guard` runs before `result()`/`exception()` blocks on a node with no current done outcome (unrun, cleared, or still running) and may raise to reject the wait; it does not run for `run()`. Validation mirrors the process engine: non-positive or non-finite `timeout`, negative `retries`/`retry_delay` raise `ValueError`; non-callable `on_attempt`, `on_start`, `on_end`, `on_error`, or `guard` raises `TypeError`. `RecursiveFuture.cancel()` is idempotent, cancels pending nodes before dispatch, ends a running thread node cancelled with its cancel flag set (late results discarded) or kills a running process child, cascades to dependents, leaves upstream untouched, and returns `False` once the node is done. A `SystemExit` or `KeyboardInterrupt` from a node body arrives wrapped in `RuntimeError`. A step's `result`/`run` are exactly its body result, including a returned `RecursiveFuture` or plain `Future`; inline execution never resolves or schedules returned work. Under a pool, `submit` returns an `Evaluation` handle and `result` waits on its resolved outcome; returned chains resolve recursively at root and dependency inputs, inner failure or cancellation cancels dependents, returned-work cycles raise `CycleError`, and process mode still rejects a future return with `TypeError`. Exact raises are in the reference. Stable error contracts:
+Process `True` runs attempts after dependencies resolve and kills the child; thread mode uses `run_with_timeout`. `on_attempt` fires each attempt (status `ok`/`error`/`timeout`/`cancelled`), swallowing callback exceptions. Lifecycle hooks fire once per execution: `on_start` before the body; `on_end` at any terminal settlement, after `on_error(node, error)` on failure; post-start cancellation runs `on_start` then `on_end` without `on_error`; pending, pre-start, and failed-dependency cancellation run nothing; fresh executions after override/reset fire them again; hook exceptions are swallowed on the settling thread. `guard` runs before `result()`/`exception()` blocks on a node without a current done outcome (unrun, cleared, running), may raise to reject the wait, and does not run for `run()`. Non-positive/non-finite `timeout` and negative `retries`/`retry_delay` raise `ValueError`; non-callable `on_attempt`, hooks, or `guard` raise `TypeError`. `cancel()` is idempotent, cancels pending nodes before dispatch, ends a running thread node cancelled (late results discarded) or kills a process child, cascades to dependents, leaves upstream untouched, returns `False` when done. `SystemExit`/`KeyboardInterrupt` wrap in `RuntimeError`. `result`/`run` are exactly the body result, including a returned future; inline execution never resolves or schedules returned work. Under a pool, `submit` returns an `Evaluation` and `result` waits; returned chains resolve recursively at root and dependency inputs, inner failure cancels dependents, returned-work cycles raise `CycleError`, and process mode rejects a future return with `TypeError`.
+
+`policy` returns the current frozen `AttemptPolicy`. `override_policy(*, timeout=<omitted>, retries=<omitted>, retry_delay=<omitted>)` is partial: omitted keeps current, explicit `timeout=None` clears, `retries`/`retry_delay` replace theirs; validated through `AttemptPolicy` (bool rejected; `timeout` finite > 0 or `None`; `retries` non-negative int; `retry_delay` finite >= 0; invalid `ValueError`, unknown keyword `TypeError`); failed validation mutates nothing; preserves `on_attempt`; returns self. `reset_policy()` restores construction-time policy including original `on_attempt`, returns self; both bump revision and invalidate target outcome/failure origin. Hooks, `guard`, `on_attempt`, and `process` stay construction-only. Execution snapshots policy at start: a running attempt keeps its start policy; the next uses the new. Input/policy override/reset eagerly clears cached outcomes, failure origin, and execution refs on transitive dependents across declared and returned edges; dependents keep revision, `Outcome` cells, claims; settled `Evaluation` results stay; running evaluations keep start snapshots and claims, so new evaluations can still raise `BusyStepError` until claim release; `force` and reuse semantics are unchanged. `clear_state()` stays local and does not invalidate dependents.
 
 | Situation | Error |
 | --- | --- |
-| No function, non-callable hooks, process-mode future return | `TypeError` |
-| Invalid `max_workers` or attempt option | `ValueError` |
-| Step read before a run/evaluation or after clearing/invalidating; pool entered twice | `RuntimeError` |
-| Wait expires; read cancelled node | `TimeoutError`; `CancelledError` |
+| No function, non-callable hooks, or process-mode future return | `TypeError` |
+| Invalid `max_workers`, option, or `override_policy` value | `ValueError` |
+| Read before run/evaluation or after clear/invalidate; double pool enter | `RuntimeError` |
+| Wait expiry; read cancelled node | `TimeoutError`; `CancelledError` |
 | Dependency fails/cancels | dependent cancelled; read raises `CancelledError` |
 | Cyclic graph (run, snapshot, validate, resolution) | `CycleError("dependency cycle detected")` |
 | Node function raises | its exception propagates |
-| Non-callable lifecycle hook or `guard`/`on_attempt` | `TypeError` |
-| Reserved name in override/reset or override_arguments | `TypeError` |
-| Unknown parameter in override/reset (no `**kwargs`) | `TypeError` |
+| Reserved/unknown override/reset name; unknown `override_policy` keyword | `TypeError` |
 
-Named override and per-name reset reject reserved and unknown names with `TypeError` before mutation. Override or reset invalidates the stored outcome and failure origin; a read before the next run or evaluation raises plain `RuntimeError` rather than exposing the earlier result. A change or reset during a running evaluation is allowed: the running attempt finishes with its starting snapshot; the next evaluation selectively re-runs the changed target and downstream dependents, reusing settled upstream. Resetting an active override counts as a change; `override_arguments`/`reset_arguments` work at any time and follow the same path. Reading `result()` or `exception()` before a run/evaluation, after clearing, or after an input change raises `RuntimeError`; use `pool.result`, `pool.submit`, or `run()`. A step returning pending work succeeds with that object; pool resolution unwraps it.
+Named override/reset reject reserved/unknown names with `TypeError` before mutation. Resetting an active override counts as a change; `override_arguments`/`reset_arguments` work any time and follow the same path. Reading `result()`/`exception()` before a run/evaluation, after clearing, or after an input/policy change raises `RuntimeError`; use `pool.result`, `pool.submit`, or `run()`. A step returning pending work succeeds with it; pool resolution unwraps it.
