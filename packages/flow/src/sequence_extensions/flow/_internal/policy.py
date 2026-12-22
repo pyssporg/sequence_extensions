@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+from sequence_extensions.futures import AttemptPolicy
+
 POLICY_RULES = {
     "retries": {"type": "integer", "minimum": 0},
     "retry_delay_seconds": {"type": "number", "minimum": 0},
@@ -14,10 +16,11 @@ POLICY_KEYS = tuple(POLICY_RULES)
 POLICY_REQUIRED = tuple(
     field for field, rule in POLICY_RULES.items() if not rule.get("optional")
 )
+_ATTEMPT_DEFAULTS = AttemptPolicy()
 POLICY_DEFAULTS = {
-    "retries": 0,
-    "retry_delay_seconds": 0.0,
-    "timeout": None,
+    "retries": _ATTEMPT_DEFAULTS.retries,
+    "retry_delay_seconds": _ATTEMPT_DEFAULTS.retry_delay,
+    "timeout": _ATTEMPT_DEFAULTS.timeout,
     "save_payloads": False,
 }
 
@@ -38,8 +41,7 @@ def policy_properties() -> dict:
 def policy_violation(field: str, value) -> str | None:
     """Return the violated rule name for one policy value, or None.
 
-    This is the sole policy value accept/reject predicate; callers map the
-    returned rule name to their own error messages.
+    Plan-document validation maps the returned rule name to its error messages.
     """
     rule = POLICY_RULES[field]
     if value is None and rule.get("nullable"):

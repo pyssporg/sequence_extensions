@@ -6,7 +6,7 @@ import concurrent.futures
 import functools
 import threading
 
-from sequence_extensions.futures import RecursiveFuture
+from sequence_extensions.futures import CycleError, RecursiveFuture, RecursiveGraph
 
 from .execution.outcome import ChildResult, ResolvedOutcome
 from .node_policy import NodePolicy
@@ -14,107 +14,90 @@ from .occurrences import occurrence_of
 
 
 class GraphNodes:
-    """Graph-node collection and deduplication."""
+    """Transient audit projections and deterministic occurrence mapping."""
 
     @staticmethod
-    def flatten_nodes(value, out, seen=None, depth=0):
-        if depth > 200:
-            return
-        node = occurrence_of(value)
-        if node is not None:
-            if node not in out:
-                out.append(node)
-            return
-        if isinstance(value, (list, tuple, set, frozenset)):
-            if seen is None:
-                seen = set()
-            marker = id(value)
-            if marker in seen:
-                return
-            seen.add(marker)
-            try:
-                for item in value:
-                    GraphNodes.flatten_nodes(item, out, seen, depth + 1)
-            finally:
-                seen.discard(marker)
-            return
-        if isinstance(value, dict):
-            if seen is None:
-                seen = set()
-            marker = id(value)
-            if marker in seen:
-                return
-            seen.add(marker)
-            try:
-                for item in value.values():
-                    GraphNodes.flatten_nodes(item, out, seen, depth + 1)
-            finally:
-                seen.discard(marker)
-
-    @staticmethod
-    def unique_node_list(nodes):
-        out = []
-        seen = set()
-        for node in nodes:
-            if id(node) not in seen:
-                seen.add(id(node))
-                out.append(node)
-        return out
-
-    @staticmethod
-    def outcome(node, visiting=None):
-        """Derive one node's resolved outcome from its future result and graph."""
-        if visiting is None:
-            visiting = set()
-        if node in visiting:
-            return None
+    def outcome(node):
+        """Project one occurrence's resolved outcome through public futures state."""
         future = getattr(node, "_future", None)
-        if future is None or not future.done():
-            return None
-        visiting.add(node)
-        try:
-            return GraphNodes._future_outcome(future, visiting, frozenset())
-        finally:
-            visiting.discard(node)
+        return GraphNodes._future_outcome(future, frozenset())
 
     @staticmethod
-    def _future_outcome(future, visiting_nodes, visiting_futures):
+    def _future_outcome(future, visiting):
         if future is None or not future.done():
             return None
         marker = id(future)
-        if marker in visiting_futures:
+        if marker in visiting:
             return None
-        next_visiting = visiting_futures | {marker}
+        origin = getattr(future, "failure_origin", None)
         if future.cancelled():
-            return ResolvedOutcome("cancelled", None, None, future.failure_origin)
+            return ResolvedOutcome("cancelled", None, None, origin)
         try:
             exc = future.exception()
         except BaseException as err:
             exc = err
         if exc is not None:
-            return ResolvedOutcome("error", None, exc, future.failure_origin)
+            return ResolvedOutcome("error", None, exc, origin)
         try:
             raw = future.result()
         except BaseException as err:
-            return ResolvedOutcome("error", None, err, future.failure_origin)
-        return GraphNodes._value_outcome(raw, visiting_nodes, next_visiting)
+            return ResolvedOutcome("error", None, err, origin)
+        returned = getattr(future, "returned_dependency", None)
+        if returned is not None:
+            return GraphNodes._future_outcome(returned, visiting | {marker})
+        if isinstance(raw, (RecursiveFuture, concurrent.futures.Future)):
+            return GraphNodes._future_outcome(raw, visiting | {marker})
+        return ResolvedOutcome("ok", raw, None, None)
 
     @staticmethod
-    def _value_outcome(value, visiting_nodes, visiting_futures):
-        if isinstance(value, (RecursiveFuture, concurrent.futures.Future)):
-            return GraphNodes._future_outcome(value, visiting_nodes, visiting_futures)
-        node = occurrence_of(value)
-        if node is not None:
-            return GraphNodes.outcome(node, visiting_nodes)
-        return ResolvedOutcome("ok", value, None, None)
-
-    @staticmethod
-    def resolved_value(node, visiting=None):
-        """Return ``(value, complete)`` for one node from its future result."""
-        resolved = GraphNodes.outcome(node, visiting)
+    def resolved_value(node):
+        """Return ``(value, complete)`` for one node from its projected outcome."""
+        resolved = GraphNodes.outcome(node)
         if resolved is not None and resolved.status == "ok":
             return ChildResult.unwrap(resolved.value), True
         return None, False
+
+    @staticmethod
+    def ordered_occurrences(graph, futures):
+        """Map public graph futures to occurrences in deterministic graph order."""
+        occurrences = {occurrence_of(future) for future in futures}
+        occurrences.discard(None)
+        return tuple(node for node in graph.nodes if node in occurrences)
+
+    @staticmethod
+    def reachable_occurrences(graph):
+        """Project root-reachable futures through the public graph shape."""
+        root = graph._root
+        if root is None:
+            return ()
+        if root._future is None:
+            return (root,)
+        try:
+            shape = RecursiveGraph(root._future).shape()
+        except CycleError:
+            futures = GraphNodes._cycle_safe_reachable_futures(root._future)
+        else:
+            futures = shape.nodes
+        return GraphNodes.ordered_occurrences(graph, futures)
+
+    @staticmethod
+    def _cycle_safe_reachable_futures(root):
+        """Project a recorded cycle without asking GraphShape to validate it."""
+        futures = []
+        seen = set()
+        stack = [root]
+        while stack:
+            future = stack.pop()
+            marker = id(future)
+            if marker in seen:
+                continue
+            seen.add(marker)
+            futures.append(future)
+            stack.extend(future.declared_dependencies)
+            returned = future.returned_dependency
+            if returned is not None:
+                stack.append(returned)
+        return futures
 
 
 class FlowNode:
@@ -134,7 +117,6 @@ class FlowNode:
         specs=(),
         args=(),
         kwargs=None,
-        layout=(),
         auto_resolve=False,
         declared_policy=None,
     ):
@@ -147,13 +129,12 @@ class FlowNode:
         self._specs = list(specs)
         self._call_args = tuple(args)
         self._call_kwargs = dict(kwargs or {})
-        self._layout = list(layout)
         self._auto_resolve = bool(auto_resolve)
         self._declared_policy = dict(declared_policy or {})
         self._plan_policy = None
         self._override_policy = {}
         self._parent_attempt = None
-        self._return_refs = []
+        self._construct_return_refs = ()
         self._runtime_param_values = {}
         self._gather_template = None
         self._gather_deps = []
@@ -216,17 +197,24 @@ class FlowNode:
 
     @property
     def dependents(self):
-        if self.graph is None:
+        if self.graph is None or self._future is None:
             return ()
-        found = []
+        futures = [
+            node._future
+            for node in self.graph.nodes
+            if node._future is not None
+        ]
+        shape = RecursiveGraph(futures).shape()
+        sources = shape.dependents.get(self._future, ())
+        dependents = set(GraphNodes.ordered_occurrences(self.graph, sources))
         for node in self.graph.nodes:
-            if node is self:
-                continue
-            if any(dep is self for dep in node.argument_deps()) or any(
-                ref is self for ref in node._return_refs
+            if (
+                node._future is not None
+                and not node._future.done()
+                and self in node._construct_return_refs
             ):
-                found.append(node)
-        return tuple(found)
+                dependents.add(node)
+        return tuple(node for node in self.graph.nodes if node in dependents)
 
     # ------------------------------------------------------------ #
     # Internal helpers
@@ -396,7 +384,8 @@ class FlowGraph:
         self._rebuild_nodes.discard(node)
 
     def invalidate(self, node, *, rebuild):
-        node._return_refs = []
+        for other in self.nodes:
+            other._construct_return_refs = ()
         if rebuild:
             self._rebuild_nodes.add(node)
 
@@ -414,13 +403,8 @@ class FlowGraph:
             else:
                 kept.append(other)
         if not removed:
-            node._return_refs = []
             return
-        removed_set = set(removed)
         self.nodes = kept
         for other in removed:
             self._by_identity.pop(other.identity_key(), None)
             self._rebuild_nodes.discard(other)
-        for other in kept:
-            other._return_refs = [ref for ref in other._return_refs if ref not in removed_set]
-        node._return_refs = []

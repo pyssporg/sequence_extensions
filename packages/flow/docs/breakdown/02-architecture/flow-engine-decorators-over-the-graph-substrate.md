@@ -3,7 +3,7 @@ id: INFO-011
 type: info
 title: Flow engine — graph value, executor service, and the run log
 summary: Six public names split a mutable FlowGraph from a FlowExecutor run layer over the futures graph substrate; run writes the executed truth
-date: 2026-12-21
+date: 2026-12-22
 status: current
 ---
 
@@ -19,12 +19,14 @@ The flow layer (`sequence_extensions.flow`) is the audit-first run layer on the
 futures library. Its public surface is exactly six names: `@node`, `gather`,
 `FlowGraph`, `FlowExecutor`, `Run`, and `RunLog`; `FlowNode` is no longer
 exported and lives as private occurrence metadata. The split of graph from
-executor is owned by the flow layer; `futures.RecursiveFuture` and
-`RecursivePool` are the graph substrate that owns future and graph state:
-scheduling, dependency and returned-work resolution, outcomes and failure origins,
-argument binding and current invocation state, attempts and uniform cancellation, policy override, and downstream invalidation. Flow
-adds occurrence registry and identity, plan baselines and read-only/settable rules, sparse policy layers and provenance,
-`auto_resolve`, gather shape reconstruction, audit enrichment, log, process envelope and replay, `save_payloads`, and run cancellation acceptance, verdict, and rerun exclusion.
+executor is owned by the flow layer; `futures.RecursiveFuture`, `RecursiveGraph`,
+and `RecursivePool` are the graph substrate that owns future and graph state:
+scheduling, dependency and runtime returned-work resolution, outcomes and failure origins,
+graph shape, raw arguments, attempt rules/defaults and execution, policy override, uniform cancellation, and downstream invalidation. Flow adds occurrence registry and
+identity, the construction-only returned occurrence map for raw direct expansion,
+resolved invocation propagation for plans and read-only/settable rules, sparse policy
+layers and provenance, `auto_resolve`, gather shape reconstruction, audit enrichment,
+in-body parent identity, returned-work aggregate duration, log, process envelope and replay, `save_payloads`, and run cancellation acceptance, verdict, and rerun exclusion.
 
 The public members of each type and the executor operations are (Flow public
 members and executor operations) `INFO-061`. Policy and executor parameters are

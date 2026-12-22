@@ -8,7 +8,6 @@ import time
 from sequence_extensions.flow._internal.normalise import normalise_exception
 
 from ..graph import GraphNodes
-from ..occurrences import occurrence_of
 from ..recording.records import Records
 from .attempt import AttemptRecords
 from .outcome import ChildFailure, ChildResult, ResolvedOutcome
@@ -22,84 +21,25 @@ class Finalize:
         return GraphNodes.outcome(node)
 
     @staticmethod
-    def _origin_error(origin):
-        error = origin.error
+    def _error(error):
         if isinstance(error, ChildFailure):
-            return error.error
+            error = error.error
         return normalise_exception(error)
 
     @staticmethod
-    def dependency_error_for_node(node, pass_):
-        """Nearest failed argument dependency's exception behind ``node``."""
-        resolved = Finalize._resolved(pass_, node)
-        origin = (
-            resolved.origin
-            if resolved is not None and resolved.status == "cancelled"
-            else None
-        )
-        if origin is not None:
-            return Finalize._origin_error(origin)
-        pending = list(node.argument_deps())
-        seen = set()
-        while pending:
-            dep = pending.pop(0)
-            if id(dep) in seen:
-                continue
-            seen.add(id(dep))
-            if dep._kind == "gather":
-                pending.extend(dep.argument_deps())
-                continue
-            if dep in pass_.final_errors:
-                return pass_.final_errors[dep]
-            dep_resolved = Finalize._resolved(pass_, dep)
-            dep_origin = (
-                dep_resolved.origin
-                if dep_resolved is not None and dep_resolved.status == "cancelled"
-                else None
-            )
-            if dep_origin is not None:
-                return Finalize._origin_error(dep_origin)
-            if dep_resolved is not None:
-                if dep_resolved.status == "cancelled":
-                    pending.extend(dep.argument_deps())
-                    continue
-                if dep_resolved.status == "ok":
-                    continue
-                if dep_resolved.status == "error":
-                    error = dep_resolved.error
-                    if isinstance(error, ChildFailure):
-                        return error.error
-                    return normalise_exception(error)
-            else:
-                pending.extend(dep.argument_deps())
-        return None
+    def _origin_error(origin):
+        return Finalize._error(origin.error)
 
     @staticmethod
-    def returned_dependency_error(node, pass_):
-        """Failure behind a returned flow-node future, when it was cancelled."""
-        refs = getattr(node, "_return_refs", ())
-        for ref in refs:
-            error = pass_.final_errors.get(ref)
-            if error is not None:
-                return error
-            ref_resolved = Finalize._resolved(pass_, ref)
-            origin = (
-                ref_resolved.origin
-                if ref_resolved is not None and ref_resolved.status == "cancelled"
-                else None
-            )
-            if origin is not None:
-                return Finalize._origin_error(origin)
-            error = Finalize.dependency_error_for_node(ref, pass_)
-            if error is not None:
-                return error
-        for ref in refs:
-            ref_resolved = Finalize._resolved(pass_, ref)
-            if ref_resolved is not None and ref_resolved.status == "error":
-                error = ref_resolved.error
-                if isinstance(error, ChildFailure):
-                    return error.error
-                return normalise_exception(error)
+    def dependency_error_for_node(node, pass_):
+        """Return the futures-reported failure behind one projected outcome."""
+        resolved = Finalize._resolved(pass_, node)
+        if resolved is None:
+            return None
+        if resolved.origin is not None:
+            return Finalize._origin_error(resolved.origin)
+        if resolved.status == "error":
+            return Finalize._error(resolved.error)
         return None
 
     @staticmethod
@@ -135,6 +75,7 @@ class Finalize:
                     pass_.ctx,
                     node,
                     state,
+                    attempt=pending.attempt,
                     status="ok",
                     value=value,
                     error=None,
@@ -144,12 +85,8 @@ class Finalize:
             )
             return
         cause = None
-        if resolved.status == "cancelled" and resolved.origin is not None:
-            cause = resolved.origin.error
-        if cause is None:
+        if resolved.status == "cancelled":
             cause = Finalize.dependency_error_for_node(node, pass_)
-        if cause is None and isinstance(exc, concurrent.futures.CancelledError):
-            cause = Finalize.returned_dependency_error(node, pass_)
         if (
             cause is None
             and isinstance(exc, concurrent.futures.CancelledError)
@@ -160,6 +97,7 @@ class Finalize:
                     pass_.ctx,
                     node,
                     state,
+                    attempt=pending.attempt,
                     status="cancelled",
                     value=None,
                     error=None,
@@ -168,16 +106,13 @@ class Finalize:
                 )
             )
             return
-        error = cause or exc
-        if isinstance(error, ChildFailure):
-            error = error.error
-        error = normalise_exception(error)
-        pass_.final_errors[node] = error
+        error = Finalize._error(cause or exc)
         group.entries.append(
             AttemptRecords.pending_node_record(
                 pass_.ctx,
                 node,
                 state,
+                attempt=pending.attempt,
                 status="error",
                 value=None,
                 error=error,
@@ -208,11 +143,6 @@ class Finalize:
                 continue
             if group is not None and group.pending is not None:
                 Finalize.finalize_pending(node, pass_, resolved, group)
-            if resolved.status == "error":
-                exc = resolved.error
-                if isinstance(exc, ChildFailure):
-                    exc = exc.error
-                pass_.final_errors.setdefault(node, normalise_exception(exc))
 
         root = graph._root
         root_future = pass_.futures.get(root)
@@ -225,18 +155,11 @@ class Finalize:
             elif resolved.status == "cancelled":
                 if not pass_.ctx.cancelled.is_set():
                     cause = Finalize.dependency_error_for_node(root, pass_)
-                    if cause is None:
-                        cause = Finalize.returned_dependency_error(root, pass_)
                     error = cause or concurrent.futures.CancelledError()
             elif resolved.status == "error":
-                exc = resolved.error
-                if isinstance(exc, ChildFailure):
-                    exc = exc.error
-                exc = normalise_exception(exc)
+                exc = Finalize._error(resolved.error)
                 if isinstance(exc, concurrent.futures.CancelledError):
                     cause = Finalize.dependency_error_for_node(root, pass_)
-                    if cause is None and root in pass_.final_errors:
-                        cause = pass_.final_errors[root]
                     exc = cause or exc
                 error = exc
             else:
@@ -244,41 +167,13 @@ class Finalize:
                     result_value = ChildResult.unwrap(resolved.value)
                 except BaseException as exc:
                     error = normalise_exception(exc)
-            if root in pass_.final_errors:
-                error = pass_.final_errors[root]
         if pass_.ctx.cancelled.is_set():
             error = None
         return result_value, error
 
     @staticmethod
     def _reachable_nodes(graph):
-        root = graph._root
-        seen_nodes = set()
-        seen_futures = set()
-        stack = [getattr(root, "_future", None)]
-        while stack:
-            item = stack.pop()
-            if item is None:
-                continue
-            if isinstance(item, (int, str, bytes)):
-                continue
-            marker = id(item)
-            if marker in seen_futures:
-                continue
-            seen_futures.add(marker)
-            node = occurrence_of(item)
-            if node is not None:
-                seen_nodes.add(node)
-                stack.append(getattr(node, "_future", None))
-            declared = getattr(item, "declared_dependencies", None)
-            if declared:
-                stack.extend(declared)
-            returned = getattr(item, "returned_dependency", None)
-            if returned is not None:
-                stack.append(returned)
-        if root is not None and getattr(root, "_future", None) is None:
-            seen_nodes.add(root)
-        return seen_nodes
+        return GraphNodes.reachable_occurrences(graph)
 
     @staticmethod
     def ordered_node_records(graph, pass_, *, run_failed):
@@ -331,10 +226,7 @@ class Finalize:
                 else:
                     reason, err = "cancelled", None
             elif resolved is not None and resolved.status == "error":
-                exc = resolved.error
-                if isinstance(exc, ChildFailure):
-                    exc = exc.error
-                reason, err = "dispatch failed", normalise_exception(exc)
+                reason, err = "dispatch failed", Finalize._error(resolved.error)
             else:
                 if pass_.ctx.cancelled.is_set():
                     reason, err = "cancelled", None
@@ -385,8 +277,6 @@ class Finalize:
                     continue
                 if resolved.status == "error":
                     out.add(tuple(node.path))
-            if node in pass_.final_errors:
-                out.add(tuple(node.path))
             if node in getattr(pass_, "dispatch_errors", {}):
                 out.add(tuple(node.path))
         return tuple(sorted(out))

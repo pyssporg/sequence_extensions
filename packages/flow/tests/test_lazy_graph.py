@@ -132,7 +132,9 @@ def test_resolve_root_materializes_direct_children_without_leaf_bodies(tmp_path)
         assert graph.find("add").path == ("flow", "add")
         assert graph.find("scale").path == ("flow", "scale")
         assert graph.find("outer").path == ("flow", "outer")
-        assert graph._root._return_refs == [graph.find("outer")]
+        outer = graph.find("outer")
+        assert graph._root._future.returned_dependency is outer._future
+        assert outer.dependents == (graph._root,)
         assert graph.records == []
 
 

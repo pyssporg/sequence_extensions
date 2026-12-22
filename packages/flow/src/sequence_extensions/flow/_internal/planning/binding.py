@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import inspect
 
+from sequence_extensions.futures import RecursiveFuture
+
 from ..config.options import OptionChecks
 from .resolution import NodeResolver
 
@@ -13,20 +15,23 @@ class PlanBinding:
 
     @staticmethod
     def signature_param_specs(nf):
-        sig = OptionChecks.try_signature(nf.fn)
-        return [] if sig is None else OptionChecks.signature_parameters(sig)
+        return [
+            item
+            for item in RecursiveFuture.describe_parameters(nf.fn)
+            if item["kind"] not in {"var_positional", "var_keyword"}
+        ]
 
     @staticmethod
     def has_var_keyword(fn):
-        sig = OptionChecks.try_signature(fn)
-        return sig is not None and any(
-            p.kind is p.VAR_KEYWORD for p in sig.parameters.values()
+        return any(
+            item["kind"] == "var_keyword"
+            for item in RecursiveFuture.describe_parameters(fn)
         )
 
     @staticmethod
     def root_inputs_from_plan(node, decoded):
         fn = node.fn
-        sig = OptionChecks.try_signature(fn)
+        parameters = RecursiveFuture.describe_parameters(fn)
         values = {}
         required_missing = []
         for entry in decoded["parameters"]:
@@ -39,10 +44,10 @@ class PlanBinding:
                 values[name] = entry["default"]
         if required_missing:
             raise ValueError(f"missing required root parameter(s): {', '.join(required_missing)}")
-        if sig is not None:
-            sig_names = set(sig.parameters)
+        if parameters:
+            sig_names = {item["name"] for item in parameters}
             unknown = set(values) - sig_names
-            if unknown and not any(p.kind is p.VAR_KEYWORD for p in sig.parameters.values()):
+            if unknown and not any(item["kind"] == "var_keyword" for item in parameters):
                 raise ValueError(f"unknown root input(s) {sorted(unknown)} in plan")
         args, kwargs = PlanBinding.bind_inputs(fn, values, reserved="plan")
         return args, kwargs
@@ -60,7 +65,7 @@ class PlanBinding:
             nf = registry.get(entry["name"])
             if nf is None:
                 raise ValueError(f"unknown node {entry['name']!r} in plan")
-            sig_names = {spec[0] for spec in PlanBinding.signature_param_specs(nf)}
+            sig_names = {spec["name"] for spec in PlanBinding.signature_param_specs(nf)}
             for param in entry.get("params", ()):
                 if param["name"] not in sig_names and not PlanBinding.has_var_keyword(nf.fn):
                     raise ValueError(

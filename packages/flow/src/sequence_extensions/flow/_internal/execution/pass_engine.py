@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import threading
 
-from ..graph import GraphNodes
 from .attempt import AttemptExecution, AttemptRecords, AttemptState
 from .gather import Gather
 from .node_future import NodeFuture
@@ -38,9 +37,7 @@ class Pass:
         self.futures = {}
         self.states = {}
         self.groups = {}
-        self.final_errors = {}
         self.dispatch_errors = {}
-        self.node_call_args = {}
         self._lock = threading.RLock()
 
     def record_group(self, node):
@@ -60,7 +57,6 @@ class Pass:
             future = node._future
             node._active_pass = self
             self.futures[node] = future
-            self.node_call_args[node] = (tuple(node._call_args), dict(node._call_kwargs))
             return future
 
     def prepare_nodes(self, nodes, *, clear=False):
@@ -94,9 +90,6 @@ class Pass:
             process_worker=False,
             before=before,
         )
-        refs = []
-        GraphNodes.flatten_nodes(result, refs)
-        node._return_refs = refs
         if Gather.contains_dependency(result):
             state.returned = result
         return result
@@ -136,7 +129,15 @@ class Pass:
             for rec in (*error.records, error.draft):
                 group.entries.append(AttemptRecords.patch_child_record(rec, node, attempt))
             return
-        fallback_args, fallback_kwargs = self.node_call_args.get(node, ((), {}))
+        future = self.future_for(node)
+        arguments = future.arguments if future is not None else {}
+        fallback_args = tuple(
+            arguments[key]
+            for key in sorted(key for key in arguments if isinstance(key, int))
+        )
+        fallback_kwargs = {
+            key: value for key, value in arguments.items() if not isinstance(key, int)
+        }
         group.entries.append(
             AttemptRecords.node_attempt_record(
                 self.ctx,

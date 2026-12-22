@@ -9,7 +9,7 @@ import pytest
 from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, FlowGraph, gather, node
 from sequence_extensions.flow._internal.config.context import Context
-from sequence_extensions.flow._internal.graph import FlowNode
+from sequence_extensions.flow._internal.graph import FlowNode, GraphNodes
 from sequence_extensions.flow._internal.occurrences import occurrence_of
 from sequence_extensions.flow._internal.params import ParamSpec
 from sequence_extensions.flow._internal.planning.resolution import NodeResolver
@@ -168,6 +168,152 @@ def test_graph_find_params_dependents_has_unresolved_nodes_blocked_frontier():
         assert run.result == [2, 4]
         assert graph.has_unresolved_nodes is False
         assert graph.blocked_frontier == []
+
+
+def test_dependents_use_public_declared_and_returned_edges_in_graph_order():
+    @node
+    def leaf():
+        return 1
+
+    @node
+    def combine(value):
+        return value + 1
+
+    @node
+    def root():
+        shared = leaf()
+        return gather([combine(shared), combine(shared), shared])
+
+    with FlowExecutor(log=None) as flow:
+        graph = flow.construct(root())
+        run = flow.run(graph)
+
+    assert run.result == [2, 2, 1]
+    root_node = graph._root
+    leaf_node = graph.find("leaf")
+    gather_node = graph.find("gather")
+    combines = tuple(node for node in graph.nodes if node.name == "combine")
+    assert root_node._future.returned_dependency is gather_node._future
+    assert gather_node.dependents == (root_node,)
+    assert leaf_node.dependents == (*combines, gather_node)
+    assert not hasattr(root_node, "_return_refs")
+    assert not hasattr(GraphNodes, "flatten_nodes")
+
+
+def test_construct_expand_exposes_returned_dependents_before_and_after_run():
+    @node
+    def leaf():
+        return 1
+
+    @node
+    def root():
+        return leaf()
+
+    with FlowExecutor(log=None) as flow:
+        graph = construct_node(flow, root)
+        leaf_node = graph.find("leaf")
+        assert leaf_node.dependents == (graph._root,)
+        assert graph._root._construct_return_refs == (leaf_node,)
+        assert graph._root._future.returned_dependency is None
+        assert not graph._root._future.done()
+        assert all(node._active_pass is None for node in graph.nodes)
+
+        assert flow.run(graph).result == 1
+        assert leaf_node.dependents == (graph._root,)
+        assert graph._root._future.returned_dependency is leaf_node._future
+
+
+def test_invalidation_discards_construction_returned_snapshot():
+    choice = "first"
+
+    @node
+    def first():
+        return "first"
+
+    @node
+    def second():
+        return "second"
+
+    @node
+    def root():
+        return first() if choice == "first" else second()
+
+    with FlowExecutor(log=None) as flow:
+        graph = construct_node(flow, root)
+        root_node = graph._root
+        first_node = graph.find("first")
+        assert first_node.dependents == (root_node,)
+
+        choice = "second"
+        assert flow.run(graph).result == "second"
+        second_node = graph.find("second")
+        assert first_node.dependents == ()
+        assert second_node.dependents == (root_node,)
+
+        flow.override(graph, root_node, policy={"retries": 1})
+        assert not root_node._future.done()
+        assert first_node.dependents == ()
+        assert second_node.dependents == (root_node,)
+
+
+def test_construct_expand_passes_pending_plain_future_to_raw_body():
+    from concurrent.futures import Future
+
+    calls = []
+
+    @node
+    def root(value):
+        calls.append(value)
+        return value
+
+    pending = Future()
+    with FlowExecutor(max_workers=1, log=None) as flow:
+        graph = construct_node(flow, root, pending)
+        assert calls == [pending]
+        pending.set_result(9)
+        assert flow.run(graph).result == 9
+
+    assert calls == [pending, 9]
+
+
+def test_construct_expand_propagates_base_exception_unchanged():
+    class ConstructionSignal(BaseException):
+        pass
+
+    error = ConstructionSignal("stop")
+
+    @node
+    def root():
+        raise error
+
+    with FlowExecutor(log=None) as flow:
+        with pytest.raises(ConstructionSignal) as excinfo:
+            construct_node(flow, root)
+    assert excinfo.value is error
+
+
+def test_bare_result_container_is_opaque_and_creates_no_dependent_edge():
+    calls = []
+
+    @node
+    def leaf():
+        calls.append("leaf")
+        return 1
+
+    @node
+    def root():
+        return [leaf()]
+
+    with FlowExecutor(log=None) as flow:
+        graph = flow.construct(root())
+        run = flow.run(graph)
+
+    leaf_node = graph.find("leaf")
+    assert calls == []
+    assert run.result == [leaf_node._future]
+    assert graph._root._future.returned_dependency is None
+    assert leaf_node.dependents == ()
+    assert GraphNodes.outcome(graph._root).value == run.result
 
 
 def test_result_outside_body_resolution_and_guard_message():

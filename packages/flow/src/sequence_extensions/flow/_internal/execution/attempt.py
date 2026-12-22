@@ -23,7 +23,6 @@ class AttemptState:
         "started",
         "clock",
         "ended",
-        "clock_end",
         "worker",
         "args",
         "kwargs",
@@ -36,7 +35,6 @@ class AttemptState:
         self.started = Records.utcnow()
         self.clock = time.perf_counter()
         self.ended = None
-        self.clock_end = None
         self.worker = threading.current_thread().name
         self.args = args
         self.kwargs = kwargs
@@ -45,7 +43,6 @@ class AttemptState:
 
     def mark_ended(self):
         self.ended = Records.utcnow()
-        self.clock_end = time.perf_counter()
 
     @staticmethod
     def new_state(args, kwargs, states):
@@ -240,11 +237,13 @@ class AttemptRecords:
         )
 
     @staticmethod
-    def pending_node_record(ctx, node, state, *, status, value, error, ended, duration_ms):
+    def pending_node_record(
+        ctx, node, state, *, attempt, status, value, error, ended, duration_ms
+    ):
         return AttemptRecords.make_node_record(
             ctx,
             node,
-            attempt=state.attempt,
+            attempt=attempt,
             status=status,
             value=value,
             error=error,

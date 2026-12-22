@@ -15,7 +15,7 @@ from .config.options import (
 )
 from .execution.node_future import NodeFuture
 from .execution.session import OperationSession, ResolveSession, RunSession
-from .graph import FlowGraph, GraphNodes
+from .graph import FlowGraph
 from .occurrences import occurrence_of
 from .params import Params
 from .planning.binding import PlanBinding
@@ -106,7 +106,7 @@ class FlowExecutor:
             node_name=root.name,
         )
         ctx = operation.ctx
-        result = None
+        root._construct_return_refs = ()
         try:
             with Context.frame_scope():
                 with Context.execution_scope(
@@ -121,10 +121,11 @@ class FlowExecutor:
         except PlanError:
             raise
         except Exception:
-            result = None
-        refs = []
-        GraphNodes.flatten_nodes(result, refs)
-        root._return_refs = refs
+            pass
+        else:
+            returned = occurrence_of(result)
+            if returned is not None:
+                root._construct_return_refs = (returned,)
         FlowExecutor._validate_graph(graph)
         return graph
 
@@ -178,11 +179,9 @@ class FlowExecutor:
             )
             decoded = PlanDocument.decode_plan(document)
             root_args, root_kwargs = PlanBinding.root_inputs_from_plan(nf, decoded)
-            specs, layout, _bound = Params.build_root_specs(nf, root_args, root_kwargs)
-            root._specs = specs
+            root._specs = Params.build_root_specs(nf, root_args, root_kwargs)
             root._call_args = tuple(root_args)
             root._call_kwargs = dict(root_kwargs)
-            root._layout = layout
         else:
             decoded = None
             root_args, root_kwargs = root._call_args, root._call_kwargs

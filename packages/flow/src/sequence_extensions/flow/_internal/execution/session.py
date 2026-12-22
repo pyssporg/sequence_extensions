@@ -16,7 +16,6 @@ from ..recording.records import Records
 from ..recording.runlog import RunLog
 from ..run import Run
 from .finalize import Finalize
-from .outcome import ChildResult
 from .pass_engine import Pass
 
 try:
@@ -122,7 +121,6 @@ class ResolveSession(OperationSession):
             except BaseException:
                 future.clear_state()
                 raise
-            self._refresh_return_refs()
         finally:
             resolving.discard(node)
 
@@ -141,20 +139,6 @@ class ResolveSession(OperationSession):
             if isinstance(raw, (RecursiveFuture, concurrent.futures.Future)):
                 return True
         return False
-
-    def _refresh_return_refs(self):
-        for node in list(self.graph.nodes):
-            future = node._future
-            if future is None or not future.done() or future.cancelled():
-                continue
-            try:
-                raw = future.result()
-            except BaseException:
-                continue
-            raw = ChildResult.unwrap(raw)
-            refs = []
-            GraphNodes.flatten_nodes(raw, refs)
-            node._return_refs = GraphNodes.unique_node_list(refs)
 
     def _snapshot(self):
         out = {}

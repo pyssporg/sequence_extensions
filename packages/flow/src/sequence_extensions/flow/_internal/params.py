@@ -77,7 +77,6 @@ class Params:
         records = RecursiveFuture.describe_call(target, *args, **kwargs)
         parent_ids = Params.parent_param_value_ids()
         specs = []
-        bound_args = {}
         for item in records:
             if item["kind"] in _SKIP_KINDS:
                 continue
@@ -88,7 +87,6 @@ class Params:
             annotation = item["type"]
             if supplied:
                 value = item["value"]
-                bound_args[name] = value
                 occurrence = occurrence_of(value)
                 if occurrence is not None:
                     spec = ParamSpec(
@@ -141,28 +139,17 @@ class Params:
                     read_only=False,
                 )
             specs.append(spec)
-        positional_names = [
-            item["name"]
-            for item in sorted(
-                (record for record in records if record["positional_index"] is not None),
-                key=lambda record: record["positional_index"],
-            )
-        ]
-        layout = [
-            positional_names[i] if i < len(positional_names) else None
-            for i in range(len(args))
-        ]
-        return specs, layout, bound_args
+        return specs
 
     @staticmethod
     def build_root_specs(nf, args, kwargs):
-        specs, layout, bound_args = Params.build_param_specs(nf, args, kwargs)
+        specs = Params.build_param_specs(nf, args, kwargs)
         for spec in specs:
             if spec.dependency is None:
                 spec.settable = True
                 spec.read_only = False
                 spec.reason = None
-        return specs, layout, bound_args
+        return specs
 
     @staticmethod
     def _declared_policy(nf):
@@ -181,7 +168,7 @@ class Params:
 
     @staticmethod
     def resubmit(node, nf, args, kwargs, *, parent_attempt=None):
-        new_specs, layout, _bound = Params.build_param_specs(nf, args, kwargs)
+        new_specs = Params.build_param_specs(nf, args, kwargs)
         old_by_name = {spec.name: spec for spec in node._specs}
         merged = []
         for spec in new_specs:
@@ -201,7 +188,6 @@ class Params:
         node._specs = merged
         node._call_args = tuple(args)
         node._call_kwargs = dict(kwargs)
-        node._layout = layout
         node._function = nf
         if parent_attempt is not None:
             node._parent_attempt = parent_attempt

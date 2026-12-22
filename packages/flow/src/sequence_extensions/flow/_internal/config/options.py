@@ -5,7 +5,9 @@ from __future__ import annotations
 import inspect
 import math
 
-from ..policy import POLICY_KEYS, POLICY_RULES, policy_violation
+from sequence_extensions.futures import AttemptPolicy
+
+from ..policy import POLICY_DEFAULTS
 
 DEFAULT_LOG_DIR = "runs"
 DEFAULT_MAX_WORKERS = 16
@@ -62,32 +64,21 @@ class OptionChecks:
     def validate_node_policy(
         retries=UNSET, retry_delay_seconds=UNSET, timeout=UNSET, save_payloads=UNSET
     ) -> None:
-        values = {
-            "retries": retries,
-            "retry_delay_seconds": retry_delay_seconds,
-            "timeout": timeout,
-            "save_payloads": save_payloads,
-        }
-        for field in POLICY_KEYS:
-            value = values[field]
-            if value is UNSET:
-                continue
-            violation = policy_violation(field, value)
-            if violation is None:
-                continue
-            rule = POLICY_RULES[field]
-            if violation == "type":
-                policy_type = rule["type"]
-                if policy_type == "boolean":
-                    raise ValueError(f"{field} must be true or false, got {value!r}")
-                if policy_type == "integer":
-                    raise ValueError(f"{field} must be an integer, got {value!r}")
-                raise ValueError(f"{field} must be a number, got {value!r}")
-            if violation == "finite":
-                raise ValueError(f"{field} must be finite, got {value!r}")
-            if violation == "minimum":
-                raise ValueError(f"{field} must be >= {rule['minimum']}, got {value}")
-            raise ValueError(f"{field} must be > {rule['exclusive_minimum']}, got {value}")
+        try:
+            AttemptPolicy(
+                retries=POLICY_DEFAULTS["retries"] if retries is UNSET else retries,
+                retry_delay=(
+                    POLICY_DEFAULTS["retry_delay_seconds"]
+                    if retry_delay_seconds is UNSET
+                    else retry_delay_seconds
+                ),
+                timeout=POLICY_DEFAULTS["timeout"] if timeout is UNSET else timeout,
+            )
+        except ValueError as exc:
+            message = str(exc).replace("retry_delay", "retry_delay_seconds", 1)
+            raise ValueError(message) from exc
+        if save_payloads is not UNSET:
+            OptionChecks.check_bool(save_payloads, "save_payloads")
 
     @staticmethod
     def try_signature(fn):
@@ -95,18 +86,3 @@ class OptionChecks:
             return inspect.signature(fn)
         except (TypeError, ValueError):
             return None
-
-    @staticmethod
-    def signature_parameters(sig) -> list[tuple[str, inspect.Parameter, str]]:
-        out = []
-        for name, p in sig.parameters.items():
-            if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
-                continue
-            annotation = p.annotation
-            ann = (
-                getattr(annotation, "__name__", str(annotation))
-                if annotation is not inspect.Parameter.empty
-                else ""
-            )
-            out.append((name, p, ann))
-        return out

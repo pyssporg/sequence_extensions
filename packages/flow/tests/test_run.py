@@ -11,7 +11,7 @@ import pytest
 
 from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, Run, RunLog, gather, node
-from sequence_extensions.futures import RecursivePool
+from sequence_extensions.futures import CycleError, RecursivePool
 
 
 def _read_log(log_dir):
@@ -452,6 +452,42 @@ def test_rootless_evaluation_is_an_error_not_success(monkeypatch):
         with pytest.raises(RuntimeError, match="without a resolved root result") as excinfo:
             flow.run(graph)
     assert excinfo.value.run.status == "error"
+
+
+def test_returned_work_cycle_preserves_verdict_and_complete_records(tmp_path):
+    handles = {}
+
+    @node
+    def child():
+        return handles["root"]
+
+    @node
+    def root():
+        return child()
+
+    handle = root()
+    handles["root"] = handle
+    with FlowExecutor(max_workers=1, log=tmp_path) as flow:
+        graph = flow.construct(handle, expand=True)
+        with pytest.raises(CycleError) as excinfo:
+            flow.run(graph)
+
+    error = excinfo.value
+    assert type(error) is CycleError
+    run = error.run
+    assert run.status == "error" and run.result is None
+    assert run.error is error
+    records = graph.records
+    assert records == RunLog.records(run.log)
+    assert records[0]["record"] == "run_start"
+    assert records[-1]["record"] == "run_end"
+    assert records[-1]["status"] == "error"
+    assert records[-1]["error"]["type"] == "CycleError"
+    logical = [record for record in records if record["record"] == "node"]
+    assert {(record["node"], record["status"], record["reason"]) for record in logical} == {
+        ("root", "skipped", "pending at run end"),
+        ("child", "skipped", "pending at run end"),
+    }
 
 
 def test_fixed_clock_pins_identity_timing_order_and_bytes(tmp_path):

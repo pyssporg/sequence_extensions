@@ -10,7 +10,21 @@ from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 from sequence_extensions.flow._internal.execution.finalize import Finalize
 from sequence_extensions.flow._internal.execution.outcome import ResolvedOutcome
+from sequence_extensions.flow._internal.execution.pass_engine import Pass
 from sequence_extensions.flow._internal.execution.process import ChildResult
+
+
+def test_audit_outcome_has_no_unused_result_method():
+    outcome = ResolvedOutcome("ok", 1)
+    assert outcome.value == 1
+    assert not hasattr(outcome, "result")
+
+
+def test_pass_has_no_duplicate_final_error_cache():
+    ctx = SimpleNamespace()
+    pass_ = Pass(ctx, None, mode="run")
+    assert ctx.pass_obj is pass_
+    assert not hasattr(pass_, "final_errors")
 
 
 def test_failed_gather_dependency_cause_reaches_dependent_skip(tmp_path):
@@ -54,16 +68,15 @@ def test_dependency_error_for_node_walks_gathers_and_dedupes_dependents():
         graph = construct_node(flow, root)
         join_node = graph.find("join")
         boom_node = graph.find("boom")
-        pass_ = SimpleNamespace(final_errors={}, futures={})
+        pass_ = SimpleNamespace(futures={})
         assert Finalize.dependency_error_for_node(join_node, pass_) is None
 
-        error = ValueError("cause")
-        assert (
-            Finalize.dependency_error_for_node(
-                join_node, SimpleNamespace(final_errors={boom_node: error}, futures={})
-            )
-            is error
-        )
+        with pytest.raises(ValueError, match="upstream"):
+            flow.run(graph)
+        error = Finalize.dependency_error_for_node(join_node, pass_)
+        assert isinstance(error, ValueError)
+        assert str(error) == "upstream"
+        assert join_node._future.failure_origin.step is boom_node._future
 
 
 def test_dependency_error_for_node_reads_future_outcomes():
@@ -82,7 +95,7 @@ def test_dependency_error_for_node_reads_future_outcomes():
     with FlowExecutor(log=None) as flow:
         graph = construct_node(flow, root)
         leaf_node = graph.find("leaf")
-        pass_ = SimpleNamespace(final_errors={})
+        pass_ = SimpleNamespace()
         assert Finalize.dependency_error_for_node(leaf_node, pass_) is None
         with pytest.raises(ValueError, match="upstream"):
             flow.run(graph)
@@ -160,7 +173,7 @@ def test_returned_node_failure_cause_reaches_parent_record(tmp_path):
     assert records[-1]["failed_nodes"] == [["composite", "boom"]]
 
 
-def test_returned_dependency_error_reads_ref_future_outcomes():
+def test_returned_failure_uses_public_returned_dependency_and_origin():
     @node
     def boom():
         raise ValueError("returned outcome")
@@ -181,17 +194,20 @@ def test_returned_dependency_error_reads_ref_future_outcomes():
         graph = construct_node(flow, failing_root)
         with pytest.raises(ValueError, match="returned outcome"):
             flow.run(graph)
+        returned = graph._root._future.returned_dependency
+        assert returned is graph.find("boom")._future
+        assert returned.failure_origin.step is returned
         assert isinstance(
-            Finalize.returned_dependency_error(graph._root, SimpleNamespace(final_errors={})),
+            Finalize.dependency_error_for_node(graph._root, SimpleNamespace()),
             ValueError,
         )
 
         ok_graph = construct_node(flow, ok_root)
         flow.run(ok_graph)
+        returned_ok = ok_graph._root._future.returned_dependency
+        assert returned_ok is ok_graph.find("leaf")._future
         assert (
-            Finalize.returned_dependency_error(
-                ok_graph._root, SimpleNamespace(final_errors={})
-            )
+            Finalize.dependency_error_for_node(ok_graph._root, SimpleNamespace())
             is None
         )
 

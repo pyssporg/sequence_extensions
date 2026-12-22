@@ -102,7 +102,6 @@ class NodeResolver:
 
     @staticmethod
     def build_root_node(nf, args, kwargs):
-        specs, layout, _bound = Params.build_root_specs(nf, args, kwargs)
         root = FlowNode(
             None,
             name=nf.name,
@@ -110,10 +109,9 @@ class NodeResolver:
             instance=1,
             kind="node",
             function=nf,
-            specs=specs,
+            specs=Params.build_root_specs(nf, args, kwargs),
             args=args,
             kwargs=kwargs,
-            layout=layout,
             auto_resolve=bool(getattr(nf, "auto_resolve", False)),
             declared_policy=Params._declared_policy(nf),
         )
@@ -145,7 +143,6 @@ class NodeResolver:
             NodeFuture.sync(existing, ctx)
             return existing
 
-        specs, layout, _bound = Params.build_param_specs(nf, args, kwargs)
         node = FlowNode(
             graph,
             name=nf.name,
@@ -153,10 +150,9 @@ class NodeResolver:
             instance=instance,
             kind="node",
             function=nf,
-            specs=specs,
+            specs=Params.build_param_specs(nf, args, kwargs),
             args=args,
             kwargs=kwargs,
-            layout=layout,
             auto_resolve=bool(getattr(nf, "auto_resolve", False)),
             declared_policy=Params._declared_policy(nf),
         )
@@ -198,7 +194,6 @@ class NodeResolver:
             specs=[],
             args=(),
             kwargs={},
-            layout=(),
             auto_resolve=False,
         )
         node._gather_template = template
