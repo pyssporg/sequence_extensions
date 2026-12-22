@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 
 
@@ -21,10 +22,10 @@ def test_returned_future_settles_before_run_end(tmp_path):
 
     @node
     def composite():
-        return slow.submit()
+        return slow()
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
-        run = flow.run(flow.construct(composite))
+        run = flow.run(construct_node(flow, composite))
     assert run.result == 1
     records = RunLog.records(run.log)
     assert records[-1]["record"] == "run_end"
@@ -47,10 +48,10 @@ def test_fast_slow_and_gathered_nodes_are_all_logged(tmp_path):
 
     @node
     def root():
-        return gather([fast.submit(), slow.submit()])
+        return gather([fast(), slow()])
 
     with FlowExecutor(max_workers=2, log=tmp_path) as flow:
-        run = flow.run(flow.construct(root))
+        run = flow.run(construct_node(flow, root))
     assert run.result == [1, 2]
     nodes = {r["node"]: r["status"] for r in _node_records(run.log)}
     assert nodes == {"root": "ok", "fast": "ok", "slow": "ok"}
@@ -66,11 +67,11 @@ def test_dropped_submit_handle_is_not_executed_and_logs_no_node_record(tmp_path)
 
     @node
     def root():
-        dropped.submit()
+        dropped()
         return 2
 
     with FlowExecutor(max_workers=2, log=tmp_path) as flow:
-        run = flow.run(flow.construct(root))
+        run = flow.run(construct_node(flow, root))
     assert run.status == "ok" and run.result == 2
     assert calls == []
     assert [r["node"] for r in _node_records(run.log)] == ["root"]
@@ -88,10 +89,10 @@ def test_retried_attempts_are_all_recorded(tmp_path):
 
     @node
     def root():
-        return flaky.submit()
+        return flaky()
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
-        run = flow.run(flow.construct(root))
+        run = flow.run(construct_node(flow, root))
     records = [r for r in _node_records(run.log) if r["node"] == "flaky"]
     assert [(r["attempt"], r["status"]) for r in records] == [
         (1, "error"),
@@ -108,10 +109,10 @@ def test_graph_records_match_written_log(tmp_path):
 
     @node
     def root():
-        return leaf.submit()
+        return leaf()
 
     with FlowExecutor(log=tmp_path) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         run = flow.run(graph)
     assert graph.records == RunLog.records(run.log)
 
@@ -124,11 +125,11 @@ def test_child_own_timeout_propagates_timeout_error_to_parent(tmp_path):
 
     @node
     def root():
-        return slow.submit()
+        return slow()
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
         with pytest.raises(TimeoutError):
-            flow.run(flow.construct(root))
+            flow.run(construct_node(flow, root))
     records = RunLog.records(next(tmp_path.glob("*.jsonl")))
     node_records = [r for r in records if r["record"] == "node"]
     root_rec = next(r for r in node_records if r["node"] == "root")
@@ -150,10 +151,10 @@ def test_parent_timeout_does_not_bound_returned_child(tmp_path):
 
     @node(timeout=0.05)
     def root():
-        return slow.submit()
+        return slow()
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
-        run = flow.run(flow.construct(root))
+        run = flow.run(construct_node(flow, root))
     assert run.status == "ok" and run.result == 1
     statuses = {r["node"]: r["status"] for r in _node_records(run.log)}
     assert statuses == {"root": "ok", "slow": "ok"}

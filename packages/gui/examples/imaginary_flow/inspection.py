@@ -25,10 +25,13 @@ def selective_expansion(
     flow = FlowExecutor(max_workers=workers, log=None)
     try:
         graph = flow.construct(
-            inspect_pipeline,
-            raw_path=raw_path,
-            out_dir=out_dir,
-            simulations=simulations,
+            flow.lazy_root(
+                inspect_pipeline,
+                raw_path=raw_path,
+                out_dir=out_dir,
+                simulations=simulations,
+            ),
+            expand=True,
         )
         root = graph.find("inspect_pipeline")
         initial_nodes = [node.name for node in graph.nodes if node is not root]
@@ -58,10 +61,13 @@ def override_and_resolve(
     flow = FlowExecutor(max_workers=workers, log=None)
     try:
         graph = flow.construct(
-            inspect_pipeline,
-            raw_path=raw_path,
-            out_dir=out_dir,
-            simulations=simulations,
+            flow.lazy_root(
+                inspect_pipeline,
+                raw_path=raw_path,
+                out_dir=out_dir,
+                simulations=simulations,
+            ),
+            expand=True,
         )
         expand = graph.find("expand_branches")
         flow.resolve(graph)

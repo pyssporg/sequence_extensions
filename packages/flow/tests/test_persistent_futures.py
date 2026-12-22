@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 from sequence_extensions.flow._internal.config.context import Context
 from sequence_extensions.flow._internal.execution.attempt import AttemptExecution
@@ -16,7 +17,7 @@ def _process_leaf():
 
 @node
 def _process_root():
-    return _process_leaf.submit()
+    return _process_leaf()
 
 
 def test_each_occurrence_owns_reused_persistent_future_and_identity():
@@ -31,11 +32,11 @@ def test_each_occurrence_owns_reused_persistent_future_and_identity():
 
     @node
     def root():
-        first = leaf.submit(1)
+        first = leaf(1)
         return gather([first])
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         nodes = list(graph.nodes)
         futures = {item: item._future for item in nodes}
         identities = {item: item.identity_key() for item in nodes}
@@ -72,10 +73,10 @@ def test_run_clears_persistent_future_outcome_and_recomputes():
 
     @node
     def campaign():
-        return tick.submit()
+        return tick()
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(campaign)
+        graph = construct_node(flow, campaign)
         tick_node = graph.find("tick")
         future = tick_node._future
         assert flow.run(graph).result == 1
@@ -92,10 +93,10 @@ def test_policy_override_reuses_the_same_future_and_process_stays_put():
 
     @node
     def root():
-        return leaf.submit()
+        return leaf()
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         leaf_node = graph.find("leaf")
         initial = leaf_node._future
         assert flow.run(graph).result == 5
@@ -112,7 +113,7 @@ def test_policy_override_reuses_the_same_future_and_process_stays_put():
         assert leaf_node._future is initial
 
     with FlowExecutor(process_workers=1, log=None) as flow:
-        graph = flow.construct(_process_root)
+        graph = construct_node(flow, _process_root)
         process_leaf = graph.find("_process_leaf")
         process_initial = process_leaf._future
         assert flow.run(graph).result == 5
@@ -130,11 +131,11 @@ def test_gather_is_a_normal_future_backed_node(tmp_path):
 
     @node
     def root():
-        first = leaf.submit(1)
-        return gather({"pair": (first, leaf.submit(2)), "dup": [first, first]})
+        first = leaf(1)
+        return gather({"pair": (first, leaf(2)), "dup": [first, first]})
 
     with FlowExecutor(log=tmp_path) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         plan = flow.export_plan(graph)
         gather_node = next(item for item in graph.nodes if item._kind == "gather")
         future = gather_node._future
@@ -163,13 +164,13 @@ def test_gather_returns_future_handle_for_its_occurrence():
 
     @node
     def root():
-        handle = gather([leaf.submit(1), leaf.submit(2)])
+        handle = gather([leaf(1), leaf(2)])
         assert isinstance(handle, RecursiveFuture)
         handles.append(handle)
         return handle
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         gather_node = next(item for item in graph.nodes if item._kind == "gather")
         assert handles and handles[0] is gather_node._future
         assert occurrence_of(handles[0]) is gather_node

@@ -28,7 +28,7 @@ needs a network, simulator, or service.
 ## Ordered tour
 
 1. **`overview.py` — IMP-040 graph/executor overview.** `overview()` constructs
-   the shared campaign graph (`construct(..., plan=None)`), resolves the
+   the shared campaign graph (`lazy_root` then `construct(..., expand=True)`), resolves the
    `auto_resolve` frontier, finds `train`, resolves one node transiently, marks
    it with `enable_auto_resolve`, overrides its `epochs` parameter, resolves again,
    exports `inspection-plan.json`, and runs the graph. Returns the plan schema
@@ -45,7 +45,7 @@ needs a network, simulator, or service.
    `export_inspection_and_values()` compares the value-free inspection export
    with `values=True`, before and after overriding `expand.limit`;
    `save_and_load_plan()` exports a plan to `<out>/planning/inspection-plan.json`,
-   reloads it with `construct(..., plan=path)`, resolves it, and runs it;
+   reloads it with `lazy_root(..., plan=path)` and `construct(..., plan=path)`, resolves it, and runs it;
    `plan_validation_refusal()` shows the schema refusal for `flow-plan/2`;
    `read_only_param_refusal()` shows the override refusal for a code-bound
    parameter.

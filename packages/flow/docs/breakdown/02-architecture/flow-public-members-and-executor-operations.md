@@ -21,8 +21,7 @@ The public types and operations sit over the futures library; the six-name surfa
 
 - `@node` wraps a function with policy (`retries`, `retry_delay_seconds`, `timeout`, `save_payloads`, `auto_resolve`, `name`);
   calling it returns a fresh lazy `RecursiveFuture` handle and never executes the body or returns a value. Outside a graph the
-  handle is a detached root; inside an active graph it registers and returns one occurrence. `.submit()` is a compatibility
-  alias that requires an active graph, returns that occurrence's lazy future, and does not schedule work. A node body returns
+  handle is a detached root; inside an active graph it registers and returns one occurrence. A node body returns
   its raw result; returned futures must be direct or explicit `gather(...)`/futures `unpack(iterable)`, and bare containers are
   opaque and not followed.
 - `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier;
@@ -41,18 +40,19 @@ The public types and operations sit over the futures library; the six-name surfa
   transient outcome from its persistent future (returned futures followed through `future.result()`, containers opaque), its
   failure origin supplies skip causes, no result hook or outcome store exists, and a cancellation watcher cancels occurrence
   futures and the evaluation.
-- `construct(node, *args, plan=None, **kwargs)` returns a validated graph. A lazy future-handle root takes no extra args and
-  yields a root-only graph when `auto_resolve=False` and expands the root body when `auto_resolve=True`; a bare `@node`
-  function called with arguments remains the compatibility path that expands the root body. With `plan=`, it loads and validates
-  a `flow-plan/3` document, binds root inputs, applies scope and settings, and syncs futures via `NodeFuture.sync`. It validates
-  the declared graph with the public `validate` helper and occurrence `argument_deps()` before returning. `resolve(graph,
+- `lazy_root(node, *args, plan=None, **kwargs)` returns a detached lazy root handle; with `plan=` it takes no extra arguments,
+  loads and validates the `flow-plan/3` document, and binds root inputs from it. `construct(handle, plan=None, expand=False)`
+  accepts only a detached lazy root handle, yields a root-only graph when the root's `auto_resolve=False` and `expand=False`,
+  and expands the root body when `auto_resolve=True` or `expand=True`. With `plan=`, it loads and validates the document, binds
+  root inputs, applies scope and settings, and syncs futures via `NodeFuture.sync`. It validates the declared graph with the
+  public `validate` helper and occurrence `argument_deps()` before returning. `resolve(graph,
   node=None)` validates the graph and evaluates the `auto_resolve` frontier or target lazily via direct `RecursiveFuture.run()`
   on occurrence futures after resolving argument dependencies, falling back to one `RecursivePool.submit(future)` evaluation
   when a dependency's raw result is a returned future so futures resolves that dependency's returned work; the target's own
   returned work stays pending. It returns a provisional snapshot dict mapping resolved `FlowNode` occurrences to values derived
   from graph futures outcomes (explicit target: all complete nodes; frontier: nodes whose raw result has no returned references),
   stores nothing on nodes, writes no log, and has no resolve-result envelope. `enable_auto_resolve` marks one node; `override`/`reset_overrides`
-  target a future handle, uniquely matching `@node` function, or root and sync the occurrence future (futures invalidation; graph
+  target a future handle, `FlowNode`, or root and sync the occurrence future (futures invalidation; graph
   rebuild/prune metadata for dynamic descendants); `export_plan` writes or returns
   the document; `run(graph, *, cancel=None)` validates the graph, evaluates lazily as bodies register child handles, runs only returned/argument/gather-reachable work, ignores
   `auto_resolve`, clears each occurrence's persistent-future state, and writes a complete log. A declared cycle raises `CycleError` before execution.

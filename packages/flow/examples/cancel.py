@@ -27,12 +27,12 @@ def after(value: str) -> str:
 
 @node
 def cancel_demo(started: threading.Event, release: threading.Event) -> dict:
-    gate = gated.submit(started, release)
+    gate = gated(started, release)
     return gather(
         {
-            "after": after.submit(gate),
+            "after": after(gate),
             "gate": gate,
-            "pending": pending.submit(),
+            "pending": pending(),
         }
     )
 
@@ -44,7 +44,7 @@ def cancel_run(out_dir: Path, *, workers: int = 1) -> dict:
     release = threading.Event()
     stop = threading.Event()
     with FlowExecutor(max_workers=workers, log=out_dir / "runs") as flow:
-        graph = flow.construct(cancel_demo, started, release)
+        graph = flow.construct(flow.lazy_root(cancel_demo, started, release), expand=True)
         holder = {}
 
         def target():

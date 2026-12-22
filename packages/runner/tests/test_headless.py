@@ -557,11 +557,11 @@ def prepare(case):
 
 @node(auto_resolve=True)
 def expand(limit):
-    return unpack([prepare.submit(f"c{i}") for i in range(limit)])
+    return unpack([prepare(f"c{i}") for i in range(limit)])
 
 @node
 def campaign(limit):
-    return expand.submit(limit)
+    return expand(limit)
 """
 
 CHOSEN_FLOW = """\
@@ -574,7 +574,7 @@ def leaf(value):
 
 @node
 def campaign():
-    return unpack([leaf.submit(1), leaf.submit(2)])
+    return unpack([leaf(1), leaf(2)])
 """
 
 DESCENDANT_FLOW = """\
@@ -587,11 +587,11 @@ def leaf(value, factor=1):
 
 @node
 def expand():
-    return unpack([leaf.submit(1), leaf.submit(2)])
+    return unpack([leaf(1), leaf(2)])
 
 @node
 def campaign():
-    return expand.submit()
+    return expand()
 """
 
 

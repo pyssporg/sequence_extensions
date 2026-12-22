@@ -76,9 +76,9 @@ def count_cases(cases_dir: Path) -> int:
 def campaign(cases_dir: Path, out_dir: Path, tolerance: float = 0.75) -> dict:
     case_count = count_cases(cases_dir)
     cases = sorted(cases_dir.glob("*.csv"))
-    sims = [simulate.submit(case, out_dir) for case in cases]
-    evaluations = [evaluate.submit(sim, tolerance) for sim in sims]
-    return summarize.submit(gather({"evaluations": evaluations, "cases": case_count}))
+    sims = [simulate(case, out_dir) for case in cases]
+    evaluations = [evaluate(sim, tolerance) for sim in sims]
+    return summarize(gather({"evaluations": evaluations, "cases": case_count}))
 
 
 def run_campaign(
@@ -96,7 +96,9 @@ def run_campaign(
         for marker in markers.iterdir():
             marker.unlink()
     with FlowExecutor(max_workers=workers, log=out_dir / "runs") as flow:
-        graph = flow.construct(campaign, cases_dir, out_dir, tolerance)
+        graph = flow.construct(
+            flow.lazy_root(campaign, cases_dir, out_dir, tolerance), expand=True
+        )
         run = flow.run(graph)
     summary = RunLog.summarize(run.log)
     retried = RunLog.filter(run.log, record="node", node="simulate", status="error")

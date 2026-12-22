@@ -7,14 +7,13 @@ import functools
 
 from sequence_extensions.futures import RecursiveFuture
 
-from .containers import walk_containers
 from .execution.outcome import ChildResult, ResolvedOutcome
 from .node_policy import NodePolicy
 from .occurrences import occurrence_of
 
 
 class GraphNodes:
-    """Graph-node collection, deduplication, and reference substitution."""
+    """Graph-node collection and deduplication."""
 
     @staticmethod
     def flatten_nodes(value, out, seen=None, depth=0):
@@ -109,38 +108,12 @@ class GraphNodes:
         return ResolvedOutcome("ok", value, None, None)
 
     @staticmethod
-    def resolved_value(node, visiting=None, cache=None):
+    def resolved_value(node, visiting=None):
         """Return ``(value, complete)`` for one node from its future result."""
         resolved = GraphNodes.outcome(node, visiting)
         if resolved is not None and resolved.status == "ok":
             return ChildResult.unwrap(resolved.value), True
         return None, False
-
-    @staticmethod
-    def substitute_refs(value, resolver):
-        refs = []
-        complete = True
-
-        def leaf(item):
-            nonlocal complete
-            node = occurrence_of(item)
-            if node is not None:
-                refs.append(node)
-                resolved, done = resolver(node)
-                if done:
-                    return resolved
-                complete = False
-                return None
-            return item
-
-        resolved = walk_containers(
-            value,
-            leaf=leaf,
-            is_leaf=lambda item: occurrence_of(item) is not None,
-            mapping_types=(dict,),
-            set_fallback=True,
-        )
-        return resolved, complete, GraphNodes.unique_node_list(refs)
 
 
 class FlowNode:
@@ -260,9 +233,6 @@ class FlowNode:
     def identity_key(self):
         return (self._name, self._path, self._instance)
 
-    def effective_policy(self):
-        return NodePolicy.effective(self)
-
     def _configure_initial_future(self, *, process=False):
         from .execution.node_future import NodeFuture
 
@@ -370,22 +340,20 @@ class FlowGraph:
 
     @property
     def has_unresolved_nodes(self):
-        cache = {}
         return any(
-            not GraphNodes.resolved_value(node, cache=cache)[1] for node in self.nodes
+            not GraphNodes.resolved_value(node)[1] for node in self.nodes
         )
 
     @property
     def blocked_frontier(self):
-        cache = {}
         out = []
         for node in self.nodes:
-            if GraphNodes.resolved_value(node, cache=cache)[1]:
+            if GraphNodes.resolved_value(node)[1]:
                 continue
             missing = tuple(
                 dep
                 for dep in node.argument_deps()
-                if not GraphNodes.resolved_value(dep, cache=cache)[1]
+                if not GraphNodes.resolved_value(dep)[1]
             )
             if missing:
                 out.append((node, missing))
@@ -413,15 +381,6 @@ class FlowGraph:
             if node.graph is not self and node not in self.nodes:
                 raise ValueError("target node does not belong to this graph")
             return node
-        if getattr(target, "is_node_function", False):
-            matches = [node for node in self.nodes if node._function is target]
-            if not matches:
-                matches = [node for node in self.nodes if node.name == target.name]
-            if len(matches) != 1:
-                raise ValueError(
-                    f"node {target.name!r} is ambiguous; use graph.find(...) to select one"
-                )
-            return matches[0]
         if isinstance(target, str):
             raise ValueError(
                 "a bare name is not a target; use graph.find(name, ...) to select a node"

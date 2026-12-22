@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 
 #: case name -> csv value; score = value / 100
@@ -95,9 +96,9 @@ def aggregate(evaluations: list) -> dict:
 @node
 def campaign(cases_dir: Path, tolerance: float = TOLERANCE) -> dict:
     cases = discover(cases_dir)  # sequential
-    sims = [simulate.submit(c) for c in cases]  # concurrent map
-    evals = [evaluate.submit(s, tolerance=tolerance) for s in sims]  # edges
-    return aggregate.submit(gather(evals))  # fan-in, no .result() wait
+    sims = [simulate(c) for c in cases]  # concurrent map
+    evals = [evaluate(s, tolerance=tolerance) for s in sims]  # edges
+    return aggregate(gather(evals))  # fan-in, no .result() wait
 
 
 # ---------------------------------------------------------------- #
@@ -110,7 +111,7 @@ def test_campaign_verdict_and_audit_log(tmp_path):
 
     t0 = time.perf_counter()
     with FlowExecutor(max_workers=16, log=tmp_path / "logs", name="campaign") as flow:
-        run = flow.run(flow.construct(campaign, cases_dir))
+        run = flow.run(construct_node(flow, campaign, cases_dir))
     verdict = run.result
     wall = time.perf_counter() - t0
 

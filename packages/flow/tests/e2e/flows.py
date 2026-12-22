@@ -90,9 +90,9 @@ def verdict(eval_paths: list[Path], out_dir: Path) -> Path:
 def campaign(cases_dir: Path, tolerance: float, out_dir: Path) -> Path:
     """Fan-out over the cases, dependency edges into evaluate, one verdict."""
     cases = sorted(cases_dir.glob("*.csv"))
-    sims = [simulate.submit(c, out_dir) for c in cases]
-    evals = [evaluate.submit(s, tolerance, out_dir) for s in sims]
-    return verdict.submit(gather(evals), out_dir)
+    sims = [simulate(c, out_dir) for c in cases]
+    evals = [evaluate(s, tolerance, out_dir) for s in sims]
+    return verdict(gather(evals), out_dir)
 
 
 # ---------------------------------------------------------------- #
@@ -125,6 +125,6 @@ def failing_campaign(cases_dir: Path, out_dir: Path) -> Path:
     cancellations).  Returning the gathered futures is what defers the
     raise until the whole fan-out has settled."""
     cases = sorted(cases_dir.glob("*.csv"))
-    validated = [validate.submit(c) for c in cases]
-    transformed = [transform.submit(v, out_dir) for v in validated]
+    validated = [validate(c) for c in cases]
+    transformed = [transform(v, out_dir) for v in validated]
     return gather(transformed)

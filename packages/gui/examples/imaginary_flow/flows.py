@@ -109,9 +109,9 @@ def postprocess(sim_path: Path, threshold: float = 0.1) -> dict:
 
 def _submit_branches(prepare, simulate_node, postprocess_node, raw_path, out_dir, simulations):
     """Submit the prepare -> simulate/postprocess branches -> gather graph."""
-    prepared = prepare.submit(Path(raw_path), Path(out_dir))
-    simulated = [simulate_node.submit(prepared, run=run) for run in range(simulations)]
-    reports = [postprocess_node.submit(sim_path) for sim_path in simulated]
+    prepared = prepare(Path(raw_path), Path(out_dir))
+    simulated = [simulate_node(prepared, run=run) for run in range(simulations)]
+    reports = [postprocess_node(sim_path) for sim_path in simulated]
     return gather(reports)
 
 
@@ -146,4 +146,4 @@ def inspect_pipeline(
     simulations: int = 2,
 ) -> list[dict]:
     """Expose the auto-resolving branch frontier without expanding it yet."""
-    return expand_branches.submit(raw_path, out_dir, simulations)
+    return expand_branches(raw_path, out_dir, simulations)

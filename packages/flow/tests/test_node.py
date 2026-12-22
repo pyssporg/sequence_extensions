@@ -1,4 +1,4 @@
-"""@node decoration, policy, direct calls, submit, and attempt options."""
+"""@node decoration, policy, direct calls, and attempt options."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, gather, node
 from sequence_extensions.flow._internal.occurrences import occurrence_of
 from sequence_extensions.futures import RecursiveFuture
@@ -154,28 +155,23 @@ def test_node_timeout_and_retry_budget():
     assert attempts["n"] == 3
 
 
-def test_submit_requires_active_graph_and_returns_future_handle():
-    @node
-    def f():
-        return 1
-
-    with pytest.raises(RuntimeError, match="active flow graph"):
-        f.submit()
-
+def test_plain_call_inside_body_returns_future_handle():
     @node(name="unit")
     def unit():
         return 1
 
+    assert not hasattr(unit, "submit")
+
     @node
     def campaign():
-        n = unit.submit()
+        n = unit()
         assert isinstance(n, RecursiveFuture)
         assert n.name == "unit"
         assert occurrence_of(n).path == ("campaign", "unit")
         return n
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(campaign)
+        graph = construct_node(flow, campaign)
         assert graph.find("unit").path == ("campaign", "unit")
         run = flow.run(graph)
     assert run.result == 1
@@ -197,10 +193,10 @@ def test_node_can_return_plain_future_and_future_argument_becomes_dependency(tmp
 
     @node
     def campaign():
-        return gather([external.submit(), leaf.submit()])
+        return gather([external(), leaf()])
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
-        run = flow.run(flow.construct(campaign))
+        run = flow.run(construct_node(flow, campaign))
     assert run.result == [5, "leaf"]
     from sequence_extensions.flow import RunLog
 
@@ -215,11 +211,11 @@ def test_node_can_return_plain_future_and_future_argument_becomes_dependency(tmp
 
     @node
     def dep_root():
-        a = leaf.submit()
-        return add.submit(a, "2")
+        a = leaf()
+        return add(a, "2")
 
     with FlowExecutor(log=None) as flow:
-        assert flow.run(flow.construct(dep_root)).result == "leaf2"
+        assert flow.run(construct_node(flow, dep_root)).result == "leaf2"
 
 
 def test_call_inside_run_registers_lazy_child_and_logs(tmp_path):
@@ -232,7 +228,7 @@ def test_call_inside_run_registers_lazy_child_and_logs(tmp_path):
         return inline(x)
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
-        run = flow.run(flow.construct(campaign, 3))
+        run = flow.run(construct_node(flow, campaign, 3))
     assert run.result == 6
     from sequence_extensions.flow import RunLog
 
@@ -254,7 +250,7 @@ def test_returned_lazy_child_timeout_logs_a_complete_record(tmp_path):
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
         with pytest.raises(TimeoutError):
-            flow.run(flow.construct(campaign))
+            flow.run(construct_node(flow, campaign))
     from sequence_extensions.flow import RunLog
 
     log_path = next(tmp_path.glob("*.jsonl"))
@@ -272,7 +268,7 @@ def test_blocking_on_future_inside_body_raises_guard(tmp_path):
 
     @node
     def fanout():
-        return gather([leaf.submit(1)])
+        return gather([leaf(1)])
 
     @node
     def outer():
@@ -280,11 +276,11 @@ def test_blocking_on_future_inside_body_raises_guard(tmp_path):
 
     @node
     def root():
-        return outer.submit()
+        return outer()
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
         with pytest.raises(RuntimeError, match="incomplete future inside a node body"):
-            flow.run(flow.construct(root))
+            flow.run(construct_node(flow, root))
 
 
 def test_iterating_a_node_handle_inside_a_body_raises(tmp_path):
@@ -294,15 +290,15 @@ def test_iterating_a_node_handle_inside_a_body_raises(tmp_path):
 
     @node
     def outer():
-        return list(leaf.submit(1))
+        return list(leaf(1))
 
     @node
     def root():
-        return outer.submit()
+        return outer()
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
         with pytest.raises(TypeError, match="not iterable"):
-            flow.run(flow.construct(root))
+            flow.run(construct_node(flow, root))
 
 
 def test_pickle_roundtrips_policy_values():

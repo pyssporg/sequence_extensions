@@ -58,23 +58,23 @@ def consume(value: int) -> int:
 
 @node
 def retry_root(counter: Path) -> int:
-    return flaky.submit(counter)
+    return flaky(counter)
 
 
 @node
 def defaults_root(counter: Path) -> int:
-    return defaulted.submit(counter)
+    return defaulted(counter)
 
 
 @node
 def timeout_root() -> str:
-    return too_slow.submit()
+    return too_slow()
 
 
 @node
 def failing_root() -> list:
-    bad = explode.submit()
-    return gather([consume.submit(bad)])
+    bad = explode()
+    return gather([consume(bad)])
 
 
 def retry_example(out_dir: Path, *, workers: int = 1) -> dict:
@@ -84,7 +84,7 @@ def retry_example(out_dir: Path, *, workers: int = 1) -> dict:
     counter = out_dir / "retry-counter"
     counter.write_text("0", encoding="utf-8")
     with FlowExecutor(max_workers=workers, log=out_dir / "retry") as flow:
-        run = flow.run(flow.construct(retry_root, counter))
+        run = flow.run(flow.construct(flow.lazy_root(retry_root, counter), expand=True))
     return {
         "log": str(run.log),
         "policy": _policy_record(run.log, "flaky"),
@@ -100,7 +100,7 @@ def policy_override_example(out_dir: Path, *, workers: int = 1) -> dict:
     counter = out_dir / "defaults-counter"
     counter.write_text("0", encoding="utf-8")
     with FlowExecutor(max_workers=workers, log=out_dir / "defaults") as flow:
-        graph = flow.construct(defaults_root, counter)
+        graph = flow.construct(flow.lazy_root(defaults_root, counter), expand=True)
         flow.override(
             graph,
             graph.find("defaulted"),
@@ -120,7 +120,7 @@ def timeout_example(out_dir: Path, *, workers: int = 1) -> dict:
     out_dir = Path(out_dir)
     with FlowExecutor(max_workers=workers, log=out_dir / "timeout") as flow:
         try:
-            flow.run(flow.construct(timeout_root))
+            flow.run(flow.construct(flow.lazy_root(timeout_root), expand=True))
         except TimeoutError as exc:
             run = getattr(exc, "run", None)
             return {
@@ -137,7 +137,7 @@ def failure_example(out_dir: Path, *, workers: int = 1) -> dict:
     out_dir = Path(out_dir)
     with FlowExecutor(max_workers=workers, log=out_dir / "failure") as flow:
         try:
-            flow.run(flow.construct(failing_root))
+            flow.run(flow.construct(flow.lazy_root(failing_root), expand=True))
         except ValueError as exc:
             run = exc.run
             skipped = RunLog.filter(run.log, record="node", status="skipped")

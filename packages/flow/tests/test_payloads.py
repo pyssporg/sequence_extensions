@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 
 
@@ -26,7 +27,7 @@ def _process_payload(x):
 
 @node
 def _process_root():
-    return _process_payload.submit(21)
+    return _process_payload(21)
 
 
 def test_node_save_payloads_defaults_sources_and_validation(tmp_path):
@@ -43,10 +44,10 @@ def test_node_save_payloads_defaults_sources_and_validation(tmp_path):
 
     @node
     def root():
-        return gather([plain.submit(), saving.submit()])
+        return gather([plain(), saving()])
 
     with FlowExecutor(log=tmp_path) as flow:
-        run = flow.run(flow.construct(root))
+        run = flow.run(construct_node(flow, root))
     records = {record["node"]: record for record in _node_records(run.log)}
     assert records["plain"]["policy"]["save_payloads"] is False
     assert records["plain"]["policy"]["source"]["save_payloads"] == "builtin"
@@ -63,10 +64,10 @@ def test_override_and_plan_export_include_save_payloads(tmp_path):
 
     @node
     def root():
-        return leaf.submit(3)
+        return leaf(3)
 
     with FlowExecutor(log=tmp_path) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         assert graph.find("leaf").policy["save_payloads"] is False
         with pytest.raises(ValueError, match="save_payloads"):
             flow.override(graph, graph.find("leaf"), policy={"save_payloads": "yes"})
@@ -93,14 +94,14 @@ def test_old_plan_without_save_payloads_falls_through_precedence(tmp_path):
 
     @node
     def root():
-        return gather([declared.submit(), defaulted.submit()])
+        return gather([declared(), defaulted()])
 
     with FlowExecutor(log=tmp_path) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         plan = flow.export_plan(graph)
         for entry in plan["nodes"]:
             entry["policy"].pop("save_payloads", None)
-        loaded = flow.construct(root, plan=plan)
+        loaded = construct_node(flow, root, plan=plan)
         assert loaded.find("declared").policy["save_payloads"] is True
         assert loaded.find("defaulted").policy["save_payloads"] is False
         run = flow.run(loaded)
@@ -120,14 +121,14 @@ def test_plan_save_payloads_resolves_with_plan_source(tmp_path):
 
     @node
     def root():
-        return leaf.submit()
+        return leaf()
 
     with FlowExecutor(log=tmp_path) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         plan = flow.export_plan(graph)
         leaf_entry = next(entry for entry in plan["nodes"] if entry["name"] == "leaf")
         leaf_entry["policy"]["save_payloads"] = True
-        loaded = flow.construct(root, plan=plan)
+        loaded = construct_node(flow, root, plan=plan)
         run = flow.run(loaded)
     record = next(record for record in _node_records(run.log) if record["node"] == "leaf")
     assert record["policy"]["save_payloads"] is True
@@ -142,10 +143,10 @@ def test_sidecar_content_ref_hash_naming_and_graph_record(tmp_path):
 
     @node
     def root():
-        return compute.submit(5, scale=3)
+        return compute(5, scale=3)
 
     with FlowExecutor(log=tmp_path) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         run = flow.run(graph)
     log_path = Path(run.log)
     record = next(record for record in _node_records(log_path) if record["node"] == "compute")
@@ -178,10 +179,10 @@ def test_non_save_node_has_no_payload_or_sidecar(tmp_path):
 
     @node
     def root():
-        return plain.submit()
+        return plain()
 
     with FlowExecutor(log=tmp_path) as flow:
-        run = flow.run(flow.construct(root))
+        run = flow.run(construct_node(flow, root))
     assert all("payload" not in record for record in _node_records(run.log))
     assert not (tmp_path / f"{run.run_id}.payloads").exists()
 
@@ -200,10 +201,10 @@ def test_retries_get_distinct_sidecars(tmp_path):
 
     @node
     def root():
-        return flaky.submit(counter)
+        return flaky(counter)
 
     with FlowExecutor(log=tmp_path) as flow:
-        run = flow.run(flow.construct(root))
+        run = flow.run(construct_node(flow, root))
     records = [record for record in _node_records(run.log) if record["node"] == "flaky"]
     assert [record["attempt"] for record in records] == [1, 2, 3]
     paths = [record["payload"]["path"] for record in records]
@@ -230,11 +231,11 @@ def test_skipped_node_has_no_policy_or_payload(tmp_path):
 
     @node
     def root():
-        return downstream.submit(boom.submit())
+        return downstream(boom())
 
     with FlowExecutor(log=tmp_path) as flow:
         with pytest.raises(ValueError, match="upstream failed"):
-            flow.run(flow.construct(root))
+            flow.run(construct_node(flow, root))
     log_path = next(tmp_path.glob("*.jsonl"))
     skipped = next(
         record for record in _node_records(log_path) if record["node"] == "downstream"
@@ -252,10 +253,10 @@ def test_summary_sidecar_uses_projected_log_values(tmp_path):
 
     @node
     def root():
-        return bulky.submit(list(range(20)))
+        return bulky(list(range(20)))
 
     with FlowExecutor(log=tmp_path, summary=True) as flow:
-        run = flow.run(flow.construct(root))
+        run = flow.run(construct_node(flow, root))
     record = next(record for record in _node_records(run.log) if record["node"] == "bulky")
     assert record["args"] == [{"type": "list", "len": 20}]
     assert record["result"] == {"type": "list", "len": 20}
@@ -269,7 +270,7 @@ def test_summary_sidecar_uses_projected_log_values(tmp_path):
 
 def test_process_mode_capture(tmp_path):
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
-        graph = flow.construct(_process_root)
+        graph = construct_node(flow, _process_root)
         run = flow.run(graph)
     record = next(
         record for record in _node_records(run.log) if record["node"] == "_process_payload"
@@ -298,7 +299,7 @@ def test_fixed_clock_sidecars_deterministic_and_stale_cleared(tmp_path):
 
     @node
     def root():
-        return gather([leaf.submit(1), leaf.submit(2)])
+        return gather([leaf(1), leaf(2)])
 
     log_dir = tmp_path / "logs"
     sidecar_dir = log_dir / "root-fixed.payloads"
@@ -308,7 +309,7 @@ def test_fixed_clock_sidecars_deterministic_and_stale_cleared(tmp_path):
 
     def run_once():
         with FlowExecutor(log=log_dir, fixed_clock=True) as flow:
-            flow.run(flow.construct(root))
+            flow.run(construct_node(flow, root))
         log_path = log_dir / "root-fixed.jsonl"
         records = [
             record for record in _node_records(log_path) if record["node"] == "leaf"
@@ -338,11 +339,11 @@ def test_save_payloads_with_disabled_log_fails_loudly(log):
 
     @node
     def root():
-        return leaf.submit()
+        return leaf()
 
     with FlowExecutor(log=log) as flow:
         with pytest.raises(RuntimeError, match="save_payloads"):
-            flow.run(flow.construct(root))
+            flow.run(construct_node(flow, root))
 
 
 def test_direct_call_save_payloads_with_disabled_log_fails():
@@ -356,10 +357,10 @@ def test_direct_call_save_payloads_with_disabled_log_fails():
 
     with FlowExecutor(log=None) as flow:
         with pytest.raises(RuntimeError, match="save_payloads"):
-            flow.run(flow.construct(root))
+            flow.run(construct_node(flow, root))
 
 
 def test_process_mode_disabled_log_fails_in_parent():
     with FlowExecutor(process_workers=1, log=None) as flow:
         with pytest.raises(RuntimeError, match="save_payloads"):
-            flow.run(flow.construct(_process_root))
+            flow.run(construct_node(flow, _process_root))

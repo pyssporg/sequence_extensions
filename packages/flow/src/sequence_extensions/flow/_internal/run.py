@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-RunStatus = Literal["ok", "error", "timeout", "cancelled"]
+RunStatus = Literal["ok", "error", "cancelled"]
 
 
 @dataclass(frozen=True)

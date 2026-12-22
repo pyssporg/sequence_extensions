@@ -6,9 +6,10 @@ adapter over :func:`run_flow`; it re-derives no module loading, flow selection,
 plan-schema gate, or run projection.
 
 The engine's ``flow-plan/3`` graph document remains the only wire contract:
-``run_flow`` builds one with :class:`~sequence_extensions.flow.FlowExecutor`'s
-``construct`` and ``export_plan``, applies overrides with ``override``, or accepts
-a supplied document through ``construct(..., plan=...)``, and then runs it
+``run_flow`` creates the root with :class:`~sequence_extensions.flow.FlowExecutor`'s
+``lazy_root``, builds the graph with ``construct`` and ``export_plan``, applies
+overrides with ``override``, or accepts a supplied document through
+``lazy_root(..., plan=...)`` and ``construct(..., plan=...)``, and then runs it
 with ``run``.
 """
 
@@ -306,8 +307,14 @@ class PlanRunner:
     def build_graph(flow: FlowExecutor, node, *, document, root_inputs):
         """Construct the graph from a gated plan document or root inputs."""
         if document is not None:
-            return flow.construct(node, plan=document)
+            return PlanRunner.construct_from_document(flow, node, document)
         return PlanRunner.construct_from_root_inputs(flow, node, dict(root_inputs or {}))
+
+    @staticmethod
+    def construct_from_document(flow: FlowExecutor, node, document):
+        """Build the graph from the selected node and a plan document."""
+        handle = flow.lazy_root(node, plan=document)
+        return flow.construct(handle, plan=document, expand=True)
 
     @staticmethod
     def run_flow(
@@ -512,9 +519,11 @@ class PlanRunner:
     @staticmethod
     def construct_from_root_inputs(flow: FlowExecutor, node, root_inputs: dict):
         """Construct the graph from root inputs, respecting the reserved ``plan`` name."""
-        if "plan" not in root_inputs:
-            return flow.construct(node, **root_inputs)
-        return flow.construct(node, plan=PlanRunner.root_inputs_document(node, root_inputs))
+        if "plan" in root_inputs:
+            document = PlanRunner.root_inputs_document(node, root_inputs)
+            return PlanRunner.construct_from_document(flow, node, document)
+        handle = flow.lazy_root(node, **root_inputs)
+        return flow.construct(handle, expand=True)
 
     @staticmethod
     def root_inputs_document(node, root_inputs: dict) -> dict:
@@ -586,7 +595,7 @@ class PlanRunner:
         if root_params:
             flow.override(graph, None, params=root_params)
             document = flow.export_plan(graph, values=True)
-            graph = flow.construct(node, plan=document)
+            graph = PlanRunner.construct_from_document(flow, node, document)
 
         for entry in node_overrides:
             name, path, instance = PlanRunner.parse_identity(

@@ -137,7 +137,7 @@ class Records:
         error=None,
         summary=False,
     ) -> dict:
-        """The ``run_end`` bookend record for an ok, error, or timeout run."""
+        """The ``run_end`` bookend record for an ok, error, or cancelled run."""
         record = {
             "record": "run_end",
             "run_id": run_id,

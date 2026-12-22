@@ -12,14 +12,13 @@ def walk_containers(
     mapping_types=(Mapping,),
     is_leaf=None,
     guard=None,
-    set_fallback=False,
     start_depth=0,
 ):
     """Rebuild containers around ``leaf`` results.
 
     Performance and rebuild semantics stay per-caller: Mapping becomes dict,
     tuples keep namedtuple/supporting-subclass form with plain-tuple fallback,
-    and sets rebuild their own type (optionally falling back to ``set``).
+    and sets rebuild their own type.
     ``guard`` may wrap container entry/exit with ``enter(value, depth)`` and
     ``exit(token)``.
     """
@@ -61,12 +60,6 @@ def walk_containers(
         if isinstance(item, (set, frozenset)):
             token = enter(item, depth)
             try:
-                if set_fallback:
-                    planned = [visit(child, depth + 1) for child in item]
-                    try:
-                        return type(item)(planned)
-                    except Exception:
-                        return set(planned)
                 return type(item)(visit(child, depth + 1) for child in item)
             finally:
                 leave(token)

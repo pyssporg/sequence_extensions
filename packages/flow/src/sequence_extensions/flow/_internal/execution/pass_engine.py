@@ -30,11 +30,10 @@ class RecordGroup:
 class Pass:
     """One run or resolve operation over flow occurrence metadata."""
 
-    def __init__(self, ctx, graph, *, mode, process_mode=False):
+    def __init__(self, ctx, graph, *, mode):
         self.ctx = ctx
         self.graph = graph
         self.mode = mode
-        self.process_mode = bool(process_mode)
         ctx.pass_obj = self
         self.futures = {}
         self.states = {}
@@ -51,9 +50,6 @@ class Pass:
             group = RecordGroup()
             self.groups[node] = group
         return group
-
-    def add_record(self, node, record):
-        self.record_group(node).entries.append(record)
 
     def attempt_states_for(self, node):
         return self.states.setdefault(node, [])

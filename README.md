@@ -33,7 +33,7 @@ today, and the package boundaries live in
 - `ext.dict_ext` — an extended `dict` class with functional helpers (`map`, `filter`, `reduce`, ...)
 - `ext.gen_ext` — static helpers for generators (`to_list`, `iterate`)
 - `futures` — the futures library: `RecursiveFuture` (step), `RecursiveGraph` (read-only relationships), `RecursivePool` (bounded evaluation), and `AttemptPolicy` (`sequence_extensions.futures`)
-- `flow` — the flow engine: `@node` (retry, backoff, timeout, `auto_resolve`, `.submit()`), `gather`, the mutable `FlowGraph`, `FlowExecutor` (construct, resolve, override, export_plan, run, audit log), and `RunLog`
+- `flow` — the flow engine: `@node` (retry, backoff, timeout, `auto_resolve`), `gather`, the mutable `FlowGraph`, `FlowExecutor` (lazy_root, construct, resolve, override, export_plan, run, audit log), and `RunLog`
 - `flow_runner` — the `flow-runner` command: run a `flow-plan/3` JSON plan against a module
 
 `ext` and `futures` names are re-exported from the package root; `flow` is imported
@@ -90,10 +90,10 @@ The PyPI name `sequence-extensions` is held by an unrelated, older project
 
 ## Quickstart
 
-A node is a function with retry/backoff/timeout policy; `FlowExecutor` constructs
-the graph, resolves or exports it, and runs it. Plain calls and `.submit()` both
-create lazy handles; evaluation follows returned work, argument dependencies, and
-`gather`.
+A node is a function with retry/backoff/timeout policy; `FlowExecutor` creates
+the root handle with `lazy_root`, constructs the graph, resolves or exports it,
+and runs it. Plain calls create lazy handles; evaluation
+follows returned work, argument dependencies, and `gather`.
 
 ```python
 from sequence_extensions.flow import FlowExecutor, gather, node
@@ -106,12 +106,12 @@ def simulate(case: int) -> dict:
 
 @node
 def campaign(cases: list[int]) -> list:
-    sims = [simulate.submit(c) for c in cases]  # .submit(): lazy alias like a plain call
+    sims = [simulate(c) for c in cases]  # plain call: returns a lazy handle
     return gather(sims)  # one value, awaited by the node
 
 
 with FlowExecutor(max_workers=8, log="runs") as flow:
-    run = flow.run(flow.construct(campaign, [1, 2, 3]))
+    run = flow.run(flow.construct(flow.lazy_root(campaign, [1, 2, 3]), expand=True))
 print(run.status, run.result, run.log)
 ```
 

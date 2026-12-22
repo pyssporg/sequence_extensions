@@ -36,7 +36,11 @@ def policy_properties() -> dict:
 
 
 def policy_violation(field: str, value) -> str | None:
-    """Return the violated rule name for one policy value, or None."""
+    """Return the violated rule name for one policy value, or None.
+
+    This is the sole policy value accept/reject predicate; callers map the
+    returned rule name to their own error messages.
+    """
     rule = POLICY_RULES[field]
     if value is None and rule.get("nullable"):
         return None

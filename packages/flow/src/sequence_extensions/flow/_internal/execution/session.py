@@ -47,7 +47,6 @@ class OperationSession:
                 self.ctx,
                 graph,
                 mode=mode,
-                process_mode=executor.process_workers is not None,
             )
 
     def on_submitted(self, node):

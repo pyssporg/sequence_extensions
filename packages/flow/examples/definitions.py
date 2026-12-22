@@ -27,10 +27,10 @@ def prepare(case: str) -> dict:
 @node(auto_resolve=True)
 def expand(limit: int, epochs: int = 3):
     cases = [f"c{i}" for i in range(limit)]
-    prepared = [prepare.submit(case) for case in cases]
-    trained = [train.submit(item, epochs=epochs) for item in prepared]
+    prepared = [prepare(case) for case in cases]
+    trained = [train(item, epochs=epochs) for item in prepared]
     gathered = gather(trained)
-    return unpack([evaluate.submit(gathered)])
+    return unpack([evaluate(gathered)])
 
 
 @node
@@ -45,9 +45,9 @@ def evaluate(trained: list[dict]) -> dict:
 
 @node
 def campaign(limit: int, epochs: int = 3):
-    return expand.submit(limit, epochs)
+    return expand(limit, epochs)
 
 
 @node(auto_resolve=True)
 def campaign_auto(limit: int, epochs: int = 3):
-    return expand.submit(limit, epochs)
+    return expand(limit, epochs)

@@ -10,10 +10,10 @@ become dependency edges. Code lives in
 
 ## Public names
 
-- `@node` — retry, backoff, timeout, payload capture, and `auto_resolve` policy around a function; calls return lazy `RecursiveFuture` handles (`.submit()` remains a compatibility alias).
+- `@node` — retry, backoff, timeout, payload capture, and `auto_resolve` policy around a function; calls return lazy `RecursiveFuture` handles.
 - `gather` — one future handle for a value with every handle replaced by its result.
 - `FlowGraph` — mutable graph state and occurrence metadata (`nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes`); node metadata is unexported.
-- `FlowExecutor` — construct, resolve, enable_auto_resolve, override, reset_overrides, export_plan, and run.
+- `FlowExecutor` — lazy_root, construct, resolve, enable_auto_resolve, override, reset_overrides, export_plan, and run.
 - `Run` — one run's result, identity, status, log, duration, error, and failed nodes.
 - `RunLog` — the JSON-lines run log reader/writer: `records`, `filter`, `summarize`.
 - The plan document (`flow-plan/3`) and the published JSON Schema under `sequence_extensions.schemas`.

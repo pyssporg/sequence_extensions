@@ -28,7 +28,7 @@ from pathlib import Path
 SCHEMA_VERSION = 4
 
 #: Status vocabulary.  A new status must be added here deliberately.
-RUN_STATUSES = frozenset({"ok", "error", "timeout"})
+RUN_STATUSES = frozenset({"ok", "error", "cancelled"})
 NODE_STATUSES = frozenset({"ok", "error", "timeout", "skipped"})
 
 #: Where an effective policy field may have come from.
@@ -312,6 +312,11 @@ def _validate_run_end(record, at, problems) -> None:
             problems.append(f"{at}: an ok run carries no result")
         if "error" in record:
             problems.append(f"{at}: an ok run carries an error")
+    elif status == "cancelled":
+        if "result" in record:
+            problems.append(f"{at}: a cancelled run carries a result")
+        if "error" in record:
+            problems.append(f"{at}: a cancelled run carries an error")
     else:
         _error_problems(record, at, problems)
     failed = record.get("failed_nodes")

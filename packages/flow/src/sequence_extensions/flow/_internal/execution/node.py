@@ -1,4 +1,4 @@
-"""``@node`` and :class:`NodeFunction`: decoration, policy, submit, pickle transport."""
+"""``@node`` and :class:`NodeFunction`: decoration, policy, lazy calls, pickle transport."""
 
 from __future__ import annotations
 
@@ -159,22 +159,6 @@ class NodeFunction:
         if ctx is None or ctx.graph is None:
             root = NodeResolver.build_root_node(self, args, kwargs)
             return root._future
-        node = NodeResolver.submit_node(ctx.graph, self, args, kwargs, ctx)
-        ctx.executor.on_submitted(node, ctx)
-        return node._future
-
-    def submit(self, *args, **kwargs):
-        """Compatibility alias: add a node occurrence to the current flow graph."""
-        if Context.in_process_worker():
-            raise RuntimeError(
-                "node.submit() inside a process worker is not supported: build the "
-                "process-mode graph in the parent process"
-            )
-        ctx = Context.current_context()
-        if ctx is None or ctx.graph is None:
-            raise RuntimeError(
-                "node.submit() requires an active flow graph: construct or run a flow first"
-            )
         node = NodeResolver.submit_node(ctx.graph, self, args, kwargs, ctx)
         ctx.executor.on_submitted(node, ctx)
         return node._future

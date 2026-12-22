@@ -17,7 +17,7 @@ def burn(limit: int) -> int:
 
 @node
 def cpu_campaign(sizes: list[int]) -> list[int]:
-    return gather([burn.submit(size) for size in sizes])
+    return gather([burn(size) for size in sizes])
 
 
 def process_workers_example(
@@ -31,7 +31,7 @@ def process_workers_example(
     out_dir = Path(out_dir)
     sizes = [size] * tasks
     with FlowExecutor(process_workers=workers, log=out_dir / "runs") as flow:
-        run = flow.run(flow.construct(cpu_campaign, sizes))
+        run = flow.run(flow.construct(flow.lazy_root(cpu_campaign, sizes), expand=True))
     records = RunLog.records(run.log)
     burn_records = RunLog.filter(records, record="node", node="burn")
     return {

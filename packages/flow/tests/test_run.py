@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, Run, RunLog, gather, node
 from sequence_extensions.futures import RecursivePool
 
@@ -26,7 +27,7 @@ def test_run_writes_start_node_end_and_graph_records(tmp_path):
         return 42
 
     with FlowExecutor(log=tmp_path) as flow:
-        graph = flow.construct(campaign)
+        graph = construct_node(flow, campaign)
         run = flow.run(graph)
 
     assert isinstance(run, Run)
@@ -47,15 +48,15 @@ def test_run_id_name_default_log_and_disabled_log(monkeypatch, tmp_path):
         return 1
 
     with FlowExecutor(log=None, name="camp") as flow:
-        a = flow.run(flow.construct(campaign))
-        b = flow.run(flow.construct(campaign))
+        a = flow.run(construct_node(flow, campaign))
+        b = flow.run(construct_node(flow, campaign))
     assert a.run_id != b.run_id and a.run_id.startswith("camp-")
     assert a.log is None and a.result == 1 and a.error is None
     assert a.run_id in a.run_id
 
     monkeypatch.chdir(tmp_path)
     with FlowExecutor() as flow:
-        c = flow.run(flow.construct(campaign))
+        c = flow.run(construct_node(flow, campaign))
     assert (tmp_path / "runs").exists()
     assert c.log.parent == Path("runs")
 
@@ -72,7 +73,7 @@ def test_run_args_summary_and_concurrency(tmp_path):
         return str(path)
 
     with FlowExecutor(log=tmp_path) as flow:
-        flow.run(flow.construct(campaign, case, tolerance=0.25))
+        flow.run(construct_node(flow, campaign, case, tolerance=0.25))
     start = _read_log(tmp_path)[0]
     assert start["args"][0]["path"] == str(case)
     assert start["args"][0]["sha256"] is not None
@@ -83,7 +84,7 @@ def test_run_args_summary_and_concurrency(tmp_path):
         return list(range(50))
 
     with FlowExecutor(log=tmp_path / "sum", summary=True) as flow:
-        flow.run(flow.construct(bulky))
+        flow.run(construct_node(flow, bulky))
     assert _read_log(tmp_path / "sum")[-1]["result"] == {"type": "list", "len": 50}
 
 
@@ -98,10 +99,10 @@ def test_run_awaits_gathered_children(tmp_path):
 
     @node
     def campaign():
-        return gather([sleeper.submit(i) for i in range(4)])
+        return gather([sleeper(i) for i in range(4)])
 
     with FlowExecutor(log=tmp_path, max_workers=4) as flow:
-        run = flow.run(flow.construct(campaign))
+        run = flow.run(construct_node(flow, campaign))
     assert run.result == [0, 1, 2, 3]
     assert sorted(done) == [0, 1, 2, 3]
 
@@ -113,7 +114,7 @@ def test_error_is_recorded_and_reraised_with_run(tmp_path):
 
     with FlowExecutor(log=tmp_path) as flow:
         with pytest.raises(ValueError, match="campaign failed") as excinfo:
-            flow.run(flow.construct(campaign))
+            flow.run(construct_node(flow, campaign))
     run = excinfo.value.run
     assert run.status == "error" and isinstance(run.error, ValueError)
     recs = _read_log(tmp_path)
@@ -132,12 +133,12 @@ def test_failed_dependency_skips_dependent_with_cause(tmp_path):
 
     @node
     def campaign():
-        a = boom.submit()
-        return downstream.submit(a)
+        a = boom()
+        return downstream(a)
 
     with FlowExecutor(log=tmp_path) as flow:
         with pytest.raises(ValueError, match="upstream failed"):
-            flow.run(flow.construct(campaign))
+            flow.run(construct_node(flow, campaign))
     recs = _read_log(tmp_path)
     by_name = {}
     for rec in _node_records(recs):
@@ -162,11 +163,11 @@ def test_failure_skips_reachable_dependent_on_owned_pool(tmp_path):
 
     @node
     def campaign():
-        return gather([boom.submit(), downstream.submit(boom.submit())])
+        return gather([boom(), downstream(boom())])
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
         with pytest.raises(RuntimeError, match="abort"):
-            flow.run(flow.construct(campaign))
+            flow.run(construct_node(flow, campaign))
     recs = _read_log(tmp_path)
     tasks = _node_records(recs)
     skipped = [r for r in tasks if r["status"] == "skipped"]
@@ -197,10 +198,10 @@ def test_max_workers_bounds_concurrency(max_workers):
 
     @node
     def campaign():
-        return gather([work.submit(i) for i in range(tasks)])
+        return gather([work(i) for i in range(tasks)])
 
     with FlowExecutor(max_workers=max_workers, log=None) as flow:
-        run = flow.run(flow.construct(campaign))
+        run = flow.run(construct_node(flow, campaign))
     assert sorted(run.result) == list(range(tasks))
     assert peak == max_workers and in_flight == 0
 
@@ -212,10 +213,10 @@ def test_node_policy_records_values_and_sources(tmp_path):
 
     @node
     def campaign():
-        return flaky.submit()
+        return flaky()
 
     with FlowExecutor(log=tmp_path) as flow:
-        graph = flow.construct(campaign)
+        graph = construct_node(flow, campaign)
         flow.override(graph, graph.find("flaky"), policy={"timeout": 1.0})
         run = flow.run(graph)
         assert run.status == "ok"
@@ -239,15 +240,15 @@ def test_node_policy_records_values_and_sources(tmp_path):
 
     @node
     def root():
-        return plain.submit()
+        return plain()
 
     with FlowExecutor(log=tmp_path / "plan") as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         plan = flow.export_plan(graph)
         for entry in plan["nodes"]:
             if entry["name"] == "plain":
                 entry["policy"]["timeout"] = 1.0
-        loaded = flow.construct(root, plan=plan)
+        loaded = construct_node(flow, root, plan=plan)
         flow.run(loaded)
     rec = next(r for r in _node_records(_read_log(tmp_path / "plan")) if r["node"] == "plain")
     assert rec["policy"]["timeout"] == 1.0
@@ -265,11 +266,11 @@ def test_dependencies_instances_and_skips_keep_identity(tmp_path):
 
     @node
     def campaign():
-        made = [make.submit(1), make.submit(2)]
-        return join.submit(gather(made))
+        made = [make(1), make(2)]
+        return join(gather(made))
 
     with FlowExecutor(log=tmp_path) as flow:
-        flow.run(flow.construct(campaign))
+        flow.run(construct_node(flow, campaign))
     records = _node_records(_read_log(tmp_path))
     made = [r for r in records if r["node"] == "make"]
     joined = next(r for r in records if r["node"] == "join")
@@ -289,11 +290,11 @@ def test_dependencies_instances_and_skips_keep_identity(tmp_path):
 
     @node
     def failing():
-        return child.submit(boom.submit())
+        return child(boom())
 
     with FlowExecutor(log=tmp_path / "failing") as flow:
         with pytest.raises(RuntimeError, match="upstream failed"):
-            flow.run(flow.construct(failing))
+            flow.run(construct_node(flow, failing))
     skipped = next(
         r
         for r in _node_records(_read_log(tmp_path / "failing"))
@@ -318,7 +319,7 @@ def test_nested_nodes_share_one_log_and_paths(tmp_path):
         return middle()
 
     with FlowExecutor(log=tmp_path) as flow:
-        run = flow.run(flow.construct(outer))
+        run = flow.run(construct_node(flow, outer))
     assert run.result == 2
     assert [p.name for p in tmp_path.glob("*.jsonl")] == [run.log.name]
     records = _node_records(_read_log(tmp_path))
@@ -336,11 +337,11 @@ def test_run_inside_a_node_is_rejected(tmp_path):
     @node
     def parent():
         with FlowExecutor(log=None) as flow:
-            return flow.run(flow.construct(child)).result
+            return flow.run(construct_node(flow, child)).result
 
     with FlowExecutor(log=tmp_path) as flow:
         with pytest.raises(RuntimeError, match="top-level"):
-            flow.run(flow.construct(parent))
+            flow.run(construct_node(flow, parent))
 
 
 def test_timeout_records_timeout_and_attempt_number(tmp_path):
@@ -350,11 +351,11 @@ def test_timeout_records_timeout_and_attempt_number(tmp_path):
 
     @node
     def campaign():
-        return slow.submit()
+        return slow()
 
     with FlowExecutor(log=tmp_path) as flow:
         with pytest.raises(TimeoutError):
-            flow.run(flow.construct(campaign))
+            flow.run(construct_node(flow, campaign))
     nodes = _node_records(_read_log(tmp_path))
     slow_rec = next(r for r in nodes if r["node"] == "slow")
     assert slow_rec["status"] == "timeout" and slow_rec["attempt"] == 1
@@ -369,18 +370,18 @@ def test_caller_owned_pool_is_reused_not_closed():
 
     @node
     def campaign():
-        return gather([leaf.submit(i) for i in range(3)])
+        return gather([leaf(i) for i in range(3)])
 
     shared = RecursivePool(max_workers=2)
     try:
         with FlowExecutor(pool=shared, log=None) as flow:
-            run = flow.run(flow.construct(campaign))
+            run = flow.run(construct_node(flow, campaign))
         assert run.result == [0, 2, 4]
         from sequence_extensions.futures import RecursiveFuture
 
         assert shared.result(RecursiveFuture(lambda: 1), timeout=5) == 1
         with FlowExecutor(pool=shared, log=None) as flow:
-            run2 = flow.run(flow.construct(campaign))
+            run2 = flow.run(construct_node(flow, campaign))
         assert run2.result == [0, 2, 4]
     finally:
         shared.close()
@@ -393,11 +394,11 @@ def test_fixed_clock_pins_identity_timing_order_and_bytes(tmp_path):
 
     @node
     def campaign():
-        return gather([leaf.submit(i) for i in range(4)])
+        return gather([leaf(i) for i in range(4)])
 
     def run_once():
         with FlowExecutor(log=tmp_path, max_workers=4, fixed_clock=True) as flow:
-            run = flow.run(flow.construct(campaign))
+            run = flow.run(construct_node(flow, campaign))
         return (tmp_path / "campaign-fixed.jsonl").read_bytes(), run
 
     first, run = run_once()
@@ -420,10 +421,10 @@ def test_run_clears_provisional_values_and_recomputes(tmp_path):
 
     @node
     def campaign():
-        return gather([leaf.submit(1)])
+        return gather([leaf(1)])
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(campaign)
+        graph = construct_node(flow, campaign)
         flow.enable_auto_resolve(graph, graph.find("leaf"))
         snapshot = flow.resolve(graph)
         assert graph.find("leaf") in snapshot
@@ -446,14 +447,14 @@ def test_fixed_clock_rejects_concurrent_same_path(tmp_path):
 
     @node
     def root():
-        return leaf.submit()
+        return leaf()
 
     errors = []
 
     def first():
         try:
             with FlowExecutor(log=tmp_path, fixed_clock=True, name="same") as flow:
-                flow.run(flow.construct(root))
+                flow.run(construct_node(flow, root))
         except BaseException as exc:
             errors.append(exc)
 
@@ -462,7 +463,7 @@ def test_fixed_clock_rejects_concurrent_same_path(tmp_path):
     assert started.wait(2)
     with FlowExecutor(log=tmp_path, fixed_clock=True, name="same") as flow:
         with pytest.raises(RuntimeError, match="already open"):
-            flow.run(flow.construct(root))
+            flow.run(construct_node(flow, root))
     gate.set()
     t.join(5)
     assert not errors
@@ -483,19 +484,19 @@ def test_dynamic_submission_during_body_runs_when_returned(tmp_path):
     def gated():
         gated_started.set()
         assert late_gate.wait(5)
-        handle = late.submit()
+        handle = late()
         late_submitted.set()
         return handle
 
     @node
     def root():
-        return gated.submit()
+        return gated()
 
     result = {}
 
     def target():
         with FlowExecutor(max_workers=2, log=tmp_path) as flow:
-            result["run"] = flow.run(flow.construct(root))
+            result["run"] = flow.run(construct_node(flow, root))
 
     thread = threading.Thread(target=target)
     thread.start()
@@ -529,12 +530,12 @@ def test_caller_owned_pool_is_usable_after_failed_run(tmp_path):
     try:
         with FlowExecutor(pool=shared, log=tmp_path) as flow:
             with pytest.raises(ValueError, match="root failed"):
-                flow.run(flow.construct(campaign))
+                flow.run(construct_node(flow, campaign))
         from sequence_extensions.futures import RecursiveFuture
 
         assert shared.result(RecursiveFuture(lambda: 7), timeout=5) == 7
         with FlowExecutor(pool=shared, log=None) as flow:
-            run = flow.run(flow.construct(fine))
+            run = flow.run(construct_node(flow, fine))
         assert run.result == 3
     finally:
         shared.close()

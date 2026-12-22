@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 from sequence_extensions.flow._internal.execution.finalize import Finalize
 from sequence_extensions.flow._internal.execution.outcome import ResolvedOutcome
@@ -23,11 +24,11 @@ def test_failed_gather_dependency_cause_reaches_dependent_skip(tmp_path):
 
     @node
     def root():
-        return leaf.submit(gather([boom.submit()]))
+        return leaf(gather([boom()]))
 
     with FlowExecutor(max_workers=1, log=tmp_path) as flow:
         with pytest.raises(ValueError, match="upstream failed"):
-            flow.run(flow.construct(root))
+            flow.run(construct_node(flow, root))
     records = RunLog.records(next(tmp_path.glob("*.jsonl")))
     skipped = next(r for r in records if r.get("node") == "leaf")
     assert skipped["status"] == "skipped"
@@ -46,11 +47,11 @@ def test_dependency_error_for_node_walks_gathers_and_dedupes_dependents():
 
     @node
     def root():
-        first = boom.submit()
-        return join.submit(gather([first]), gather([first]))
+        first = boom()
+        return join(gather([first]), gather([first]))
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         join_node = graph.find("join")
         boom_node = graph.find("boom")
         pass_ = SimpleNamespace(final_errors={}, futures={})
@@ -76,10 +77,10 @@ def test_dependency_error_for_node_reads_future_outcomes():
 
     @node
     def root():
-        return leaf.submit(boom.submit())
+        return leaf(boom())
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         leaf_node = graph.find("leaf")
         pass_ = SimpleNamespace(final_errors={})
         assert Finalize.dependency_error_for_node(leaf_node, pass_) is None
@@ -96,10 +97,10 @@ def test_finalize_pending_without_state_accepts_only_child_results():
 
     @node
     def root():
-        return leaf.submit()
+        return leaf()
 
     with FlowExecutor(log=None) as flow:
-        node_leaf = flow.construct(root).find("leaf")
+        node_leaf = construct_node(flow, root).find("leaf")
 
     group1 = SimpleNamespace(
         pending=SimpleNamespace(state=None, attempt=1),
@@ -142,11 +143,11 @@ def test_returned_node_failure_cause_reaches_parent_record(tmp_path):
 
     @node
     def composite():
-        return boom.submit()
+        return boom()
 
     with FlowExecutor(log=tmp_path) as flow:
         with pytest.raises(ValueError, match="returned failed"):
-            flow.run(flow.construct(composite))
+            flow.run(construct_node(flow, composite))
     records = RunLog.records(next(tmp_path.glob("*.jsonl")))
     by_name = {r["node"]: r for r in records if r.get("record") == "node"}
     expected = {"type": "ValueError", "message": "returned failed"}
@@ -166,7 +167,7 @@ def test_returned_dependency_error_reads_ref_future_outcomes():
 
     @node
     def failing_root():
-        return boom.submit()
+        return boom()
 
     @node
     def leaf():
@@ -174,10 +175,10 @@ def test_returned_dependency_error_reads_ref_future_outcomes():
 
     @node
     def ok_root():
-        return leaf.submit()
+        return leaf()
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(failing_root)
+        graph = construct_node(flow, failing_root)
         with pytest.raises(ValueError, match="returned outcome"):
             flow.run(graph)
         assert isinstance(
@@ -185,7 +186,7 @@ def test_returned_dependency_error_reads_ref_future_outcomes():
             ValueError,
         )
 
-        ok_graph = flow.construct(ok_root)
+        ok_graph = construct_node(flow, ok_root)
         flow.run(ok_graph)
         assert (
             Finalize.returned_dependency_error(
@@ -202,10 +203,10 @@ def test_returned_work_resolved_value_is_logged_without_handle(tmp_path):
 
     @node
     def composite():
-        return leaf.submit()
+        return leaf()
 
     with FlowExecutor(log=tmp_path) as flow:
-        run = flow.run(flow.construct(composite))
+        run = flow.run(construct_node(flow, composite))
     assert run.result == 41
     records = RunLog.records(run.log)
     by_name = {r["node"]: r for r in records if r.get("record") == "node"}

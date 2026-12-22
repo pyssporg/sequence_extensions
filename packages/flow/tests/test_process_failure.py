@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, RunLog, node
 
 
@@ -41,23 +42,23 @@ def _slow_then_mark(x, marker):
 
 @node
 def _crash_root():
-    return _kills_worker.submit(1)
+    return _kills_worker(1)
 
 
 @node
 def _unpicklable_root():
-    return _raises_unpicklable.submit(1)
+    return _raises_unpicklable(1)
 
 
 @node
 def _slow_root(marker):
-    return _slow_then_mark.submit(1, marker)
+    return _slow_then_mark(1, marker)
 
 
 def test_worker_crash_fails_run_and_log_is_complete(tmp_path):
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
         with pytest.raises((ChildProcessError, OSError, RuntimeError, pickle.PicklingError)):
-            flow.run(flow.construct(_crash_root))
+            flow.run(construct_node(flow, _crash_root))
     recs = _read_log(tmp_path)
     assert recs[-1]["record"] == "run_end" and recs[-1]["status"] == "error"
     assert any(r.get("node") == "_kills_worker" for r in recs if r["record"] == "node")
@@ -66,7 +67,7 @@ def test_worker_crash_fails_run_and_log_is_complete(tmp_path):
 def test_unpicklable_exception_fails_run_and_returns(tmp_path):
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
         with pytest.raises((ChildProcessError, OSError, RuntimeError, pickle.PicklingError)):
-            flow.run(flow.construct(_unpicklable_root))
+            flow.run(construct_node(flow, _unpicklable_root))
     recs = _read_log(tmp_path)
     assert recs[-1]["record"] == "run_end" and recs[-1]["status"] == "error"
 
@@ -76,7 +77,7 @@ def test_process_timeout_kills_child_and_parent_records_timeout(tmp_path):
     before = {p.pid for p in multiprocessing.active_children()}
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
         with pytest.raises(TimeoutError):
-            flow.run(flow.construct(_slow_root, str(marker)))
+            flow.run(construct_node(flow, _slow_root, str(marker)))
     assert not ({p.pid for p in multiprocessing.active_children()} - before)
     time.sleep(0.4)
     assert not marker.exists()

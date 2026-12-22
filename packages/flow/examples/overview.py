@@ -19,7 +19,9 @@ def overview(
     """Construct, resolve, find, transient-resolve, override, export, and run."""
     out_dir = Path(out_dir)
     with FlowExecutor(max_workers=workers, log=out_dir / "runs") as flow:
-        graph = flow.construct(campaign, limit, 3, plan=None)
+        graph = flow.construct(
+            flow.lazy_root(campaign, limit, 3, plan=None), expand=True
+        )
         flow.resolve(graph)
         train = graph.find("train", instance=1)
         snapshot = flow.resolve(graph, train)

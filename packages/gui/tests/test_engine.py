@@ -54,12 +54,12 @@ def child(case: str) -> dict:
 
 @node(auto_resolve=True)
 def expand(limit: int) -> list:
-    return unpack([child.submit(f"c{i}") for i in range(limit)])
+    return unpack([child(f"c{i}") for i in range(limit)])
 
 
 @node
 def campaign(limit: int = 2) -> list:
-    return expand.submit(limit)
+    return expand(limit)
 '''
 
 

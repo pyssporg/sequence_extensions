@@ -34,9 +34,13 @@ The engine ships the normative schema at
 `packages/flow/src/sequence_extensions/schemas/flow-plan-3.schema.json:1`. The
 generator is `_internal.planning.schema.PlanSchema.plan_schema` (also exposed as
 the module alias `plan_schema`), internal so the public surface stays six names. `FlowExecutor.export_plan()` produces the document;
-`FlowExecutor.construct(..., plan=...)` validates it strictly, rejects unknown
+`FlowExecutor.lazy_root(node, plan=...)` creates a detached root handle with root inputs bound from the document, and
+`FlowExecutor.construct(handle, plan=...)` validates it strictly, rejects unknown
 inputs/nodes/settings, and loads the graph. The layer order and one-way rule
 live in the repository architecture document.
 
-The schema is the single definition of the document model; no consumer
-re-declares it.
+The schema is the single published definition of the document model; no
+consumer re-declares it. `PlanDocument.validate_plan_document` is the
+zero-dependency runtime validator: it uses the same key constants from
+`schema.py` and adds strict type and cross-field checks that JSON Schema cannot
+enforce.

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import RunLog
 from sequence_extensions.flow._internal.recording.runlog import SCHEMA_VERSION
 
@@ -309,11 +310,11 @@ def _run_campaign(runs_dir, *, fail_first=False):
 
     @node
     def mini(items):
-        firsts = [stage.submit(x) for x in items]
-        return gather([combine.submit(f, 10) for f in firsts])
+        firsts = [stage(x) for x in items]
+        return gather([combine(f, 10) for f in firsts])
 
     with FlowExecutor(log=str(runs_dir), name="mini") as flow:
-        run = flow.run(flow.construct(mini, [1, 2, 3]))
+        run = flow.run(construct_node(flow, mini, [1, 2, 3]))
     logs = list(Path(runs_dir).glob("*.jsonl"))
     assert len(logs) == 1
     return logs[0], run.result

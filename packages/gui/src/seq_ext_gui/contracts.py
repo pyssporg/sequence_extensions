@@ -251,8 +251,8 @@ def encode_value(value: Any) -> Any:
     """Return the JSON-safe value for a raw Python value.
 
     ``Path`` follows the engine's JSON-safe plan form (``{"path": ...,
-    "sha256": ...}``) so an exported plan can be reconstructed by
-    ``FlowExecutor.construct(..., plan=...)``.  Values that cannot be
+    "sha256": ...}``) so an exported plan can be reconstructed by the engine's
+    ``lazy_root(..., plan=...)`` and ``construct(..., plan=...)`` path.  Values that cannot be
     represented, including containers holding non-JSON values, become ``None``.
     """
     if isinstance(value, Path):

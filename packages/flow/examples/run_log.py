@@ -14,7 +14,7 @@ def square(value: int) -> int:
 
 @node
 def collect(values: list[int]) -> dict:
-    futures = [square.submit(value) for value in values]
+    futures = [square(value) for value in values]
     return gather({"values": futures, "count": len(values)})
 
 
@@ -25,11 +25,11 @@ def fixed_clock_logs(out_dir: Path, *, workers: int = 1, count: int = 6) -> dict
     with FlowExecutor(
         max_workers=workers, log=out_dir / "first", fixed_clock=True, name="log_demo"
     ) as flow:
-        first = flow.run(flow.construct(collect, values))
+        first = flow.run(flow.construct(flow.lazy_root(collect, values), expand=True))
     with FlowExecutor(
         max_workers=workers, log=out_dir / "second", fixed_clock=True, name="log_demo"
     ) as flow:
-        second = flow.run(flow.construct(collect, values))
+        second = flow.run(flow.construct(flow.lazy_root(collect, values), expand=True))
     first_records = RunLog.records(first.log)
     second_records = RunLog.records(second.log)
     return {
@@ -48,7 +48,7 @@ def read_run_log(out_dir: Path, *, workers: int = 1, count: int = 6) -> dict:
     with FlowExecutor(
         max_workers=workers, log=out_dir / "runs", fixed_clock=True, name="log_demo"
     ) as flow:
-        run = flow.run(flow.construct(collect, list(range(count))))
+        run = flow.run(flow.construct(flow.lazy_root(collect, list(range(count))), expand=True))
     records = RunLog.records(run.log)
     ok_records = RunLog.filter(records, record="node", status="ok")
     squares = RunLog.filter(run.log, node="square")
@@ -70,7 +70,7 @@ def summary_mode_log(out_dir: Path, *, workers: int = 1, count: int = 20) -> dic
     with FlowExecutor(
         max_workers=workers, log=out_dir / "summary", summary=True, name="summary_demo"
     ) as flow:
-        run = flow.run(flow.construct(collect, list(range(count))))
+        run = flow.run(flow.construct(flow.lazy_root(collect, list(range(count))), expand=True))
     record = RunLog.filter(run.log, record="node", node="collect")[0]
     return {
         "log": str(run.log),
@@ -82,5 +82,5 @@ def summary_mode_log(out_dir: Path, *, workers: int = 1, count: int = 20) -> dic
 def disabled_log(*, workers: int = 1, count: int = 2) -> dict:
     """Run with log=None so no file is written."""
     with FlowExecutor(max_workers=workers, log=None, name="quiet") as flow:
-        run = flow.run(flow.construct(collect, list(range(count))))
+        run = flow.run(flow.construct(flow.lazy_root(collect, list(range(count))), expand=True))
     return {"log": run.log, "result": run.result, "status": run.status}

@@ -94,8 +94,9 @@ from `find_nodes`; it executes no node body.
    `ok=false` with `available_flows` from the shared selection error.
 3. `_root_parameters` decodes the seed's root `parameters` with `decode_value`; a
    missing required or unknown root parameter is `ok=false`.
-4. `run_flow(..., root_inputs=root_kwargs, cwd=flow_parent, plan_only=True)` constructs
-   the graph with `FlowExecutor.construct` and returns the base `flow-plan/3`
+4. `run_flow(..., root_inputs=root_kwargs, cwd=flow_parent, plan_only=True)` creates
+   the root handle with `FlowExecutor.lazy_root`, builds the graph with
+   `FlowExecutor.construct`, and returns the base `flow-plan/3`
    document from `export_plan`.
 5. `_override_from_plan` diffs the seed against that fresh document by exact
    node identity `(name, path, instance)`, decoding values through the fresh
@@ -115,8 +116,9 @@ from `find_nodes`; it executes no node body.
 8. `_gate_document` requires and validates the document; `to_engine_plan` returns
    a deep copy.
 9. `run_flow(..., document=document, log=request.log_dir, cwd=flow_parent)` calls
-   `FlowExecutor.construct(..., plan=document)` and `FlowExecutor.run`, so the
-   document is authoritative and re-planning does not happen.
+   `FlowExecutor.lazy_root(node, plan=document)`,
+   `FlowExecutor.construct(handle, plan=document, expand=True)`, and
+   `FlowExecutor.run`, so the document is authoritative and re-planning does not happen.
 10. On success the run projection is `HeadlessRun.to_dict()["run"]`; on a flow
     exception `exc.run` is projected through the headless `project_run` helper
     and the error, type, and traceback are reported. Never swallow. `run.result`

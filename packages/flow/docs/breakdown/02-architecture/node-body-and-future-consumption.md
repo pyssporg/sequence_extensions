@@ -17,12 +17,11 @@ body and which fan-out shape is supported; without it, a body deadlocks or break
 ---
 
 A node call yields a fresh lazy `RecursiveFuture` handle, not its value; inside an active graph it registers an
-occurrence, while outside a graph the handle is a detached root. A `.submit()` compatibility alias requires an active
-graph and yields the same lazy handle without scheduling work. A body returns its raw result; argument handles resolve before
+occurrence, while outside a graph the handle is a detached root. A body returns its raw result; argument handles resolve before
 a dependent body runs, a returned handle or future becomes the node's returned work resolved recursively by futures, and
 returned work must be direct or explicitly wrapped in `gather(...)` or futures `unpack(iterable)` (bare containers are
 opaque and not followed); gathered work runs, and there is no mid-body await. An unreferenced handle is an unexecuted
-occurrence: only work reachable through returned work, argument dependencies, or `gather` executes. A body receives resolved arguments, may call or submit nodes, and
+occurrence: only work reachable through returned work, argument dependencies, or `gather` executes. A body receives resolved arguments, may call nodes, and
 cannot read a pending node's value in place, a deliberate contract, not a missing feature. `.result()` on an
 incomplete future in a body raises guidance instead of deadlocking (the `RecursiveFuture` guard hook enforces this); it cannot
 iterate a node handle either, so fan-out width is fixed when the body runs. `gather` creates a future-backed node

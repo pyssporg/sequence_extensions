@@ -26,7 +26,7 @@ def export_inspection_and_values(
 ) -> dict:
     """Export the inspection plan, override expand, and export values."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
-        graph = flow.construct(campaign, limit)
+        graph = flow.construct(flow.lazy_root(campaign, limit), expand=True)
         inspection = flow.export_plan(graph)
         before_values = flow.export_plan(graph, values=True)
         expand = graph.find("expand")
@@ -58,11 +58,13 @@ def save_and_load_plan(
     out_dir = Path(out_dir)
     plan_path = out_dir / "inspection-plan.json"
     with FlowExecutor(max_workers=workers, log=out_dir / "runs") as flow:
-        graph = flow.construct(campaign, limit)
+        graph = flow.construct(flow.lazy_root(campaign, limit), expand=True)
         flow.enable_auto_resolve(graph, graph.find("expand"))
         flow.resolve(graph)
         plan = flow.export_plan(graph, plan_path)
-        loaded = flow.construct(campaign, plan=plan_path)
+        loaded = flow.construct(
+            flow.lazy_root(campaign, plan=plan_path), plan=plan_path, expand=True
+        )
         flow.resolve(loaded)
         loaded_run = flow.run(loaded)
     records = RunLog.records(loaded_run.log)
@@ -83,11 +85,13 @@ def save_and_load_plan(
 def plan_validation_refusal(*, workers: int = 1, limit: int = 2) -> dict:
     """Show the strict flow-plan/3 validation refusal for a bad schema."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
-        graph = flow.construct(campaign, limit)
+        graph = flow.construct(flow.lazy_root(campaign, limit), expand=True)
         bad = flow.export_plan(graph)
         bad["schema"] = "flow-plan/2"
         try:
-            flow.construct(campaign, plan=bad)
+            flow.construct(
+                flow.lazy_root(campaign, plan=bad), plan=bad, expand=True
+            )
         except ValueError as exc:
             error = str(exc)
         else:
@@ -98,7 +102,7 @@ def plan_validation_refusal(*, workers: int = 1, limit: int = 2) -> dict:
 def read_only_param_refusal(*, workers: int = 1, limit: int = 2) -> dict:
     """Show the override refusal for a code-bound read-only parameter."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
-        graph = flow.construct(campaign, limit)
+        graph = flow.construct(flow.lazy_root(campaign, limit), expand=True)
         flow.enable_auto_resolve(graph, graph.find("expand"))
         flow.resolve(graph)
         prepare = graph.find("prepare", instance=1)

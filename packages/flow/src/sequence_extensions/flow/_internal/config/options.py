@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import math
 
-from ..policy import POLICY_KEYS, POLICY_RULES
+from ..policy import POLICY_KEYS, POLICY_RULES, policy_violation
 
 DEFAULT_LOG_DIR = "runs"
 DEFAULT_MAX_WORKERS = 16
@@ -72,19 +72,22 @@ class OptionChecks:
             value = values[field]
             if value is UNSET:
                 continue
-            rule = POLICY_RULES[field]
-            if value is None and rule.get("nullable"):
+            violation = policy_violation(field, value)
+            if violation is None:
                 continue
-            if rule["type"] == "boolean":
-                OptionChecks.check_bool(value, field)
-            elif rule["type"] == "integer":
-                OptionChecks.check_int(value, field, minimum=rule.get("minimum"))
-            else:
-                OptionChecks.check_number(value, field, minimum=rule.get("minimum"))
-                if "exclusive_minimum" in rule and value <= rule["exclusive_minimum"]:
-                    raise ValueError(
-                        f"{field} must be > {rule['exclusive_minimum']}, got {value}"
-                    )
+            rule = POLICY_RULES[field]
+            if violation == "type":
+                policy_type = rule["type"]
+                if policy_type == "boolean":
+                    raise ValueError(f"{field} must be true or false, got {value!r}")
+                if policy_type == "integer":
+                    raise ValueError(f"{field} must be an integer, got {value!r}")
+                raise ValueError(f"{field} must be a number, got {value!r}")
+            if violation == "finite":
+                raise ValueError(f"{field} must be finite, got {value!r}")
+            if violation == "minimum":
+                raise ValueError(f"{field} must be >= {rule['minimum']}, got {value}")
+            raise ValueError(f"{field} must be > {rule['exclusive_minimum']}, got {value}")
 
     @staticmethod
     def try_signature(fn):

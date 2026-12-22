@@ -49,7 +49,7 @@ plans/
 
 ## Embedded in an application
 
-The engine is a library: no service to run, no threads started at import, no dependencies beyond Python. Use a `FlowExecutor` where the run belongs: `construct` builds the graph, and `run` returns the `Run` carrying the verdict.
+The engine is a library: no service to run, no threads started at import, no dependencies beyond Python. Use a `FlowExecutor` where the run belongs: `lazy_root` creates the root handle, `construct` builds the graph, and `run` returns the `Run` carrying the verdict.
 
 ```python
 # app.py
@@ -58,7 +58,7 @@ from sequence_extensions.flow import FlowExecutor
 from mypackage.flows import campaign
 
 with FlowExecutor(log="runs") as flow:
-    run = flow.run(flow.construct(campaign, cases_dir="cases"))
+    run = flow.run(flow.construct(flow.lazy_root(campaign, cases_dir="cases"), expand=True))
 if run.status != "ok":
     raise RuntimeError(f"campaign failed, see {run.log}")
 archive(run.log)  # keep the JSONL beside app data
@@ -104,14 +104,14 @@ def simulate(model: str, stop_time: float, out_dir: Path) -> Path:
 @node
 def campaign(model: str, stop_times: list, workdir: Path) -> list:
     futures = [
-        simulate.submit(model, stop_time, workdir / f"case_{i}")
+        simulate(model, stop_time, workdir / f"case_{i}")
         for i, stop_time in enumerate(stop_times)
     ]
     return gather(futures)
 
 
 with FlowExecutor(log="runs") as flow:
-    run = flow.run(flow.construct(campaign, model, stop_times, workdir))
+    run = flow.run(flow.construct(flow.lazy_root(campaign, model, stop_times, workdir), expand=True))
 ```
 
 Use both timeouts: the subprocess timeout kills the tool; the node `timeout=` bounds that node's own attempt and gives each retry a fresh limit (it abandons the attempt and retries — see the mechanics above). Put `timeout=` on every step that may hang (for example `simulate`), because a composite's timeout does not bound its returned children.

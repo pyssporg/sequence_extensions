@@ -8,6 +8,7 @@ from types import MappingProxyType
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 from sequence_extensions.flow._internal.recording.serialize import jsonable
 from sequence_extensions.futures import RecursiveFuture
@@ -15,7 +16,7 @@ from sequence_extensions.futures import RecursiveFuture
 
 def _run(flow_node, *args, log=None, **flow_kwargs):
     with FlowExecutor(log=log, **flow_kwargs) as flow:
-        return flow.run(flow.construct(flow_node, *args))
+        return flow.run(construct_node(flow, flow_node, *args))
 
 
 def test_cyclic_and_deep_results_are_marked(tmp_path):
@@ -70,7 +71,7 @@ def test_many_zero_delay_retries_are_iterative():
         raise RuntimeError("boom")
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(always_fails)
+        graph = construct_node(flow, always_fails)
         calls["n"] = 0
         with pytest.raises(RuntimeError, match="boom"):
             flow.run(graph)
@@ -117,11 +118,11 @@ def test_returned_failure_is_listed_in_failed_nodes(tmp_path):
 
     @node
     def root():
-        return bad.submit()
+        return bad()
 
     with FlowExecutor(log=tmp_path) as flow:
         with pytest.raises(ValueError, match="returned") as excinfo:
-            flow.run(flow.construct(root))
+            flow.run(construct_node(flow, root))
     run = excinfo.value.run
     assert run.status == "error"
     assert run.failed_nodes == (("root", "bad"),)
@@ -155,25 +156,25 @@ def test_gather_mappings_proxy_userdict_and_tuple_subclass(tmp_path):
 
     @node
     def proxy():
-        return gather(MappingProxyType({"a": one.submit(1)}))
+        return gather(MappingProxyType({"a": one(1)}))
 
     from collections import UserDict
 
     @node
     def userdict():
-        return gather(UserDict({"a": one.submit(1)}))
+        return gather(UserDict({"a": one(1)}))
 
     class Pair(tuple):
         pass
 
     @node
     def pair():
-        return gather(Pair((one.submit(1), one.submit(2))))
+        return gather(Pair((one(1), one(2))))
 
     with FlowExecutor(log=None) as flow:
-        assert flow.run(flow.construct(proxy)).result == {"a": 1}
-        assert flow.run(flow.construct(userdict)).result == {"a": 1}
-        result = flow.run(flow.construct(pair)).result
+        assert flow.run(construct_node(flow, proxy)).result == {"a": 1}
+        assert flow.run(construct_node(flow, userdict)).result == {"a": 1}
+        result = flow.run(construct_node(flow, pair)).result
     assert type(result) is Pair and result == (1, 2)
 
 

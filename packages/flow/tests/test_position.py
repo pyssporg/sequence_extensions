@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from packages.flow.tests.e2e.flows import campaign, failing_campaign
 from sequence_extensions.flow import FlowExecutor, node
 
@@ -25,20 +26,20 @@ CASES = Path(__file__).resolve().parent / "e2e" / "cases"
 @node
 def _wrapped_campaign(cases_dir: Path, tolerance: float, out_dir: Path):
     """``campaign`` as a child node — it must behave exactly as at the root."""
-    return campaign.submit(cases_dir, tolerance, out_dir)
+    return campaign(cases_dir, tolerance, out_dir)
 
 
 @node
 def _wrapped_failing_campaign(cases_dir: Path, out_dir: Path):
     """``failing_campaign`` as a child node."""
-    return failing_campaign.submit(cases_dir, out_dir)
+    return failing_campaign(cases_dir, out_dir)
 
 
 def _outcome(flow, out_dir: Path, *extra):
     """Execute ``flow`` into ``out_dir`` and describe what it did."""
     try:
         with FlowExecutor(log=None) as executor:
-            run = executor.run(executor.construct(flow, CASES, *extra, out_dir))
+            run = executor.run(construct_node(executor, flow, CASES, *extra, out_dir))
     except Exception as exc:  # the failure path raises on purpose
         return "error", type(exc).__name__, str(exc)
     return "ok", run.status, Path(run.result).name

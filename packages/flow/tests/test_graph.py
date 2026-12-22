@@ -1,15 +1,15 @@
-"""FlowGraph/FlowNode public members and container reference resolution."""
+"""FlowGraph/FlowNode public members."""
 
 from __future__ import annotations
 
 import threading
-from collections import namedtuple
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, FlowGraph, gather, node
 from sequence_extensions.flow._internal.config.context import Context
-from sequence_extensions.flow._internal.graph import FlowNode, GraphNodes
+from sequence_extensions.flow._internal.graph import FlowNode
 from sequence_extensions.flow._internal.occurrences import occurrence_of
 from sequence_extensions.flow._internal.params import ParamSpec
 from sequence_extensions.flow._internal.planning.resolution import NodeResolver
@@ -42,7 +42,7 @@ def test_cyclic_list_result_does_not_hang_graph_construction():
         return items
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(cyclic)
+        graph = construct_node(flow, cyclic)
     assert graph._root.name == "cyclic"
 
 
@@ -57,7 +57,7 @@ def test_construct_rejects_cyclic_declared_graph_before_execution():
     @node
     def root():
         current = Context.current_context().graph._root
-        submitted = child.submit(current)
+        submitted = child(current)
         current._specs.append(
             ParamSpec(
                 "loop",
@@ -76,7 +76,7 @@ def test_construct_rejects_cyclic_declared_graph_before_execution():
 
     with FlowExecutor(log=None) as flow:
         with pytest.raises(CycleError):
-            flow.construct(root)
+            construct_node(flow, root)
     assert ran == []
 
 
@@ -133,82 +133,6 @@ def test_run_and_resolve_reject_cyclic_declared_graph_before_execution():
     assert ran == []
 
 
-def test_substitute_refs_handles_all_containers_and_fallbacks():
-    Pair = namedtuple("Pair", "left right")
-
-    class BadTuple(tuple):
-        def __new__(cls, items):
-            raise ValueError("cannot rebuild tuple subclass")
-
-    class BadSet(set):
-        def __init__(self, items):
-            raise ValueError("cannot rebuild set subclass")
-
-    @node
-    def leaf(x):
-        return x
-
-    @node
-    def root():
-        return gather([leaf.submit(1), leaf.submit(2)])
-
-    with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
-        one = graph.find("leaf", instance=1)
-        two = graph.find("leaf", instance=2)
-        flow.resolve(graph, one)
-        flow.resolve(graph, two)
-        flow.resolve(graph, one)  # value already present
-
-        resolve = GraphNodes.resolved_value
-        resolved, complete, refs = GraphNodes.substitute_refs(one, resolve)
-        assert (resolved, complete, refs) == (1, True, [one])
-
-        resolved, complete, refs = GraphNodes.substitute_refs(one._future, resolve)
-        assert (resolved, complete, refs) == (1, True, [one])
-
-        resolved, complete, refs = GraphNodes.substitute_refs([one, one, two], resolve)
-        assert resolved == [1, 1, 2] and complete is True and refs == [one, two]
-
-        resolved, complete, refs = GraphNodes.substitute_refs((one, two), resolve)
-        assert resolved == (1, 2) and complete is True and refs == [one, two]
-
-        pair = Pair(one, two)
-        resolved, complete, refs = GraphNodes.substitute_refs(pair, resolve)
-        assert type(resolved) is Pair and resolved == Pair(1, 2)
-        assert complete is True and refs == [one, two]
-
-        bad_tuple = tuple.__new__(BadTuple, (one, two))
-        resolved, complete, refs = GraphNodes.substitute_refs(bad_tuple, resolve)
-        assert type(resolved) is tuple and resolved == (1, 2)
-        assert complete is True and refs == [one, two]
-
-        resolved, complete, refs = GraphNodes.substitute_refs({"a": one, "b": [two]}, resolve)
-        assert resolved == {"a": 1, "b": [2]} and complete is True
-        assert refs == [one, two]
-
-        resolved, complete, refs = GraphNodes.substitute_refs({one, two}, resolve)
-        assert resolved == {1, 2} and complete is True and set(refs) == {one, two}
-
-        bad_set = set.__new__(BadSet)
-        set.add(bad_set, one)
-        resolved, complete, refs = GraphNodes.substitute_refs(bad_set, resolve)
-        assert type(resolved) is set and resolved == {1}
-        assert complete is True and refs == [one]
-
-        graph.prune_descendants(graph._root)
-        unresolved = FlowNode(graph, name="unresolved", path=("root", "unresolved"), instance=9)
-        resolved, complete, refs = GraphNodes.substitute_refs([one, unresolved], resolve)
-        assert resolved == [1, None] and complete is False
-        assert refs == [one, unresolved]
-        resolved, complete, _ = GraphNodes.substitute_refs({"k": unresolved}, resolve)
-        assert resolved == {"k": None} and complete is False
-        resolved, complete, _ = GraphNodes.substitute_refs((unresolved,), resolve)
-        assert resolved == (None,) and complete is False
-        resolved, complete, _ = GraphNodes.substitute_refs({unresolved}, resolve)
-        assert resolved == {None} and complete is False
-
-
 def test_graph_find_params_dependents_has_unresolved_nodes_blocked_frontier():
     @node
     def leaf(x, y=2):
@@ -216,10 +140,10 @@ def test_graph_find_params_dependents_has_unresolved_nodes_blocked_frontier():
 
     @node
     def root():
-        return gather([leaf.submit(1), leaf.submit(2)])
+        return gather([leaf(1), leaf(2)])
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         with pytest.raises(ValueError, match="unknown node"):
             graph.find("missing")
         with pytest.raises(ValueError, match="unknown node"):
@@ -253,7 +177,7 @@ def test_result_outside_body_resolution_and_guard_message():
 
     @node
     def root():
-        submitted = leaf.submit(3)
+        submitted = leaf(3)
         try:
             submitted.result()
         except RuntimeError as exc:
@@ -262,7 +186,7 @@ def test_result_outside_body_resolution_and_guard_message():
 
     root_guard_message = {}
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         assert "incomplete future inside a node body" in root_guard_message["message"]
         leaf_node = graph.find("leaf")
 
@@ -295,14 +219,14 @@ def test_execution_call_resolves_variadic_keyword_and_future_kwargs():
     def root(n):
         return gather(
             [
-                variadic.submit(1, leaf.submit(n)),
-                named.submit(value=leaf.submit(n)),
-                kw.submit(a=leaf.submit(n), b=3),
+                variadic(1, leaf(n)),
+                named(value=leaf(n)),
+                kw(a=leaf(n), b=3),
             ]
         )
 
     with FlowExecutor(log=None) as flow:
-        run = flow.run(flow.construct(root, 5))
+        run = flow.run(construct_node(flow, root, 5))
     assert run.result == [(1, 10), 11, {"a": 10, "b": 3}]
 
 
@@ -312,7 +236,7 @@ def test_construct_tolerates_bad_binding_and_records_no_runtime_args():
         return x
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(leaf, unexpected=1)
+        graph = construct_node(flow, leaf, unexpected=1)
     assert graph.find("leaf").params == {"x": None}
 
 
@@ -323,14 +247,14 @@ def test_plan_missing_node_param_and_read_only_value_refusal():
 
     @node
     def root():
-        return leaf.submit(3)
+        return leaf(3)
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         plan = flow.export_plan(graph)
         entry = next(n for n in plan["nodes"] if n["name"] == "leaf")
         entry["params"] = [p for p in entry["params"] if p["name"] != "y"]
-        loaded = flow.construct(root, plan=plan)
+        loaded = construct_node(flow, root, plan=plan)
         assert flow.run(loaded).result == 6
 
         plan_values = flow.export_plan(graph, values=True)
@@ -349,17 +273,17 @@ def test_construct_plan_read_only_override_refused_before_run():
 
     @node
     def root():
-        return leaf.submit(3)
+        return leaf(3)
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         plan_values = flow.export_plan(graph, values=True)
         entry = next(n for n in plan_values["nodes"] if n["name"] == "leaf")
         x_param = next(p for p in entry["params"] if p["name"] == "x")
         assert x_param["read_only"] is True
         x_param["value"] = 9
         with pytest.raises(ValueError, match="read-only"):
-            flow.construct(root, plan=plan_values)
+            construct_node(flow, root, plan=plan_values)
 
 
 def test_override_target_forms_reject_foreign_ambiguous_and_bad_targets():
@@ -369,19 +293,19 @@ def test_override_target_forms_reject_foreign_ambiguous_and_bad_targets():
 
     @node
     def root():
-        return leaf.submit()
+        return leaf()
 
     @node
     def pair_root():
-        return gather([leaf.submit(), leaf.submit()])
+        return gather([leaf(), leaf()])
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
-        other = flow.construct(pair_root)
-        target = flow.enable_auto_resolve(graph, leaf)
+        graph = construct_node(flow, root)
+        other = construct_node(flow, pair_root)
+        target = flow.enable_auto_resolve(graph, graph.find("leaf"))
         assert target is graph.find("leaf") and target.auto_resolve is True
 
-        with pytest.raises(ValueError, match="ambiguous"):
+        with pytest.raises(TypeError, match="unsupported node target"):
             flow.enable_auto_resolve(other, leaf)
         with pytest.raises(ValueError, match="does not belong"):
             flow.override(graph, other.find("leaf", instance=1), params={"x": 2})
@@ -400,7 +324,7 @@ def test_handle_lookup_and_executor_operations_accept_future_handles():
 
     @node
     def root():
-        return leaf.submit()
+        return leaf()
 
     with FlowExecutor(log=None) as flow:
         handle = root()
@@ -438,13 +362,13 @@ def test_override_invalidates_diamond_dependents_once():
 
     @node
     def root():
-        base = leaf.submit()
-        left = step.submit(base)
-        right = step.submit(base)
-        return join.submit(left, right)
+        base = leaf()
+        left = step(base)
+        right = step(base)
+        return join(left, right)
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         flow.override(graph, graph.find("leaf"), params={"x": 5})
         assert graph.find("leaf").params == {"x": 5}
         assert flow.run(graph).result == 12
@@ -470,10 +394,10 @@ def test_resolve_explicit_target_closes_prerequisite_chain_without_hang(tmp_path
 
     @node
     def campaign():
-        return root.submit(middle.submit(leaf.submit(2)))
+        return root(middle(leaf(2)))
 
     with FlowExecutor(log=tmp_path) as flow:
-        graph = flow.construct(campaign)
+        graph = construct_node(flow, campaign)
         snapshot = _run_bounded(lambda: flow.resolve(graph, graph.find("root")))
         assert calls == ["leaf", "middle", "root"]
         leaf_node = graph.find("leaf")
@@ -508,10 +432,10 @@ def test_resolve_auto_resolve_root_closes_prerequisite_chain(tmp_path):
 
     @node
     def campaign():
-        return root.submit(middle.submit(leaf.submit(1)))
+        return root(middle(leaf(1)))
 
     with FlowExecutor(log=tmp_path) as flow:
-        graph = flow.construct(campaign)
+        graph = construct_node(flow, campaign)
         flow.enable_auto_resolve(graph, graph.find("root"))
         snapshot = _run_bounded(lambda: flow.resolve(graph))
         assert calls == ["leaf", "middle", "root"]
@@ -543,10 +467,10 @@ def test_resolve_explicit_prerequisite_leaves_dependent_unresolved_then_resolves
 
     @node
     def campaign():
-        return root.submit(middle.submit(leaf.submit(2)))
+        return root(middle(leaf(2)))
 
     with FlowExecutor(log=tmp_path) as flow:
-        graph = flow.construct(campaign)
+        graph = construct_node(flow, campaign)
         snapshot = _run_bounded(lambda: flow.resolve(graph, graph.find("middle")))
         assert calls == ["leaf", "middle"]
         assert snapshot[graph.find("leaf")] == 4

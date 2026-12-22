@@ -18,7 +18,7 @@ def echo(value, factor=1):
 @node
 def double(values):
     """Add one to every value, concurrently."""
-    futures = [bump.submit(v) for v in values]
+    futures = [bump(v) for v in values]
     return gather(futures)
 
 

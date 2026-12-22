@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, node
 from sequence_extensions.flow._internal.planning import binding
 from sequence_extensions.flow._internal.planning.binding import PlanBinding
@@ -34,7 +35,7 @@ def test_construct_from_plan_binds_positional_keyword_only_and_defaults():
 
     doc = _plan(a=1, c=4)
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root, plan=doc)
+        graph = construct_node(flow, root, plan=doc)
         assert flow.run(graph).result == [1, 2, 4]
 
 
@@ -57,7 +58,7 @@ def test_plan_root_default_value_used_when_entry_has_no_value():
         "edges": [],
     }
     with FlowExecutor(log=None) as flow:
-        assert flow.run(flow.construct(root, plan=doc)).result == 7
+        assert flow.run(construct_node(flow, root, plan=doc)).result == 7
 
 
 def test_bind_inputs_covers_positional_defaults_and_extra_kwargs():
@@ -138,29 +139,29 @@ def test_prepare_plan_rejects_unknown_node_parameter_and_accepts_varkw(tmp_path)
 
     @node
     def root():
-        return leaf.submit(1)
+        return leaf(1)
 
     @node
     def loose_root():
-        return loose.submit(a=1)
+        return loose(a=1)
 
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root)
+        graph = construct_node(flow, root)
         plan = flow.export_plan(graph)
         leaf_entry = next(n for n in plan["nodes"] if n["name"] == "leaf")
         leaf_entry["params"].append(
             {"name": "nope", "type": "", "required": False, "default": None, "value": 1}
         )
         with pytest.raises(ValueError, match="unknown parameter 'nope'"):
-            flow.construct(root, plan=plan)
+            construct_node(flow, root, plan=plan)
 
-        graph2 = flow.construct(loose_root)
+        graph2 = construct_node(flow, loose_root)
         plan2 = flow.export_plan(graph2)
         loose_entry = next(n for n in plan2["nodes"] if n["name"] == "loose")
         loose_entry["params"].append(
             {"name": "extra", "type": "", "required": False, "default": None, "value": 2}
         )
-        loaded = flow.construct(loose_root, plan=plan2)
+        loaded = construct_node(flow, loose_root, plan=plan2)
         assert flow.run(loaded).result == {"a": 1}
 
 
@@ -171,7 +172,7 @@ def test_construct_plan_accepts_root_var_keyword_inputs():
 
     doc = _plan(plan=1, tag="x")
     with FlowExecutor(log=None) as flow:
-        graph = flow.construct(root, plan=doc)
+        graph = construct_node(flow, root, plan=doc)
         assert flow.run(graph).result == {"plan": 1, "extra": {"tag": "x"}}
 
 

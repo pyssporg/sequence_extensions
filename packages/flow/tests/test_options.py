@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, node
 
 
@@ -44,7 +45,7 @@ def test_empty_log_string_disables_log():
         return 1
 
     with FlowExecutor(log="") as flow:
-        run = flow.run(flow.construct(campaign))
+        run = flow.run(construct_node(flow, campaign))
     assert run.log is None
 
 

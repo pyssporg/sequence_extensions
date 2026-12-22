@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 from sequence_extensions.futures import RecursivePool
 
@@ -74,12 +75,12 @@ def _calls_inside(x):
 
 @node(retries=0)
 def _parent_of_calls(x):
-    return _calls_inside.submit(x)
+    return _calls_inside(x)
 
 
 @node(retries=0)
 def _submits_inside():
-    return _plain.submit(1)
+    return _plain(1)
 
 
 @node(retries=0)
@@ -103,20 +104,20 @@ def test_process_worker_can_spawn_its_own_process_pool(tmp_path):
     # Regression: a grid-sweep node spawns nested workers from its own pool.
     @node
     def campaign():
-        return _spawns_a_pool.submit([1, 2, 3])
+        return _spawns_a_pool([1, 2, 3])
 
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
-        run = flow.run(flow.construct(campaign))
+        run = flow.run(construct_node(flow, campaign))
     assert run.result == [2, 4, 6]
 
 
 def test_process_results_records_and_workers(tmp_path):
     @node
     def campaign():
-        return gather([_plain.submit(i) for i in range(4)])
+        return gather([_plain(i) for i in range(4)])
 
     with FlowExecutor(process_workers=2, log=tmp_path) as flow:
-        run = flow.run(flow.construct(campaign))
+        run = flow.run(construct_node(flow, campaign))
     assert run.result == [0, 2, 4, 6]
     records = _read_log(tmp_path)
     nodes = _node_records(records)
@@ -129,11 +130,11 @@ def test_process_results_records_and_workers(tmp_path):
 def test_process_error_and_retry_records(tmp_path):
     @node
     def campaign():
-        return _boom.submit(1)
+        return _boom(1)
 
     with FlowExecutor(process_workers=1, log=tmp_path / "err") as flow:
         with pytest.raises(ValueError, match="bad 1"):
-            flow.run(flow.construct(campaign))
+            flow.run(construct_node(flow, campaign))
     boom = next(r for r in _node_records(_read_log(tmp_path / "err")) if r["node"] == "_boom")
     assert boom["status"] == "error" and boom["error"]["type"] == "ValueError"
 
@@ -142,10 +143,10 @@ def test_process_error_and_retry_records(tmp_path):
 
     @node
     def retry_root():
-        return _flaky.submit(str(counter))
+        return _flaky(str(counter))
 
     with FlowExecutor(process_workers=2, log=tmp_path / "flaky_logs") as flow:
-        run = flow.run(flow.construct(retry_root))
+        run = flow.run(construct_node(flow, retry_root))
     assert run.result == 3
     nodes = [r for r in _node_records(_read_log(tmp_path / "flaky_logs")) if r["node"] == "_flaky"]
     assert [n["status"] for n in nodes] == ["error", "error", "ok"]
@@ -159,10 +160,10 @@ def test_process_retry_success_is_not_a_failed_node(tmp_path):
 
     @node
     def retry_root():
-        return _flaky.submit(str(counter))
+        return _flaky(str(counter))
 
     with FlowExecutor(process_workers=1, log=tmp_path / "logs") as flow:
-        graph = flow.construct(retry_root)
+        graph = construct_node(flow, retry_root)
         run = flow.run(graph)
         assert run.status == "ok" and run.result == 3
         assert run.failed_nodes == ()
@@ -171,22 +172,22 @@ def test_process_retry_success_is_not_a_failed_node(tmp_path):
 def test_process_dependency_skip_and_direct_call(tmp_path):
     @node
     def campaign():
-        a = _boom.submit(1)
-        return _plain.submit(a)
+        a = _boom(1)
+        return _plain(a)
 
     with FlowExecutor(process_workers=2, log=tmp_path / "dep") as flow:
         with pytest.raises(ValueError, match="bad 1"):
-            flow.run(flow.construct(campaign))
+            flow.run(construct_node(flow, campaign))
     records = _node_records(_read_log(tmp_path / "dep"))
     plain = next(r for r in records if r["node"] == "_plain")
     assert plain["status"] == "skipped" and plain["reason"] == "dependency failed"
 
     @node
     def direct_root(x):
-        return _child_direct.submit(x)
+        return _child_direct(x)
 
     with FlowExecutor(process_workers=1, log=tmp_path / "direct") as flow:
-        run = flow.run(flow.construct(direct_root, 2))
+        run = flow.run(construct_node(flow, direct_root, 2))
     assert run.result == 8
 
 
@@ -195,11 +196,11 @@ def test_process_timeout_kills_child_and_parent_writes_record(tmp_path):
 
     @node
     def timed():
-        return _slow_then_mark.submit(1, str(marker))
+        return _slow_then_mark(1, str(marker))
 
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
         with pytest.raises(TimeoutError):
-            flow.run(flow.construct(timed))
+            flow.run(construct_node(flow, timed))
     time.sleep(0.4)
     assert not marker.exists(), "timed-out process body survived its child kill"
     nodes = _node_records(_read_log(tmp_path))
@@ -214,10 +215,10 @@ def test_process_timeout_kills_child_and_parent_writes_record(tmp_path):
 def test_process_worker_crash_fails_run_and_returns(tmp_path):
     @node
     def campaign():
-        return _kills_its_worker.submit(1)
+        return _kills_its_worker(1)
 
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
-        graph = flow.construct(campaign)
+        graph = construct_node(flow, campaign)
         with pytest.raises((ChildProcessError, OSError, RuntimeError, pickle.PicklingError)):
             flow.run(graph)
     recs = _read_log(tmp_path)
@@ -228,15 +229,15 @@ def test_process_worker_crash_fails_run_and_returns(tmp_path):
 def test_submit_and_run_inside_process_worker_are_rejected(tmp_path):
     @node
     def root():
-        return _submits_inside.submit()
+        return _submits_inside()
 
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
         with pytest.raises(RuntimeError, match="process worker"):
-            flow.run(flow.construct(root))
+            flow.run(construct_node(flow, root))
 
     with FlowExecutor(process_workers=1, log=None) as flow:
         with pytest.raises(RuntimeError, match="process worker"):
-            flow.run(flow.construct(_parent_of_calls, 2))
+            flow.run(construct_node(flow, _parent_of_calls, 2))
 
 
 @node(retries=0)
@@ -249,11 +250,11 @@ def _returns_a_live_future():
 def test_process_node_with_dependency_runs_in_child_and_logs_dependency(tmp_path):
     @node
     def campaign():
-        first = _plain.submit(4)
-        return _plain.submit(first)
+        first = _plain(4)
+        return _plain(first)
 
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
-        run = flow.run(flow.construct(campaign))
+        run = flow.run(construct_node(flow, campaign))
     assert run.result == 16
     nodes = [r for r in _node_records(_read_log(tmp_path)) if r["node"] == "_plain"]
     assert [n["status"] for n in nodes] == ["ok", "ok"]
@@ -266,11 +267,11 @@ def test_process_node_with_dependency_runs_in_child_and_logs_dependency(tmp_path
 def test_process_worker_returning_a_live_future_fails(tmp_path):
     @node
     def campaign():
-        return _returns_a_live_future.submit()
+        return _returns_a_live_future()
 
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
         with pytest.raises(RuntimeError, match="cannot return a live future"):
-            flow.run(flow.construct(campaign))
+            flow.run(construct_node(flow, campaign))
     record = next(
         r for r in _node_records(_read_log(tmp_path)) if r["node"] == "_returns_a_live_future"
     )
@@ -281,7 +282,7 @@ def test_process_worker_returning_a_live_future_fails(tmp_path):
 def test_process_dispatch_failure_is_logged_as_skipped_dispatch_failed(tmp_path, monkeypatch):
     @node
     def campaign():
-        return _plain.submit(1)
+        return _plain(1)
 
     original = RecursivePool.submit
 
@@ -293,7 +294,7 @@ def test_process_dispatch_failure_is_logged_as_skipped_dispatch_failed(tmp_path,
     monkeypatch.setattr(RecursivePool, "submit", failing_submit)
     with FlowExecutor(process_workers=1, log=tmp_path) as flow:
         with pytest.raises(RuntimeError, match="process dispatch broke"):
-            flow.run(flow.construct(campaign))
+            flow.run(construct_node(flow, campaign))
     records = _read_log(tmp_path)
     nodes = _node_records(records)
     campaign = next(r for r in nodes if r["node"] == "campaign")

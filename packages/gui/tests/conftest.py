@@ -33,9 +33,9 @@ def scale(value: int, factor: int = 1) -> int:
 
 @node
 def root(n: int = 2, factor: int = 3) -> list:
-    doubled = [double.submit(i) for i in range(n)]
+    doubled = [double(i) for i in range(n)]
     # factor is left unset so the GUI can override it.
-    return gather([scale.submit(item) for item in doubled])
+    return gather([scale(item) for item in doubled])
 '''
 
 REQUIRED_FLOW = '''\
@@ -68,7 +68,7 @@ def boom() -> None:
 
 @node
 def failing() -> None:
-    return boom.submit()
+    return boom()
 '''
 
 TYPED_FLOW = '''\

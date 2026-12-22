@@ -1,8 +1,10 @@
 """JSON-lines audit log — the executed truth of a flow run.
 
-One file per run, one JSON object per line, written while things happen
-(attempt granularity for nodes).  The log is the product: diffable,
-greppable, and language-neutral.  Large payloads are never inlined; by
+One file per run, one JSON object per line.  ``run_start`` is written at
+entry; node records and ``run_end`` are buffered in memory and written after
+finalization (see ``session.py``); ``write`` remains thread-safe.  The log is
+the product: diffable, greppable, and language-neutral.  Large payloads are
+never inlined; by
 convention a node returns a :class:`~pathlib.Path` for anything bulky, and
 paths are logged as path plus content hash.
 
@@ -18,7 +20,7 @@ Record kinds (all get ``seq`` and ``schema`` added on write):
   ``parent_attempt`` the enclosing node's attempt number.  An executed
   attempt also carries ``policy`` — the effective retry / backoff /
   timeout values and the per-field source.
-* ``run_end`` — written at exit (``status`` ok/error/timeout, result or
+* ``run_end`` — written at exit (``status`` ok/error/cancelled, result or
   error).
 
 Reading side: :meth:`RunLog.records` reads a log back whole;
@@ -79,11 +81,13 @@ FIXED_TIMING_FIELDS = ("start", "end", "started", "ended")
 class RunLog:
     """Thread-safe JSON-lines writer; one file per run.
 
-    ``write`` is safe from any thread (nodes log their attempts from pool
-    workers).  ``seq`` (per-run monotonic record number) and ``schema`` are
-    added to every record on write.  Writing to a closed (or never opened)
-    log raises — the flow layer closes the log only after every record is
-    in, so a late write is a bug, not a dropped line.
+    ``write`` is safe from any thread.  The run layer writes ``run_start`` at
+    entry, buffers node records in memory, and writes them with ``run_end``
+    after finalization.  ``seq`` (per-run monotonic record number) and
+    ``schema`` are added to every record on write.  Writing
+    to a closed (or never opened) log raises — the flow layer closes the log
+    only after every record is in, so a late write is a bug, not a dropped
+    line.
 
     ``fixed_clock=True`` opts the log into reference mode: records are
     buffered and written at :meth:`close`, in canonical order (``run_start``,
@@ -243,10 +247,11 @@ class RunLog:
     def abandon(self) -> None:
         """Drop every later record.
 
-        A run-level timeout cannot preempt the abandoned attempt thread;
-        it may keep producing records after ``run_end``.  Those records
-        describe work that is still running and must not corrupt the log,
-        so writes after this call are no-ops.
+        No run-level timeout exists; the flow writes its records before
+        abandoning and closing the log.  This is a defensive guard against
+        late attempt/thread records arriving after finalization — a per-node
+        timeout can leave an abandoned thread still running.  Writes after
+        this call are no-ops.
         """
         self._abandoned = True
 

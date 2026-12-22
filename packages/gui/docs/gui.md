@@ -62,7 +62,7 @@ restart; a running job must finish first.
 Root inputs and unbound node parameters can be edited in the plan; values the
 flow binds explicitly are marked `read_only` by the engine and shown read-only.
 Per-node policy edits go into `plan.nodes[].policy` and reach the engine through
-the plan document (`construct(..., plan=...)`) and `FlowExecutor.override`
+the plan document (`lazy_root(..., plan=...)` creates the root handle and `construct(handle, plan=...)` builds the graph) and `FlowExecutor.override`
 semantics; edits target one occurrence by identity (`name #instance`). The
 **Resolve node** button (`#resolve-node`) is enabled for a selected non-root
 plan node once a complete plan has been built, and double-clicking a graph node

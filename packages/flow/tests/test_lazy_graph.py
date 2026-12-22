@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
+
+from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, gather, node
 from sequence_extensions.flow._internal.occurrences import occurrence_of
 from sequence_extensions.futures import RecursiveFuture
@@ -81,6 +84,39 @@ def test_construct_lazy_root_auto_resolve_false_is_one_node_without_body():
     assert [node_item.name for node_item in graph.nodes] == ["flow"]
     assert calls == []
     assert graph.has_unresolved_nodes is True
+
+
+def test_lazy_root_returns_detached_handle_and_construct_rejects_bare_node():
+    calls, _add, _scale, _inner, _outer, flow = _example()
+    with FlowExecutor(log=None) as flow_executor:
+        handle = flow_executor.lazy_root(flow)
+        assert isinstance(handle, RecursiveFuture)
+        assert occurrence_of(handle).graph is None
+        assert calls == []
+        with pytest.raises(TypeError, match="lazy node handle"):
+            flow_executor.construct(flow)
+
+
+def test_plan_bound_lazy_root_construct_expands():
+    @node
+    def root(a: int, b: int = 2) -> list:
+        return [a, b]
+
+    doc = {
+        "schema": "flow-plan/3",
+        "parameters": [
+            {"name": "a", "type": "int", "required": False, "default": None, "value": 1},
+            {"name": "b", "type": "int", "required": False, "default": None, "value": 4},
+        ],
+        "nodes": [],
+        "edges": [],
+    }
+    with FlowExecutor(log=None) as flow_executor:
+        handle = flow_executor.lazy_root(root, plan=doc)
+        assert isinstance(handle, RecursiveFuture)
+        graph = flow_executor.construct(handle, plan=doc, expand=True)
+        assert [item.name for item in graph.nodes] == ["root"]
+        assert flow_executor.run(graph).result == [1, 4]
 
 
 def test_resolve_root_materializes_direct_children_without_leaf_bodies(tmp_path):
@@ -202,7 +238,7 @@ def test_calls_inside_a_body_are_fresh_occurrences_with_stable_identity():
         return gather([first, second])
 
     with FlowExecutor(log=None) as flow_executor:
-        graph = flow_executor.construct(root)
+        graph = construct_node(flow_executor, root)
         identities = {
             node_item.identity_key() for node_item in graph.nodes if node_item.name == "leaf"
         }

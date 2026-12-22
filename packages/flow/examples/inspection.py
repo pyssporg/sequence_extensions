@@ -10,7 +10,7 @@ from .definitions import campaign, campaign_auto
 def inspect_frontier(*, workers: int = 1, limit: int = 2) -> dict:
     """Resolve the marked frontier before any run log exists."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
-        graph = flow.construct(campaign, limit)
+        graph = flow.construct(flow.lazy_root(campaign, limit), expand=True)
         flow.enable_auto_resolve(graph, graph.find("expand"))
         snapshot = flow.resolve(graph)
         prepare = graph.find("prepare", instance=1)
@@ -32,7 +32,7 @@ def inspect_frontier(*, workers: int = 1, limit: int = 2) -> dict:
 def open_one_node(*, workers: int = 1, limit: int = 2) -> dict:
     """Resolve one chosen node while the rest of the work stays unexecuted."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
-        graph = flow.construct(campaign, limit)
+        graph = flow.construct(flow.lazy_root(campaign, limit), expand=True)
         flow.enable_auto_resolve(graph, graph.find("expand"))
         flow.resolve(graph)
         train_one = graph.find("train", instance=1)
@@ -52,7 +52,7 @@ def open_one_node(*, workers: int = 1, limit: int = 2) -> dict:
 def auto_resolve_one(*, workers: int = 1, limit: int = 2) -> dict:
     """Mark only one occurrence with enable_auto_resolve and resolve it."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
-        graph = flow.construct(campaign, limit)
+        graph = flow.construct(flow.lazy_root(campaign, limit), expand=True)
         flow.enable_auto_resolve(graph, graph.find("expand"))
         flow.resolve(graph)
         train_one = graph.find("train", instance=1)
@@ -75,7 +75,7 @@ def re_inspect_override_reset(
 ) -> dict:
     """Override the fan-out limit, resolve new children, then reset_overrides."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
-        graph = flow.construct(campaign_auto, limit)
+        graph = flow.construct(flow.lazy_root(campaign_auto, limit), expand=True)
         flow.resolve(graph)
         initial_trains = len([node for node in graph.nodes if node.name == "train"])
         expand = graph.find("expand")

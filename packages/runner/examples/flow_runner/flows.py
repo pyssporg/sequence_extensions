@@ -75,6 +75,6 @@ def campaign(cases_dir: Path, out_dir: Path = "out", tolerance: float = 1.5) -> 
     out_dir = Path(out_dir)
     _clear_markers(out_dir)
     cases = _case_paths(cases_dir)
-    sims = [simulate.submit(case, out_dir) for case in cases]
-    evaluations = [evaluate.submit(sim, tolerance) for sim in sims]
-    return summarize.submit(gather(evaluations))
+    sims = [simulate(case, out_dir) for case in cases]
+    evaluations = [evaluate(sim, tolerance) for sim in sims]
+    return summarize(gather(evaluations))
