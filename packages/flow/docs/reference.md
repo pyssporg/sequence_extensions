@@ -94,12 +94,13 @@ resolves that dependency's returned work; the target's own returned work stays
 pending. `run` submits the root future once to `RecursivePool`.
 Every node that executes is reachable through returned work, argument dependencies, or
 `gather`, and a dropped handle is an unexecuted occurrence. `on_attempt` hooks
-assemble records; `GraphNodes.outcome` derives each occurrence's transient
-outcome (status, value, error, origin) from its persistent future's result,
-exception, cancellation, and failure origin, following returned futures through
-`future.result()` (containers stay opaque), and that origin supplies skip
+assemble records; `GraphNodes.outcome` projects each occurrence's transient
+outcome (status, value, error, origin) from futures-owned outcome and failure-origin
+state, following returned futures through `future.result()` (containers stay opaque),
+and that origin supplies skip
 causes. Flow keeps no result hook or outcome store. The cancellation watcher
-cancels occurrence futures and the evaluation. Futures enforces a node's timeout over that node's own function
+cancels occurrence futures to stop running/process attempts, then calls futures
+`Evaluation.cancel()` for pending work. Futures enforces a node's timeout over that node's own function
 body (its attempt, thread or process child) and gives each retry a fresh limit;
 expiry reports the attempt as `timeout` (`TimeoutError`), abandons the attempt,
 and kills a timed-out process child. A parent's timeout does not bound returned
@@ -146,8 +147,8 @@ occurrence's arguments and policy through futures `override`,
 `override_arguments`, and `override_policy`; `process=True` dispatches through
 the child-process attempt engine. Graph evaluation (`run`/`resolve`) lets
 futures resolve the graph; `run` and `Finalize` read each occurrence's outcome
-through `GraphNodes.outcome`, deriving status, value, error, and failure origin
-from its persistent future's result (returned futures followed through
+through `GraphNodes.outcome`, projecting status, value, error, and failure origin
+from futures-owned outcome state (returned futures followed through
 `future.result()`, containers opaque) with no completion view or result store in
 flow. A blocking `.result()` on an
 incomplete future inside a node body raises with guidance instead of deadlocking.
@@ -177,15 +178,18 @@ The executor is a context manager. It owns its default pool; a caller-supplied
 `pool=` is never settled by the executor. Graph evaluation goes through the
 pool's `submit` API: flow submits the root occurrence's persistent future once,
 so futures owns graph scheduling, dependency resolution, returned-work
-resolution, per-attempt timeout enforcement, policy override, and downstream
-invalidation. Flow keeps the run envelope: audit, policy precedence, plan, log,
-occurrence identity, process records, and cancellation. Every executed node is
+resolution, outcomes and failure origins, argument binding and current invocation state,
+attempts and per-future cancellation, per-attempt timeout enforcement, policy override, and downstream
+invalidation. Flow keeps the run envelope: audit, policy precedence and
+provenance, plan, log,
+occurrence identity, process records, and run-scoped cancellation coordination. Every executed node is
 reachable through returned work, argument dependencies, or `gather`; a dropped
 handle is an unexecuted occurrence. `Pass` is an observer/runtime over the
 futures graph with no eager threads and no detached drain; `GraphNodes.outcome`
-derives node outcomes from futures outcomes (returned futures followed, bare
+projects node outcomes from futures outcome state (returned futures followed, bare
 containers opaque) whose origins supply skip causes, and the cancellation watcher
-cancels occurrence futures and the evaluation. `Finalize`, `AttemptRecords`, and `AttemptExecution` adapt
+cancels occurrence futures to stop running/process attempts, then calls futures
+`Evaluation.cancel()` for pending work. `Finalize`, `AttemptRecords`, and `AttemptExecution` adapt
 records and process replay. The graph is mutable state passed in; the executor
 never stores it.
 

@@ -38,6 +38,8 @@ Records live in the cold-storage archive; extract one with `bdf archive read <ID
   3.0 replaces the @task/@flow split and global configuration with one @node primitive and execute_flow(node, options=RunOptions(...)); nested flows are child runs with parent linkage
 - **DR-018** — Compose with nodes, not nested runs · accepted · 2026-10-21 · `DR-018`
   remove child runs; a node tree is one run and one log, submitted composites return futures, and gather combines them without blocking a worker
+- **DR-024** — Pin cancellation scope, timing, and audit semantics · accepted · 2026-12-22 · `DR-024`
+  Use one futures-owned cancellation rule for every execution scope with flow verdict audit and rerun additions
 
 ### Architecture
 
@@ -61,6 +63,8 @@ Records live in the cold-storage archive; extract one with `bdf archive read <ID
   harden the engine against adversarial probes by settling every attempt, retrying iteratively, uniquely aliasing process nodes, canonicalizing strict logs, and counting repeated diff records
 - **DR-022** — Flow runs on the futures graph substrate · accepted · 2026-12-21 · `DR-022`
   Futures owns graph scheduling, policy override, argument introspection, and downstream invalidation; flow is the audit run layer with private occurrence metadata and six public names
+- **DR-023** — Futures owns future and graph state; flow observes for audit · accepted · 2026-12-22 · `DR-023`
+  Futures owns graph and execution mechanics; flow owns plan audit occurrence identity gather and run-scoped coordination
 
 ### Verification
 

@@ -7,6 +7,8 @@ stream.
 
 | Date | ID | Decision | Layers | Status | Record |
 |---|---|---|---|---|---|
+| 2026-12-22 | DR-024 | Pin cancellation scope, timing, and audit semantics | product, architecture, implementation | accepted | `DR-024` |
+| 2026-12-22 | DR-023 | Futures owns future and graph state; flow observes for audit | architecture, implementation | accepted | `DR-023` |
 | 2026-12-21 | DR-022 | Flow runs on the futures graph substrate | architecture, implementation | accepted | `DR-022` |
 | 2026-11-19 | AD-004 | One headless run API in flow_runner behind both frontends | architecture, implementation | accepted | `AD-004` |
 | 2026-11-19 | AD-003 | Ship one distribution with a GUI extra | architecture, implementation | accepted | `AD-003` |

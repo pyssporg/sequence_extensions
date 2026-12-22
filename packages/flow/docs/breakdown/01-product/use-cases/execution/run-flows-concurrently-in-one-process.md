@@ -29,6 +29,6 @@ Several campaigns run at the same time in one process, for example a server hand
 4. A campaign that runs process-backed work and then stops does not cancel another campaign's queued work.
 5. Isolation is within one process and one machine; across hosts is out of scope.
 
-**Where it fits.** Stopping one run's pending evaluation work is the futures package's (Cancel an evaluation and its pending work) capability; concurrency limits and a shared budget are (Run a campaign in parallel within a chosen budget) `CP-017`; compute-heavy work is (Run CPU-bound tasks in parallel) `CP-022`; embedding in a host is (Embed the flow engine in a host application) `CP-027`.
+**Where it fits.** Stopping one run is (Cancel a run) `CP-056`; concurrency limits and a shared budget are (Run a campaign in parallel within a chosen budget) `CP-017`; compute-heavy work is (Run CPU-bound tasks in parallel) `CP-022`; embedding in a host is (Embed the flow engine in a host application) `CP-027`.
 
 **Where it strains.** Isolation is within one process and one machine; across hosts is out of scope. A deliberately shared budget means campaigns contend for it, and stopping one run does not stop another's work.

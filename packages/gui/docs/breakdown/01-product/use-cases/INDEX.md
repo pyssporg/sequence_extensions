@@ -12,5 +12,5 @@ summary: The browser realization of core prepare, run, watch, and cancel use cas
 - **CP-038** [Prepare a run in the browser](see-the-plan-as-a-simple-graph.md) — Choose a project flow and shape its plan in the browser — flow inputs, exposed step values, and per-occurrence policy — before any run record exists
 - **CP-062** [Watch a run while it runs](watch-a-run-while-it-runs.md) — Attempts appear while the run continues, not only at the end
 - **CP-085** [Start a run and read its verdict](start-a-run-and-read-its-verdict.md) — Start a prepared plan, wait for the run to finish, and read how it went, including result, duration, and run log location
-- **CP-087** [Cancel a running job](cancel-a-running-job.md) — Stop one running job and keep the attempts already shown; the server and other jobs continue
+- **CP-087** [Cancel a running job](cancel-a-running-job.md) — Hard-stop one running job without promising a complete run record; keep reported attempts, finished-job outcomes, the server, and other jobs
 <!-- pb:index:end -->

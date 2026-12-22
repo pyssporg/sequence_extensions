@@ -21,7 +21,7 @@ The package is three public modules (`recursive_future.py`, `recursive_graph.py`
 | --- | --- |
 | Submit vs result | `submit` returns an `Evaluation`; `result` waits on it |
 | Direct run | `run()` returns the fresh raw body result; unsettled, failed, or cancelled future inputs raise `UnavailableInputError` without running |
-| Cancellation | `Evaluation.cancel()` cancels pending work; running work continues; other evaluations are unaffected |
+| Cancellation | Step and evaluation mechanics follow (Uniform cancellation policy) `INFO-056` |
 | Dependency failure | Dependents cancel transitively and never run; independent branches continue; the error reaches the caller |
 | Ownership | Evaluations claim steps on reach; a non-force evaluation reaching an owned step rejects with `BusyStepError`, keeping results; `run()` claims nothing and may overlap |
 | Force | `force=True` reruns reachable steps once per evaluation; busy root defers until release; current run unaffected |

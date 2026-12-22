@@ -24,7 +24,7 @@ The public types and operations sit over the futures library; the six-name surfa
   handle is a detached root; inside an active graph it registers and returns one occurrence. A node body returns
   its raw result; returned futures must be direct or explicit `gather(...)`/futures `unpack(iterable)`, and bare containers are
   opaque and not followed.
-- `FlowGraph` owns nodes, edges, parameters, policy, `auto_resolve`, records, and the blocked frontier;
+- `FlowGraph` owns occurrence nodes, parameters, policy, `auto_resolve`, records, and the blocked frontier; the futures graph remains the owner of graph shape, edges, and outcomes, while flow keeps the occurrence map and metadata;
   public members are `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes`. `find` accepts a name or a future
   handle; `nodes` exposes private occurrence metadata records by identity (`name`, `path`, `instance`) with `params`, `policy`,
   `auto_resolve`, and `dependents`. Resolution state comes from each node's futures outcome (`GraphNodes.resolved_value`); metadata
@@ -36,10 +36,8 @@ The public types and operations sit over the futures library; the six-name surfa
   argument dependencies, or `gather`, and a dropped handle is an unexecuted occurrence. Futures owns graph scheduling,
   dependency and returned-work resolution, per-attempt timeout enforcement (that node's own body, with a fresh limit per
   retry, recording the attempt as `timeout`; returned or child-subworkflow work needs its own timeout), policy override, and downstream invalidation. Flow's
-  `Pass` is an observer/runtime with no eager threads and no detached drain; `GraphNodes.outcome` derives each occurrence's
-  transient outcome from its persistent future (returned futures followed through `future.result()`, containers opaque), its
-  failure origin supplies skip causes, no result hook or outcome store exists, and a cancellation watcher cancels occurrence
-  futures and the evaluation.
+  `Pass` observes runtime without eager threads or detached drain; `GraphNodes.outcome` projects futures outcome/origin for skip causes, with no result hook or store.
+  The cancellation watcher delegates the run-owned `Evaluation` under (Flow run semantics and the run log) `INFO-059`; flow performs no occurrence fan-out.
 - `lazy_root(node, *args, plan=None, **kwargs)` returns a detached lazy root handle; with `plan=` it takes no extra arguments,
   loads and validates the `flow-plan/3` document, and binds root inputs from it. `construct(handle, plan=None, expand=False)`
   accepts only a detached lazy root handle, yields a root-only graph when the root's `auto_resolve=False` and `expand=False`,
@@ -58,7 +56,7 @@ The public types and operations sit over the futures library; the six-name surfa
   `auto_resolve`, clears each occurrence's persistent-future state, and writes a complete log. A declared cycle raises `CycleError` before execution.
 - `Run` carries `result`, `run_id`, `node`, `status` (`ok`/`error`/`cancelled`), `log`, `duration_ms`, `attempt`, `started`, `ended`,
   `error`, and `failed_nodes`; `result` is the root's actual final value after returned work resolves; failure raises the
-  node's exception with `.run` attached, and cancellation returns `status="cancelled"` without raising.
+  node's exception with `.run` attached, and accepted cancellation returns `status="cancelled"` without raising; verdict, root-result, and rerun rules belong to `INFO-059`.
 - `gather(value)` resolves handles inside a container and preserves its shape; it creates a future-backed gather occurrence with
   template and dependency metadata, requires an active graph, and stays transparent in plans (`kind: "gather"`, empty `params`)
   and run logs (no node records).
@@ -67,6 +65,6 @@ The public types and operations sit over the futures library; the six-name surfa
   per-attempt timeout, process kill, attempt callbacks, scheduling, dependency and returned-work resolution, policy override, and downstream
   invalidation, plus the public surfaces flow calls (`run()`/`result()`, `validate`, `RecursivePool.submit`
   returning an `Evaluation`). Flow owns audit, policy precedence, plan, run log, identity, process envelope, occurrence metadata,
-  override/reset/export, outcome derivation through `GraphNodes.outcome`, failure-cause resolution in `Finalize.dependency_error_for_node`, and process child
+  override/reset/export, the audit projection over futures outcomes and failure origins, and process child
   record replay. Run/finalize writes no values or errors onto occurrence metadata; `Run.result`, run-log node records, and
   `failed_nodes` are unchanged. A generic `guard` hook rejects blocking on an incomplete future inside a body.

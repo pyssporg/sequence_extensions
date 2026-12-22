@@ -20,10 +20,11 @@ futures library. Its public surface is exactly six names: `@node`, `gather`,
 `FlowGraph`, `FlowExecutor`, `Run`, and `RunLog`; `FlowNode` is no longer
 exported and lives as private occurrence metadata. The split of graph from
 executor is owned by the flow layer; `futures.RecursiveFuture` and
-`RecursivePool` are the graph substrate that owns scheduling, dependency and
-returned-work resolution, policy override, and downstream invalidation. Flow
-adds audit, policy precedence, plan, log, identity, process envelope, and
-occurrence metadata.
+`RecursivePool` are the graph substrate that owns future and graph state:
+scheduling, dependency and returned-work resolution, outcomes and failure origins,
+argument binding and current invocation state, attempts and uniform cancellation, policy override, and downstream invalidation. Flow
+adds occurrence registry and identity, plan baselines and read-only/settable rules, sparse policy layers and provenance,
+`auto_resolve`, gather shape reconstruction, audit enrichment, log, process envelope and replay, `save_payloads`, and run cancellation acceptance, verdict, and rerun exclusion.
 
 The public members of each type and the executor operations are (Flow public
 members and executor operations) `INFO-061`. Policy and executor parameters are

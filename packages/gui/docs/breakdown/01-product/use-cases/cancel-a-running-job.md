@@ -2,7 +2,7 @@
 id: CP-087
 type: capability
 title: Cancel a running job
-summary: Stop one running job and keep the attempts already shown; the server and other jobs continue
+summary: Hard-stop one running job without promising a complete run record; keep reported attempts, finished-job outcomes, the server, and other jobs
 date: 2026-12-14
 status: current
 ---
@@ -11,15 +11,15 @@ status: current
 
 ## Purpose
 
-The operator watching a run that is wrong or stuck uses this capability to stop that run and keep the attempts already reported, so no more work is spent; without it, only a timeout or shutting down the server ends it.
+The operator watching a run that is wrong or stuck uses this capability to hard-stop its worker process group and keep attempts already reported; without it, only a timeout or shutting down the server stops the worker.
 
 ---
 
-The operator watching a run that is wrong or stuck needs to stop it without killing the GUI or disturbing other runs. Stopping ends further work for that run and keeps the attempts already shown, so no more work is spent and what already happened is not erased.
+The operator watching a run that is wrong or stuck needs to hard-stop its worker process group without killing the GUI or disturbing other runs. Stopping ends further work in that process group and keeps the attempts already shown; detached descendants and external work can continue.
 
 **The request** is "stop this job without killing the GUI."
 
-**The goal** is to stop further work for one running job, leave the server and other jobs alone, and keep the record of what was already reported.
+**The goal** is to hard-stop one running job's worker process group, leave the server and other jobs alone, and keep the record of what was already reported. This is not cooperative library cancellation and does not promise a finalized run record.
 
 **The observable outcome** is that the job ends as cancelled, the browser shows that outcome, asking to stop again is harmless, an already-finished job keeps its final outcome, attempts already shown stay visible, and other jobs and the web server keep running.
 
@@ -31,4 +31,4 @@ The operator watching a run that is wrong or stuck needs to stop it without kill
 
 **Where it fits.** It sits during (Start a run and read its verdict) `CP-085` and after attempts have appeared under (Watch a run while it runs) `CP-062`; preparing the plan whose run it stops is (Prepare a run in the browser) `CP-038`.
 
-**Where it strains.** Stopping is a hard stop, not a checkpoint the run can observe. A stopped job ends with no result, so the verdict can show only cancellation and the attempts already reported. A step that was running when it stopped leaves no completed record, and the GUI cannot show what that step had done internally.
+**Where it strains.** Stopping is a hard stop, not a checkpoint the run can observe and not the library's cooperative cancellation with its complete-record promise. A stopped job ends with no result, so the verdict can show only cancellation and the attempts already reported. A step that was running when it stopped leaves no completed record, and the GUI cannot show what that step had done internally. Work outside the worker process group remains caller-owned.
