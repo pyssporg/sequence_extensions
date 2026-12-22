@@ -2,8 +2,8 @@
 id: INFO-001
 type: info
 title: 00-intent — Vision & Goals
-summary: Vision, goal, requirements, and success criteria — parallel, deterministic, audited campaign execution, local or at HPC
-date: 2026-10-14
+summary: Vision, goal, requirements, and success criteria — parallel, deterministic, audited campaign execution, local or at HPC through recipes
+date: 2026-12-22
 status: current
 ---
 
@@ -15,10 +15,10 @@ The maintainer or integrator deciding why the workspace exists uses this node to
 
 ---
 
-The workspace exists to make campaign execution parallel, deterministic, and fully audited, local or at HPC. "Verify what happened" outranks "re-run what happened": the run log is the product, and campaigns stay ordinary Python functions, loops, and decorators with no representation to learn.
+The workspace exists so campaign execution is parallel, deterministic, and auditable, local or at HPC through recipes. "Verify what happened" outranks "re-run what happened": the audit record a run leaves is the product, and campaigns stay ordinary Python functions and loops with no workflow language to learn.
 
-The goal is a zero-dependency, embeddable mini flow engine with local bounded parallelism (worker threads by default, worker processes for CPU-bound tasks, and flows run side by side in one process), HPC through recipes rather than adapters (a task that sbatches and polls, with no scheduler integration), deterministic operations (retry, backoff, and timeout declared on the task so the same code and inputs give the same verdict), and audit of every attempt, failure, and skip in one JSON-lines file per run that is complete the moment a flow returns.
+The goal is an embeddable library with zero runtime dependencies on Python >= 3.11: independent work runs concurrently within a caller-chosen bound; work may be isolated so it can be stopped; several campaigns run side by side; dependencies order work; retry, backoff, and time limits yield deterministic verdicts; and one complete record captures every attempt, skip, failure, effective policy, occurrence identity, and optional payload capture. A caller can plan and inspect a campaign before running it, adjust inputs and per-occurrence policy with explicit code winning, cancel remaining work, reuse a sub-campaign as one step, compare runs or keep a reference-stable record, read a failure set apart from the root verdict, embed the engine with per-call settings, and reach HPC through recipes rather than scheduler adapters.
 
-The requirements are that independent tasks run concurrently with bounded concurrency, the run log is complete the moment a flow returns, the workspace has zero runtime dependencies on Python >= 3.11, and a construct-only plan pass yields the pre-execution DAG and its parameter surface without executing any node.
+The requirements are bounded concurrency, a complete record at return, zero runtime dependencies, a pre-run description that executes nothing, and inspection that opens only permitted work and writes no record.
 
-The success criteria are that a six-case simulated campaign runs parallel, retries its flaky case, and yields one verdict plus a complete audit log, and that the audit log is diffable, greppable, and readable without the code beside it.
+Success means a simulated campaign runs in parallel, retries its flaky case, and leaves a complete verified record; a caller can compose and evaluate dependency graphs, inspect and validate them, trace failures, stop pending work, and re-evaluate only affected work; and every use case delivers its observable outcome without hidden state or a second execution model.

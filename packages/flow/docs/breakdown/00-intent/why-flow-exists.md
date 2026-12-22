@@ -2,8 +2,8 @@
 id: INFO-056
 type: info
 title: Why flow exists
-summary: Declared policy, run identity, and one complete JSON-lines log are one engine reason; a campaign stays verifiable after it runs
-date: 2026-12-21
+summary: Policy, identity, and audit are one reason, and the run layer serves authoring, parallel and isolated work, cancellation, planning, override, reuse, embedding, and readback around dependency-ordered execution
+date: 2026-12-22
 status: current
 ---
 
@@ -11,30 +11,12 @@ status: current
 
 ## Purpose
 
-The engineer placing a change in the executor uses this node to see why declared policy, run
-identity, and one log are one engine reason; without it, the reason splits and verification stops.
+The engineer placing a change in the run layer uses this node to see why policy, identity, and audit are one reason and which campaign outcomes it serves; without it, that reason splits and verification stops.
 
 ---
 
-`flow` exists because a campaign must stay verifiable after it runs. Audit, declared policy, and run
-identity are one thing: one run boundary, one bounded pool, one verdict, and one complete JSON-lines
-log carrying the declared policy and every attempt's identity. `futures` resolves the order; `flow`
-adds the run around it and keeps each step an ordinary function, so no second execution model appears.
+`flow` exists because a campaign must stay verifiable after it runs. Policy, identity, and audit are one thing: one run boundary, one verdict, and one complete record carrying the policy that applied and the identity of every occurrence. Dependency ordering belongs below; this layer adds the run around it and keeps each step an ordinary function, so no second execution model appears.
 
-A flow graph is constructed by a `FlowExecutor`, a run returns a `Run`, and the log writes `run_start`,
-one `node` record per attempt, then `run_end`. `@node` policy — `retries`, `retry_delay_seconds`,
-`timeout`, `save_payloads` — resolves through explicit code overrides, plan policy, `@node` keywords, and the built-in
-default; each `node` record carries that effective policy beside the attempt's `path`, `instance`, and
-`attempt`, so the log alone shows which occurrence ran, under what policy, and how many attempts it took.
+The run layer serves the campaign author across the capabilities: parallel work within a chosen bound, isolated work that can be stopped, several campaigns side by side, dependency ordering with blocked steps skipped and cycles refused, deterministic retry, delay, and time limits, cancellation that stops new work and records pending steps as skipped, reusable sub-campaigns as one step, and embedding with per-call settings. Before a run, inspection opens only permitted work without writing a record, a plan describes the shape while executing nothing and may omit work a run later reveals, settable inputs are listed, and a one-occurrence override previews its effect while explicit code still wins. After a run, the record answers which occurrence ran, under what policy, how many attempts it took, and how it ended; a compact account and a failure set are readable, two runs can be compared for identical execution facts, and an opt-in reference-stable record drops timing noise for plain diffing.
 
-Splitting the three loses the point: policy alone leaves a declared retry with no record of what it did
-on the attempt that used it; log alone shows attempts but not the policy that produced them; identity
-alone names an occurrence whose verdict lives in another file. Each piece is evidence for the others,
-so only one boundary owning the pool, policy resolution, and log keeps them attached.
-
-The same guarantees serve the flow author (policy, dependency edges, one run log; scheduling, packaging,
-and a user interface stay outside) and the host embedder (the engine API in another tool; a command line
-and a user interface stay outside). Before execution, `FlowExecutor.export_plan` yields the `flow-plan/3`
-document of the graph and its resolved policy node, `FlowExecutor.lazy_root(node, plan=...)` creates the root handle, and
-`FlowExecutor.construct(handle, plan=...)` loads the graph from it to run, so the pre-run plan and post-run log describe one campaign. What the engine
-refuses and how success is measured is (What flow refuses and the success measure) `INFO-057`.
+Splitting policy, identity, and audit loses the point: policy alone leaves a declared retry with no record of what it did; a record alone shows attempts but not the policy behind them; identity alone names an occurrence whose verdict lives elsewhere. Only one boundary owning the budget, policy resolution, and record keeps them attached. The same guarantees serve the author, who keeps scheduling, packaging, and interface concerns outside, and the host embedder, who keeps command-line and interface concerns outside. What the engine refuses and how success is measured is (What flow refuses and the success measure) `INFO-057`.
