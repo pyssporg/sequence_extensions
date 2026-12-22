@@ -32,9 +32,15 @@ const ui = {
   rootStatus: $("root-status"),
   fileList: $("file-list"),
   nodeInventory: $("node-inventory"),
+  fileViewer: $("file-viewer"),
+  fileViewerPath: $("file-viewer-path"),
+  fileViewerContent: $("file-viewer-content"),
+  importViewedPlan: $("import-viewed-plan"),
+  closeFileViewer: $("close-file-viewer"),
 
   planStatus: $("plan-status"),
   importPlan: $("import-plan"),
+  planFlow: $("plan"),
   exportPlan: $("export-plan"),
   planFile: $("plan-file"),
   evalError: $("eval-error"),
@@ -48,6 +54,8 @@ const ui = {
   resolveNode: $("resolve-node"),
   nodeEditor: $("node-editor"),
   jobStatus: $("job-status"),
+  runHistory: $("run-history"),
+  runIdentity: $("run-identity"),
   resultBanner: $("result-banner"),
   log: $("log-console"),
   clearLog: $("clear-log"),
@@ -63,6 +71,7 @@ const state = {
   errors: new Map(),
   flowFile: null,
   flowName: null,
+  viewedFile: null,
   schema: null,
   nodes: [],
   plan: null,
@@ -74,6 +83,7 @@ const state = {
   jobId: null,
   source: null,
   run: null,
+  viewedJobId: null,
 };
 
 let widgetSeq = 0;
@@ -81,14 +91,9 @@ let nodeInventoryToken = 0;
 let inventoryReady = Promise.resolve();
 let treeToken = 0;
 let planToken = 0;
-let replanTimer = null;
-
-function clearReplanTimer() {
-  if (replanTimer !== null) {
-    clearTimeout(replanTimer);
-    replanTimer = null;
-  }
-}
+let artifactToken = 0;
+let historyToken = 0;
+let runViewToken = 0;
 
 function nextId(prefix) {
   widgetSeq += 1;
@@ -154,6 +159,7 @@ async function boot() {
   }
   syncRootButton();
   await refreshTree();
+  await refreshJobHistory();
 }
 
 // ---------------------------------------------------------- project files ----
@@ -243,7 +249,7 @@ function renderTree() {
     return;
   }
   if (!entries.length) {
-    ui.fileList.append(message("No .py or .json files here.", "empty"));
+    ui.fileList.append(message("No supported text files here.", "empty"));
     return;
   }
   appendEntries(entries, 0);
@@ -290,7 +296,7 @@ function appendEntries(entries, depth) {
     if (children === undefined) {
       ui.fileList.append(treeNote("Not loaded.", depth + 1, "tree-note muted"));
     } else if (!children.length) {
-      ui.fileList.append(treeNote("No .py or .json files here.", depth + 1, "tree-note empty"));
+      ui.fileList.append(treeNote("No supported text files here.", depth + 1, "tree-note empty"));
     } else {
       appendEntries(children, depth + 1);
     }
@@ -341,6 +347,7 @@ function lockRootForRun() {
 
 function unlockRootAfterRun() {
   setRootBusy(runActive());
+  if (!runActive() && ui.runHistory.options.length > 1) ui.runHistory.disabled = false;
   if (ui.rootStatus.textContent.includes("wait for the run to finish")) {
     setRootStatus("");
   }
@@ -391,6 +398,7 @@ async function switchRoot() {
     resetForRoot();
     setRootStatus("project root updated", "ok");
     await refreshTree();
+    await refreshJobHistory();
   } catch (error) {
     setRootStatus(`switch failed: ${error.message}`, "error");
   } finally {
@@ -400,6 +408,16 @@ async function switchRoot() {
 
 function resetForRoot() {
   resetTree();
+  artifactToken += 1;
+  runViewToken += 1;
+  historyToken += 1;
+  state.viewedFile = null;
+  state.viewedJobId = null;
+  state.run = null;
+  if (ui.fileViewer.open) ui.fileViewer.close();
+  setHistoryMessage("No finished runs");
+  ui.runIdentity.textContent = "";
+  ui.runIdentity.title = "";
   state.flowFile = null;
   state.flowName = null;
   state.nodes = [];
@@ -438,19 +456,28 @@ async function selectFile(path) {
     await loadNodeInventory(path);
     return;
   }
-  if (lower.endsWith(".json")) {
-    try {
-      const data = await api(`/api/file?path=${encodeURIComponent(path)}`);
-      await importPlanText(data?.content ?? "", path);
-    } catch (error) {
-      showEvalError(`Cannot load ${path}: ${error.message}`);
-    }
+  await openArtifact(path);
+}
+
+async function openArtifact(path) {
+  const token = ++artifactToken;
+  try {
+    const data = await api(`/api/file?path=${encodeURIComponent(path)}`);
+    if (token !== artifactToken) return;
+    const content = String(data?.content ?? "");
+    state.viewedFile = { path: data?.path || path, content, token };
+    ui.fileViewerPath.textContent = state.viewedFile.path;
+    ui.fileViewerPath.title = state.viewedFile.path;
+    ui.fileViewerContent.textContent = content;
+    ui.importViewedPlan.classList.toggle("hidden", !path.toLowerCase().endsWith(".json"));
+    if (!ui.fileViewer.open) ui.fileViewer.showModal();
+  } catch (error) {
+    if (token === artifactToken) showEvalError(`Cannot open ${path}: ${error.message}`);
   }
 }
 
 function clearPlan() {
   planToken += 1;
-  clearReplanTimer();
   state.plan = null;
   state.inspection = new Map();
   state.draft = false;
@@ -458,15 +485,15 @@ function clearPlan() {
   state.resolving = false;
   state.selectedKey = null;
   ui.graphEmpty.classList.remove("hidden");
-  ui.graphEmpty.textContent = "Select a flow to build its root plan";
+  ui.graphEmpty.textContent = "Not planned — select a flow or import a plan";
   ui.selectedNode.textContent = "none";
   ui.nodeEditor.replaceChildren(message("Select a node in the graph.", "muted"));
-  ui.planStatus.textContent = "none";
+  ui.planStatus.textContent = "not planned";
   renderGraph(ui.graph, null);
   syncControls();
 }
 
-async function selectFlow(name) {
+function selectFlow(name) {
   const value = name || "";
   if (value === (state.flowName || "")) return;
   state.flowName = value || null;
@@ -477,14 +504,14 @@ async function selectFlow(name) {
     return;
   }
   planToken += 1;
-  clearReplanTimer();
+  state.planning = false;
+  state.resolving = false;
   state.inspection = new Map();
   applyPlan(buildRootPlan(card), {
-    status: "root",
+    status: "not planned · Plan required",
     selectedKey: ROOT_NODE_ID,
     draft: true,
   });
-  await evaluate();
 }
 
 function syncNodeSelection() {
@@ -495,35 +522,39 @@ function syncNodeSelection() {
   }
 }
 
-// A plan never lists the root as a child, so the flow it was built from is
-// normally the one discovered node the plan does not mention. Fall back to
-// the first segment of the node paths (which is the root name too) when the
-// module leaves more than one flow unused. Both guesses are accepted only
-// when they name exactly one flow the selected module declares.
+// A unique discovered path root identifies the flow even when implementation
+// nodes are hidden from root-only discovery. Without one, infer an unused card
+// only when every plan child is itself a discovered card.
 function planFlowName(plan) {
   const known = new Set(
     (Array.isArray(state.nodes) ? state.nodes : []).map((node) => String(node?.name ?? "")),
   );
   const entries = Array.isArray(plan?.nodes) ? plan.nodes : [];
+  const roots = new Set();
+  for (const node of entries) {
+    const name = String(node?.name ?? "");
+    if (!name || (node?.kind ?? "node") === "gather") continue;
+    const path = Array.isArray(node?.path) ? node.path : [];
+    const root = path.length ? String(path[0] ?? "") : "";
+    if (!root) continue;
+    if (!known.has(root)) return null;
+    roots.add(root);
+  }
+  if (roots.size > 1) return null;
+
   const used = new Set();
   for (const node of entries) {
     const name = String(node?.name ?? "");
     if (!name || (node?.kind ?? "node") === "gather") continue;
-    if (!known.has(name)) return null;
-    used.add(name);
-  }
-  const unused = [...known].filter((name) => name && !used.has(name));
-  if (unused.length === 1) return unused[0];
-
-  const roots = new Set();
-  for (const node of entries) {
     const path = Array.isArray(node?.path) ? node.path : [];
     const root = path.length ? String(path[0] ?? "") : "";
-    if (root && known.has(root)) roots.add(root);
+    if (!known.has(name) && !known.has(root)) return null;
+    if (known.has(name)) used.add(name);
   }
-  if (roots.size !== 1) return null;
-  const [root] = roots;
-  return root;
+  if (roots.size === 1) return [...roots][0];
+
+  const unused = [...known].filter((name) => name && !used.has(name));
+  return unused.length === 1 ? unused[0] : null;
 }
 
 function flowSelectionError() {
@@ -554,10 +585,8 @@ async function discoverNodes(path, token) {
     }
     state.nodes = Array.isArray(data.nodes) ? data.nodes : [];
     renderNodeCards();
-    if (state.nodes.length === 1 && !state.flowName) {
-      selectFlow(state.nodes[0].name).catch((error) =>
-        showEvalError(`Plan failed: ${error.message}`),
-      );
+    if (state.nodes.length === 1 && !state.flowName && !state.plan) {
+      selectFlow(state.nodes[0].name);
     }
   } catch (error) {
     if (token !== nodeInventoryToken) return;
@@ -596,6 +625,14 @@ function buildNodeCard(node) {
     const doc = document.createElement("span");
     doc.className = "node-card-doc";
     doc.textContent = summary;
+    card.append(doc);
+  }
+
+  const description = String(node?.description ?? "").trim();
+  if (description) {
+    const doc = document.createElement("span");
+    doc.className = "node-card-description";
+    doc.textContent = description;
     card.append(doc);
   }
 
@@ -641,6 +678,8 @@ function syncControls() {
   const hasPlan = Boolean(state.plan);
   const busy = state.planning || state.resolving;
   const active = runActive();
+  const canPlan = hasPlan && Boolean(state.flowFile) && Boolean(state.flowName);
+  ui.planFlow.disabled = !canPlan || busy || active;
   ui.execute.disabled = !hasPlan || state.draft || busy || active;
   ui.exportPlan.disabled = !hasPlan || state.draft || busy;
   syncResolveButton();
@@ -697,7 +736,8 @@ function applyPlan(plan, options = {}) {
   renderCurrentPlan();
 }
 
-async function importPlanText(text, label) {
+async function importPlanText(text, label, artifactGeneration = null) {
+  if (artifactGeneration !== null && artifactGeneration !== artifactToken) return;
   let document;
   try {
     document = JSON.parse(text);
@@ -709,9 +749,14 @@ async function importPlanText(text, label) {
     showEvalError(`Cannot import ${label}: schema must be "${SCHEMA_MARKER}".`);
     return;
   }
-  // Discovery may still be running; wait so the plan's root can be matched
-  // against the module's node names before the plan replaces the view.
-  await inventoryReady;
+  // Follow discovery replacements until this import can use one current
+  // inventory. Automatic selection must not infer from an outdated generation.
+  let inventoryGeneration = nodeInventoryToken;
+  do {
+    inventoryGeneration = nodeInventoryToken;
+    await inventoryReady;
+    if (artifactGeneration !== null && artifactGeneration !== artifactToken) return;
+  } while (inventoryGeneration !== nodeInventoryToken);
   if (!state.flowName) {
     const inferred = planFlowName(document);
     if (inferred) {
@@ -719,13 +764,25 @@ async function importPlanText(text, label) {
       syncNodeSelection();
     }
   }
+  planToken += 1;
+  state.planning = false;
+  state.resolving = false;
   state.inspection = new Map();
-  applyPlan(document, { status: SCHEMA_MARKER, selectedKey: ROOT_NODE_ID });
-  if (!state.flowFile) {
-    showEvalError("Plan imported. Select a .py flow file to load it.");
+  hideEvalError();
+  try {
+    applyPlan(document, {
+      status: "not planned · imported draft",
+      selectedKey: ROOT_NODE_ID,
+      draft: true,
+    });
+  } catch (error) {
+    clearPlan();
+    showEvalError(`Cannot import ${label}: unsafe local plan render (${error.message}).`);
     return;
   }
-  await evaluate();
+  if (!state.flowFile) {
+    showEvalError("Plan imported as a local draft. Select a .py flow file, then Plan.");
+  }
 }
 
 function exportPlan() {
@@ -770,17 +827,23 @@ function validateRequiredInputs() {
   return missing;
 }
 
-function scheduleEvaluate() {
-  clearReplanTimer();
-  replanTimer = setTimeout(() => {
-    replanTimer = null;
-    if (!state.flowFile || !state.flowName) return;
-    if (validateRequiredInputs().length) return;
-    evaluate();
-  }, 300);
+function markRootDraft() {
+  planToken += 1;
+  state.draft = true;
+  state.planning = false;
+  state.resolving = false;
+  state.inspection = new Map();
+  ui.planStatus.textContent = "stale · Plan required";
+  renderGraphOnly();
+  syncControls();
+}
+
+function invalidatePendingWorkForNodeEdit() {
+  if (state.planning || state.resolving) markRootDraft();
 }
 
 async function evaluate() {
+  if (state.planning || state.resolving) return;
   if (!state.flowFile) {
     showEvalError("Select a .py flow file first.");
     return;
@@ -796,6 +859,7 @@ async function evaluate() {
     showEvalError(`Missing required flow parameter(s): ${missing.join(", ")}`);
     return;
   }
+  const previousStatus = ui.planStatus.textContent;
   const token = ++planToken;
   state.planning = true;
   ui.planStatus.textContent = "planning…";
@@ -807,12 +871,12 @@ async function evaluate() {
   } catch (error) {
     if (token !== planToken) return;
     showEvalError(`Plan failed: ${error.message}`);
-    ui.planStatus.textContent = state.draft ? "root" : state.plan ? SCHEMA_MARKER : "none";
+    ui.planStatus.textContent = previousStatus;
   } finally {
     if (token === planToken) {
       state.planning = false;
       if (ui.planStatus.textContent === "planning…") {
-        ui.planStatus.textContent = state.draft ? "root" : state.plan ? SCHEMA_MARKER : "none";
+        ui.planStatus.textContent = previousStatus;
       }
       renderCurrentPlan();
     }
@@ -860,6 +924,14 @@ async function resolveSelectedNode() {
     showEvalError("Select a flow before resolving.");
     return;
   }
+  if (state.draft) {
+    showEvalError("Plan the current draft before resolving.");
+    return;
+  }
+  if (state.planning) {
+    showEvalError("Wait for planning before resolving.");
+    return;
+  }
   const selectionError = flowSelectionError();
   if (selectionError) {
     showEvalError(selectionError);
@@ -872,6 +944,7 @@ async function resolveSelectedNode() {
   }
   if (state.resolving) return;
   hideEvalError();
+  const token = planToken;
   state.resolving = true;
   syncControls();
   try {
@@ -883,12 +956,16 @@ async function resolveSelectedNode() {
         instance: node.instance ?? 1,
       },
     });
+    if (token !== planToken) return;
     handleResolveResult(result);
   } catch (error) {
+    if (token !== planToken) return;
     showEvalError(`Resolve failed: ${error.message}`);
   } finally {
-    state.resolving = false;
-    renderCurrentPlan();
+    if (token === planToken) {
+      state.resolving = false;
+      renderCurrentPlan();
+    }
   }
 }
 
@@ -1111,6 +1188,7 @@ function buildAutoResolveToggle(node) {
   input.checked = node.auto_resolve === true;
   input.addEventListener("change", () => {
     node.auto_resolve = input.checked;
+    invalidatePendingWorkForNodeEdit();
   });
   const text = document.createElement("span");
   text.textContent = "auto_resolve";
@@ -1141,8 +1219,7 @@ function renderNodeEditor() {
       ui.nodeEditor.append(
         buildParam({ ...param, value: displayParamValue(param.value, param.type) }, (value) => {
           param.value = value;
-          state.inspection = new Map();
-          scheduleEvaluate();
+          markRootDraft();
         }),
       );
     }
@@ -1179,6 +1256,7 @@ function renderNodeEditor() {
         buildParam({ ...param, value: displayParamValue(param.value, param.type) }, (value) => {
           setNodeParamValue(node, param.name, value);
           clearInspectionForKey(nodeKey(node));
+          invalidatePendingWorkForNodeEdit();
         }),
       );
     }
@@ -1252,6 +1330,7 @@ function buildPolicyEditor(node) {
         error.classList.add("hidden");
         setPolicyValue(node, key, parsed.value);
         clearInspectionForKey(nodeKey(node));
+        invalidatePendingWorkForNodeEdit();
       });
     } else {
       input.type = "number";
@@ -1273,6 +1352,7 @@ function buildPolicyEditor(node) {
         error.classList.add("hidden");
         setPolicyValue(node, key, parsed.value);
         clearInspectionForKey(nodeKey(node));
+        invalidatePendingWorkForNodeEdit();
       });
     }
 
@@ -1328,6 +1408,87 @@ function renderWarnings(warnings) {
 
 // ----------------------------------------------------------------- run view ----
 
+function setHistoryMessage(text) {
+  const option = document.createElement("option");
+  option.value = "";
+  option.textContent = text;
+  ui.runHistory.replaceChildren(option);
+  ui.runHistory.disabled = true;
+}
+
+async function refreshJobHistory() {
+  const token = ++historyToken;
+  try {
+    const runs = await api("/api/jobs");
+    if (token !== historyToken) return;
+    const entries = Array.isArray(runs) ? runs : [];
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = entries.length ? "Select previous run" : "No finished runs";
+    ui.runHistory.replaceChildren(placeholder);
+    for (const run of entries) {
+      const option = document.createElement("option");
+      option.value = String(run.id);
+      const identity = run.run_id || String(run.id).slice(0, 8);
+      option.textContent = `${run.created} · ${run.flow_name || "flow"} · ${identity} · ${run.state}`;
+      option.title = run.log_path || "Run log path unavailable";
+      ui.runHistory.append(option);
+    }
+    if (entries.some((run) => run.id === state.viewedJobId)) {
+      ui.runHistory.value = state.viewedJobId;
+    }
+    ui.runHistory.disabled = !entries.length || Boolean(state.jobId);
+  } catch (error) {
+    if (token !== historyToken) return;
+    setHistoryMessage("Run history unavailable");
+    ui.runHistory.title = error.message;
+  }
+}
+
+function setRunIdentity(status, jobId) {
+  const result = status?.result || null;
+  const run = result?.run || null;
+  const parts = [
+    jobId ? `job ${jobId}` : null,
+    result?.flow_name ? `flow ${result.flow_name}` : null,
+    run?.run_id ? `run ${run.run_id}` : null,
+    run?.log ? `log ${run.log}` : status?.log_dir ? `log directory ${status.log_dir}` : null,
+  ];
+  const text = parts.filter(Boolean).join(" · ");
+  ui.runIdentity.textContent = text;
+  ui.runIdentity.title = run?.log || status?.log_dir || "";
+}
+
+async function viewRun(jobId) {
+  if (!jobId || state.jobId) return;
+  const token = ++runViewToken;
+  if (state.source) {
+    state.source.close();
+    state.source = null;
+  }
+  state.viewedJobId = jobId;
+  state.run = null;
+  setGraphNodeStates(ui.graph, new Map());
+  ui.log.replaceChildren();
+  ui.resultBanner.classList.add("hidden");
+  ui.resultBanner.replaceChildren();
+  setJobStatus("loading…");
+  setRunIdentity(null, jobId);
+  try {
+    const status = await api(`/api/jobs/${encodeURIComponent(jobId)}`);
+    if (token !== runViewToken) return;
+    setJobStatus(status?.state || "done");
+    setRunIdentity(status, jobId);
+    showResult(status?.result, status?.state, status?.error, jobId);
+    openStream(jobId, true);
+    syncControls();
+  } catch (error) {
+    if (token !== runViewToken) return;
+    setJobStatus("cannot load run");
+    showEvalError(`Cannot load run ${jobId}: ${error.message}`);
+  }
+}
+
 function startRunGraph() {
   state.run = buildRunState(state.plan);
   refreshRunGraph();
@@ -1358,7 +1519,9 @@ async function execute() {
     return;
   }
   if (!state.plan || state.draft || state.planning) {
-    showEvalError("Wait for the plan before executing.");
+    showEvalError(
+      state.draft ? "Plan the current draft before executing." : "Wait for the plan before executing.",
+    );
     return;
   }
   const selectionError = flowSelectionError();
@@ -1367,6 +1530,11 @@ async function execute() {
     return;
   }
   hideEvalError();
+  runViewToken += 1;
+  state.viewedJobId = null;
+  ui.runHistory.value = "";
+  ui.runHistory.disabled = true;
+  setRunIdentity(null, null);
   ui.execute.disabled = true;
   ui.cancel.disabled = false;
   ui.cancel.classList.remove("hidden");
@@ -1381,6 +1549,7 @@ async function execute() {
     const data = await postJson("/api/execute", buildPayload());
     if (!data?.job_id) throw new Error("response did not include a job_id");
     state.jobId = data.job_id;
+    setRunIdentity(null, data.job_id);
     openStream(data.job_id);
   } catch (error) {
     setJobStatus("failed to start");
@@ -1393,7 +1562,7 @@ async function execute() {
   }
 }
 
-function openStream(jobId) {
+function openStream(jobId, replay = false) {
   if (state.source) {
     state.source.close();
     state.source = null;
@@ -1402,21 +1571,24 @@ function openStream(jobId) {
   state.source = source;
 
   source.addEventListener("status", (event) => {
+    if (state.source !== source) return;
     const data = parseEvent(event);
     setJobStatus(data?.state || "status");
   });
   source.addEventListener("log", (event) => {
+    if (state.source !== source) return;
     const data = parseEvent(event);
     const record = data?.record ?? data;
-    applyRunRecord(record);
+    if (!replay) applyRunRecord(record);
     appendLog(record);
   });
   source.addEventListener("done", (event) => {
-    const data = parseEvent(event);
     source.close();
-    if (state.source === source) state.source = null;
-    state.jobId = null;
-    finishRun(data);
+    if (state.source !== source) return;
+    const data = parseEvent(event);
+    state.source = null;
+    if (!replay) state.jobId = null;
+    finishRun(data, jobId);
   });
   source.onerror = () => {
     if (state.source === source) setJobStatus("stream disconnected — retrying");
@@ -1431,10 +1603,12 @@ function parseEvent(event) {
   }
 }
 
-function finishRun(data) {
+function finishRun(data, jobId) {
   setJobStatus(data?.state || "done");
+  state.viewedJobId = jobId;
   finishRunGraph();
-  showResult(data?.result, data?.state, data?.error);
+  setRunIdentity({ result: data?.result }, jobId);
+  showResult(data?.result, data?.state, data?.error, jobId);
   if (data?.result && Array.isArray(data.result.warnings)) {
     renderWarnings(data.result.warnings);
   }
@@ -1442,6 +1616,7 @@ function finishRun(data) {
   ui.cancel.disabled = false;
   syncControls();
   unlockRootAfterRun();
+  void refreshJobHistory();
 }
 
 function setJobStatus(text) {
@@ -1477,7 +1652,7 @@ function appendLog(record) {
   if (nearBottom) ui.log.scrollTop = ui.log.scrollHeight;
 }
 
-function showResult(result, finalState, topError) {
+function showResult(result, finalState, topError, jobId = null) {
   const banner = ui.resultBanner;
   banner.replaceChildren();
   banner.classList.remove("hidden", "bad");
@@ -1491,8 +1666,8 @@ function showResult(result, finalState, topError) {
   if (failed) banner.classList.add("bad");
 
   const parts = [
-    ["status", run?.status ?? finalState ?? "unknown"],
-    ["result", run?.result ?? null],
+    ["execution status", run?.status ?? finalState ?? "unknown"],
+    ["returned result", run?.result ?? null],
     ["duration", run?.duration_ms != null ? `${run.duration_ms} ms` : result?.duration_ms != null ? `${result.duration_ms} ms` : null],
     ["node", run?.node || null],
     ["attempt", run?.attempt != null ? String(run.attempt) : null],
@@ -1503,8 +1678,9 @@ function showResult(result, finalState, topError) {
         ? run.failed_nodes.map((path) => (Array.isArray(path) ? path.join(" › ") : String(path))).join("; ")
         : null,
     ],
-    ["log", run?.log || null],
+    ["log path", run?.log || null],
     ["run id", run?.run_id || null],
+    ["job id", jobId],
   ];
 
   let shown = 0;
@@ -1519,6 +1695,14 @@ function showResult(result, finalState, topError) {
     valueNode.textContent = text.length > 600 ? `${text.slice(0, 597)}…` : text;
     valueNode.title = text;
     banner.append(keyNode, valueNode);
+    if (key === "log path") {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "small";
+      open.textContent = "Open log";
+      open.addEventListener("click", () => openArtifact(String(value)));
+      banner.append(open);
+    }
     shown += 1;
   }
   if (!shown) {
@@ -1586,8 +1770,25 @@ ui.resolveNode.addEventListener("click", resolveSelectedNode);
 ui.execute.addEventListener("click", execute);
 ui.cancel.addEventListener("click", cancelRun);
 ui.fitGraph.addEventListener("click", () => fitGraph(ui.graph));
-ui.clearLog.addEventListener("click", () => ui.log.replaceChildren());
+ui.clearLog.addEventListener("click", () => {
+  ui.log.replaceChildren();
+  ui.runHistory.value = "";
+});
+ui.runHistory.addEventListener("change", () => viewRun(ui.runHistory.value));
+ui.closeFileViewer.addEventListener("click", () => ui.fileViewer.close());
+ui.fileViewer.addEventListener("close", () => {
+  state.viewedFile = null;
+});
+ui.importViewedPlan.addEventListener("click", () => {
+  const viewed = state.viewedFile;
+  if (!viewed || viewed.token !== artifactToken) return;
+  ui.fileViewer.close();
+  importPlanText(viewed.content, viewed.path, viewed.token).catch((error) =>
+    showEvalError(`Cannot import ${viewed.path}: ${error.message}`),
+  );
+});
 ui.importPlan.addEventListener("click", () => ui.planFile.click());
+ui.planFlow.addEventListener("click", evaluate);
 ui.exportPlan.addEventListener("click", exportPlan);
 
 ui.planFile.addEventListener("change", () => {

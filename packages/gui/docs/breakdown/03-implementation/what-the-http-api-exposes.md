@@ -19,9 +19,9 @@ The API is a same-origin JSON surface plus one SSE stream; evaluate, discover, a
 
 - `GET /api/health` returns version and project root.
 - `GET /api/tree` and `GET /api/file` list and read `.py` and `.json` files; there is no write endpoint.
-- `POST /api/evaluate` runs a plan-mode worker and returns its `PlanResult` directly.
-- `POST /api/discover` runs a discover-mode worker and returns its `DiscoverResult` directly.
-- `POST /api/resolve` runs a resolve-mode worker and returns its `ResolveResult` directly; it resolves the selected target or frontier, writes no run log, and returns provisional snapshots. A target must give `path` and `instance` both or neither and an `instance` of at least 1, or the request is rejected with HTTP 422.
+- `POST /api/evaluate` runs a plan-mode worker and returns its `PlanResult` directly; it composes the root without executing child node bodies.
+- `POST /api/discover` imports the module in a discover-mode worker and returns its `DiscoverResult` directly.
+- `POST /api/resolve` runs a resolve-mode worker and returns its `ResolveResult` directly; it resolves the selected target or frontier, can execute dependencies and write artifacts, writes no run log, and returns provisional snapshots. A target must give `path` and `instance` both or neither and an `instance` of at least 1, or the request is rejected with HTTP 422.
 - `POST /api/execute` returns `{"job_id": ...}` immediately, is the only endpoint that writes a run log, and the finished job carries an `ExecuteResult`.
 - The job endpoints are `GET /api/jobs/{id}`, `GET /api/jobs/{id}/events`, and `POST /api/jobs/{id}/cancel`.
 - `ValueError` maps to 400, and an unknown job id maps to 404.

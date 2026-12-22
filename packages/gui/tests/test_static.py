@@ -231,6 +231,8 @@ const plan = {
 };
 state.nodes = [{ name: "pipeline" }, { name: "prepare_data" }, { name: "simulate" }];
 check(planFlowName(plan), "pipeline", "root recovered from unused flow names");
+state.nodes = [{ name: "pipeline" }, { name: "inspect_pipeline" }];
+check(planFlowName(plan), "pipeline", "hidden implementation children keep the path root");
 state.nodes = [{ name: "simulate" }, { name: "postprocess" }];
 check(planFlowName(plan), null, "foreign plan node rejected");
 state.nodes = [{ name: "pipeline" }];
@@ -275,6 +277,138 @@ check(planFlowName(gather_plan), "campaign", "path fallback when two flows are u
     )
     proc = subprocess.run([node, str(script)], capture_output=True, text=True)
     assert proc.returncode == 0, f"plan root recovery test failed:\n{proc.stderr}"
+
+
+def test_hidden_child_plan_import_stays_a_local_draft(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    source = read("app.js")
+    plan_uri = (STATIC / "plan.js").as_uri()
+    script = tmp_path / "hidden_plan_import.mjs"
+    script.write_text(
+        f"import {{ SCHEMA_MARKER }} from {plan_uri!r};\n"
+        "const ROOT_NODE_ID = 'root';\n"
+        "const state = {\n"
+        "  nodes: [{ name: 'pipeline' }, { name: 'inspect_pipeline' }],\n"
+        "  flowName: null, flowFile: 'flows.py', plan: null, inspection: new Map(),\n"
+        "  draft: false, planning: true, resolving: true, selectedKey: null,\n"
+        "};\n"
+        "const ui = { planStatus: { textContent: '' } };\n"
+        "let artifactToken = 0;\n"
+        "let nodeInventoryToken = 0;\n"
+        "let inventoryReady = Promise.resolve();\n"
+        "let planToken = 0;\n"
+        "let applied = null;\n"
+        "const requests = [];\n"
+        "function planFlowName(plan) {\n"
+        + function_body(source, "planFlowName")
+        + "\n}\n"
+        "async function importPlanText(text, label, artifactGeneration = null) {\n"
+        + function_body(source, "importPlanText")
+        + "\n}\n"
+        + """
+function showEvalError(text) { throw new Error(text); }
+function hideEvalError() {}
+function syncNodeSelection() {}
+function applyPlan(plan, options) {
+  applied = { plan, options };
+  state.plan = plan;
+  state.draft = options.draft;
+  state.selectedKey = options.selectedKey;
+}
+function clearPlan() { throw new Error("valid import was cleared"); }
+async function postJson(path, payload) { requests.push({ path, payload }); return { ok: true }; }
+function check(value, message) { if (!value) throw new Error(message); }
+
+const imported = {
+  schema: SCHEMA_MARKER,
+  parameters: [{ name: "simulations", type: "int", value: 4 }],
+  nodes: [
+    { name: "prepare_data", path: ["pipeline", "prepare_data"], instance: 1 },
+    { name: "simulate", path: ["pipeline", "simulate"], instance: 1 },
+  ],
+  edges: [],
+};
+await importPlanText(JSON.stringify(imported), "plan.json", artifactToken);
+check(state.flowName === "pipeline", "hidden-child root was not selected");
+check(applied && applied.options.draft === true, "import is not an editable draft");
+check(applied.options.status.includes("not planned"), "import status is not clear");
+check(applied.plan.parameters[0].value === 4, "imported root input was lost");
+check(applied.plan.nodes.length === 2, "root selection replaced the imported plan");
+check(applied.plan.nodes[0].name === "prepare_data", "hidden child was lost");
+check(state.planning === false && state.resolving === false, "old busy state survived import");
+check(requests.length === 0, "local import issued an engine request");
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, f"hidden-child plan import failed:\n{proc.stderr}"
+
+
+def test_artifact_generation_drops_stale_display_and_import(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    source = read("app.js")
+    assert "artifactToken += 1" in function_body(source, "resetForRoot")
+    assert "viewed.token !== artifactToken" in source
+    plan_uri = (STATIC / "plan.js").as_uri()
+    script = tmp_path / "artifact_generation.mjs"
+    script.write_text(
+        f"import {{ SCHEMA_MARKER }} from {plan_uri!r};\n"
+        "let artifactToken = 0;\n"
+        "const state = { viewedFile: null, flowName: 'pipeline', flowFile: null, nodes: [] };\n"
+        "let resolveRead = null;\n"
+        "let releaseDiscovery = null;\n"
+        "let nodeInventoryToken = 0;\n"
+        "let inventoryReady = new Promise((resolve) => { releaseDiscovery = resolve; });\n"
+        "let shown = 0;\n"
+        "let applied = 0;\n"
+        "let errors = 0;\n"
+        "const ui = {\n"
+        "  fileViewerPath: { textContent: '', title: '' },\n"
+        "  fileViewerContent: { textContent: '' },\n"
+        "  importViewedPlan: { classList: { toggle() {} } },\n"
+        "  fileViewer: { open: false, showModal() { shown += 1; this.open = true; } },\n"
+        "};\n"
+        "function api() { return new Promise((resolve) => { resolveRead = resolve; }); }\n"
+        "function showEvalError() { errors += 1; }\n"
+        "async function openArtifact(path) {\n"
+        + function_body(source, "openArtifact")
+        + "\n}\n"
+        "async function importPlanText(text, label, artifactGeneration = null) {\n"
+        + function_body(source, "importPlanText")
+        + "\n}\n"
+        + """
+function syncNodeSelection() {}
+function applyPlan() { applied += 1; }
+async function evaluate() { throw new Error("stale import evaluated"); }
+function check(value, message) { if (!value) throw new Error(message); }
+
+const pending = openArtifact("plan.json");
+artifactToken += 1;
+resolveRead({ path: "plan.json", content: '{"schema":"flow-plan/3"}' });
+await pending;
+check(shown === 0 && state.viewedFile === null, "stale artifact reopened the viewer");
+check(errors === 0, "stale artifact displayed an error");
+
+const generation = artifactToken;
+const importing = importPlanText(
+  JSON.stringify({ schema: SCHEMA_MARKER, parameters: [], nodes: [], edges: [] }),
+  "plan.json",
+  generation,
+);
+artifactToken += 1;
+releaseDiscovery();
+await importing;
+check(applied === 0, "stale explicit import applied a plan");
+check(errors === 0, "stale explicit import displayed an error");
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, f"artifact generation test failed:\n{proc.stderr}"
 
 
 def test_resolve_ui_controls_and_target_identity(tmp_path: Path) -> None:
@@ -339,6 +473,7 @@ def test_resolve_ui_controls_and_target_identity(tmp_path: Path) -> None:
         "  resolving: false,\n"
         "  nodes: [],\n"
         "};\n"
+        "let planToken = 0;\n"
         "let posted = null;\n"
         "let received = null;\n"
         "function flowSelectionError() { return null; }\n"
@@ -511,7 +646,7 @@ def test_plan_import_export_controls() -> None:
     html = read("index.html")
     source = read("app.js")
     toolbar = html[html.index('id="import-plan"') : html.index('id="cancel"')]
-    for element_id in ("import-plan", "export-plan", "plan-file", "plan-status"):
+    for element_id in ("import-plan", "plan", "export-plan", "plan-file", "plan-status"):
         assert f'id="{element_id}"' in toolbar, f"#{element_id} must sit in the graph toolbar"
     assert 'accept=".json,application/json"' in html
     assert 'type="file"' in html
@@ -530,6 +665,7 @@ def test_plan_import_export_controls() -> None:
     assert "JSON.stringify(planDocument(state.plan), null, 2)" in source
     assert '"plan.json"' in source
     assert "ui.importPlan.addEventListener" in source
+    assert 'ui.planFlow.addEventListener("click", evaluate)' in source
     assert "ui.exportPlan.addEventListener" in source
 
 
@@ -561,9 +697,59 @@ def test_project_root_switch_controls() -> None:
 
 def test_file_browser_routes_py_and_json() -> None:
     source = read("app.js")
-    assert 'lower.endsWith(".py")' in source, "clicking .py must select the workflow"
-    assert 'lower.endsWith(".json")' in source, "clicking .json must import a plan"
-    assert "await importPlanText(" in source
+    select_file = function_body(source, "selectFile")
+    assert 'lower.endsWith(".py")' in select_file, "clicking .py must select the workflow"
+    assert "await openArtifact(path)" in select_file
+    assert "importPlanText" not in select_file, "clicking JSON must not implicitly import a plan"
+
+    artifact = function_body(source, "openArtifact")
+    assert "/api/file?path=" in artifact
+    assert "ui.fileViewerContent.textContent = content" in artifact
+    assert 'path.toLowerCase().endsWith(".json")' in artifact
+    assert "importPlanText" not in artifact
+
+
+def test_artifact_viewer_has_an_explicit_plan_import_action() -> None:
+    html = read("index.html")
+    source = read("app.js")
+    for element_id in (
+        "file-viewer",
+        "file-viewer-path",
+        "file-viewer-content",
+        "import-viewed-plan",
+        "close-file-viewer",
+    ):
+        assert f'id="{element_id}"' in html
+    assert "Read-only file viewer" in html
+    assert "Import flow-plan/3 plan" in html
+    assert "Opening JSON shows data only" in html
+    assert 'ui.importViewedPlan.addEventListener("click"' in source
+    assert "importPlanText(viewed.content, viewed.path, viewed.token)" in source
+    assert "document.schema !== SCHEMA_MARKER" in function_body(source, "importPlanText")
+
+
+def test_finished_run_history_replays_results_and_logs() -> None:
+    html = read("index.html")
+    source = read("app.js")
+    assert 'id="run-history"' in html
+    assert 'id="run-identity"' in html
+    assert 'api("/api/jobs")' in source
+    assert "function refreshJobHistory" in source
+    assert "function viewRun" in source
+    assert "openStream(jobId, true)" in source
+    assert 'ui.runHistory.addEventListener("change"' in source
+    assert 'ui.runHistory.value = ""' in source, "Clear must allow reselecting the same run"
+    assert '["execution status"' in source
+    assert '["returned result"' in source
+    assert '["log path"' in source
+    assert "Open log" in source
+    assert '["status", run?' not in source
+
+
+def test_resolution_warning_states_side_effects() -> None:
+    html = read("index.html")
+    assert "Selective resolution can execute dependencies and write artifacts" in html
+    assert "It does not write a run log." in html
 
 
 def test_file_browser_is_a_lazy_tree() -> None:
@@ -590,7 +776,7 @@ def test_file_browser_is_a_lazy_tree() -> None:
     assert "function refreshTree" in source
     assert "function appendEntries" in source
     assert "loadTree(" not in source, "the flat loader must be replaced"
-    assert "No .py or .json files here." in source
+    assert "No supported text files here." in source
 
     toggle = function_body(source, "toggleDir")
     assert "state.expanded.has(path)" in toggle
@@ -629,14 +815,20 @@ def test_node_inventory_discovery() -> None:
     assert "Loading nodes…" in source
     assert "No nodes found." in source
     assert 'card.className = "node-card"' in source
+    assert "node?.description" in source
+    assert 'doc.className = "node-card-description"' in source
     assert 'label.textContent = "preview"' in source
 
 
-def test_auto_plan_root_and_required_inputs() -> None:
+def test_explicit_plan_controller_and_request_races(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
     html = read("index.html")
     source = read("app.js")
     plan_source = read("plan.js")
 
+    assert 'id="plan"' in html
     assert 'id="evaluate"' not in html
     assert 'id="flow-select"' not in html
     for removed in ("flow-params", "flow-params-status", "flow-params-error"):
@@ -647,18 +839,304 @@ def test_auto_plan_root_and_required_inputs() -> None:
     assert "function buildRootPlan" in plan_source
     assert "function validateRequiredInputs" in source
     assert "Missing required flow parameter(s): " in source
-    assert "Fill required inputs, then Evaluate." not in source
-    assert "function scheduleEvaluate" in source
-    assert "planToken" in source
-    assert "planning…" in source
+    assert "scheduleEvaluate" not in source
+    assert "replanTimer" not in source
+    assert "setTimeout" not in source
     select_flow = function_body(source, "selectFlow")
     assert "applyPlan(buildRootPlan(card)" in select_flow
-    assert "await evaluate()" in select_flow
+    assert "evaluate" not in select_flow
+    assert 'ui.planFlow.addEventListener("click", evaluate)' in source
     evaluate_body = function_body(source, "evaluate")
     assert 'postJson("/api/evaluate"' in evaluate_body
     assert "if (token !== planToken) return" in evaluate_body
-    schedule = function_body(source, "scheduleEvaluate")
-    assert "setTimeout" in schedule and "evaluate()" in schedule
+    for editor in ("buildAutoResolveToggle", "renderNodeEditor", "buildPolicyEditor"):
+        assert "invalidatePendingWorkForNodeEdit()" in function_body(source, editor)
+    import_body = function_body(source, "importPlanText")
+    assert "inventoryGeneration !== nodeInventoryToken" in import_body
+    assert "!state.flowName && !state.plan" in function_body(source, "discoverNodes")
+
+    plan_uri = (STATIC / "plan.js").as_uri()
+    functions = []
+    for name, args in (
+        ("selectedPlanNode", ""),
+        ("planHasKey", "plan, key"),
+        ("syncResolveButton", ""),
+        ("runActive", ""),
+        ("syncControls", ""),
+        ("buildPayload", ""),
+        ("applyPlan", "plan, options = {}"),
+        ("selectFlow", "name"),
+        ("selectNode", "key"),
+        ("markRootDraft", ""),
+        ("invalidatePendingWorkForNodeEdit", ""),
+        ("flowSelectionError", ""),
+        ("planFlowName", "plan"),
+        ("handleEvaluateResult", "result"),
+        ("handleResolveResult", "result"),
+        ("exportPlan", ""),
+    ):
+        functions.append(f"function {name}({args}) {{\n{function_body(source, name)}\n}}\n")
+    for name, args in (
+        ("discoverNodes", "path, token"),
+        ("evaluate", ""),
+        ("execute", ""),
+        ("resolveSelectedNode", ""),
+        ("importPlanText", "text, label, artifactGeneration = null"),
+    ):
+        functions.append(f"async function {name}({args}) {{\n{function_body(source, name)}\n}}\n")
+
+    script = tmp_path / "explicit_plan_controller.mjs"
+    script.write_text(
+        f"import {{ buildRootPlan, indexResolved, nodeKey, normalizePlan, planDocument, "
+        f"SCHEMA_MARKER }} from {plan_uri!r};\n"
+        + """
+const ROOT_NODE_ID = "root";
+const state = {
+  flowFile: "flows.py", flowName: null, nodes: [], plan: null,
+  inspection: new Map(), draft: false, selectedKey: null,
+  planning: false, resolving: false, source: null, jobId: null,
+};
+const ui = {
+  planStatus: { textContent: "not planned" },
+  planFlow: { disabled: true }, execute: { disabled: true },
+  exportPlan: { disabled: true }, resolveNode: { disabled: true, textContent: "" },
+  cancel: { classList: { contains(name) { return name === "hidden"; } } },
+  graph: {},
+};
+let nodeInventoryToken = 1;
+let planToken = 0;
+let artifactToken = 0;
+let inventoryReady = Promise.resolve();
+const requests = [];
+const errors = [];
+let deferEvaluation = false;
+let releaseEvaluation = null;
+let deferResolution = false;
+let releaseResolution = null;
+let gateDiscovery = false;
+const discoveryGates = [];
+const pipeline = {
+  name: "pipeline",
+  params: [{ name: "n", type: "int", required: false, default: 2 }],
+};
+const other = { name: "other", params: [] };
+const child = {
+  id: 1, name: "child", path: ["pipeline", "child"], instance: 1,
+  params: [], policy: {}, auto_resolve: false,
+};
+function planned(value, sourceNode = child) {
+  return {
+    schema: SCHEMA_MARKER,
+    parameters: [{ name: "n", type: "int", required: false, default: 2, value }],
+    nodes: [{ ...child, ...sourceNode }], edges: [],
+  };
+}
+async function postJson(path, payload) {
+  requests.push({ path, payload });
+  if (path === "/api/discover") {
+    if (gateDiscovery) return new Promise((resolve) => discoveryGates.push(resolve));
+    return { ok: true, nodes: [pipeline] };
+  }
+  if (path === "/api/resolve") {
+    if (deferResolution) {
+      deferResolution = false;
+      return new Promise((resolve) => { releaseResolution = resolve; });
+    }
+    return { ok: true, flow_name: "pipeline", plan: payload.plan, resolved: [] };
+  }
+  if (path !== "/api/evaluate") throw new Error(`unexpected request: ${path}`);
+  if (deferEvaluation) {
+    deferEvaluation = false;
+    return new Promise((resolve) => { releaseEvaluation = resolve; });
+  }
+  const sourceNode = payload.plan.nodes[0] || child;
+  return {
+    ok: true,
+    flow_name: "pipeline",
+    plan: planned(payload.plan.parameters[0].value, sourceNode),
+  };
+}
+function check(value, message) { if (!value) throw new Error(message); }
+function engineRequestCount() {
+  return requests.filter((request) => request.path !== "/api/discover").length;
+}
+function evaluationCount() {
+  return requests.filter((request) => request.path === "/api/evaluate").length;
+}
+function syncNodeSelection() {}
+function renderNodeCards() {}
+function renderCurrentPlan() { syncControls(); }
+function renderGraphOnly() {}
+function renderNodeEditor() {}
+function selectGraphNode() {}
+function renderWarnings() {}
+function showEvalError(text) { errors.push(String(text)); }
+function hideEvalError() {}
+function validateRequiredInputs() { return []; }
+function clearPlan() { throw new Error("unexpected clearPlan"); }
+"""
+        + "\n".join(functions)
+        + """
+await discoverNodes("flows.py", 1);
+check(state.flowName === "pipeline", "single root was not auto-selected");
+check(state.plan && state.plan.nodes.length === 0, "auto-selection composed the root");
+check(state.draft === true, "auto-selection did not create a root draft");
+check(engineRequestCount() === 0, "auto-selection issued an engine request");
+
+selectNode("graph-node");
+check(state.selectedKey === "graph-node", "graph selection was lost");
+check(engineRequestCount() === 0, "graph selection issued an engine request");
+state.plan.parameters[0].value = 3;
+markRootDraft();
+check(state.draft === true, "root edit did not mark the draft");
+check(ui.planStatus.textContent.includes("stale"), "root edit did not show stale status");
+check(engineRequestCount() === 0, "root edit issued an engine request");
+await resolveSelectedNode();
+await execute();
+exportPlan();
+check(engineRequestCount() === 0, "stale draft reached resolve or execute");
+
+state.nodes = [pipeline, other];
+selectFlow("other");
+selectFlow("pipeline");
+check(state.flowName === "pipeline" && state.draft === true, "manual root selection failed");
+check(engineRequestCount() === 0, "manual root selection issued an engine request");
+state.plan.parameters[0].value = 4;
+markRootDraft();
+await evaluate();
+check(evaluationCount() === 1, "explicit Plan did not issue exactly one evaluation");
+check(state.draft === false && state.planning === false, "successful Plan left a draft");
+check(ui.execute.disabled === false, "successful Plan did not enable Execute");
+check(ui.exportPlan.disabled === false, "successful Plan did not enable Export");
+check(state.plan.nodes.length === 1, "planned graph is missing");
+
+selectNode(nodeKey(child));
+check(ui.resolveNode.disabled === false, "current graph node cannot be resolved");
+check(evaluationCount() === 1, "graph selection planned implicitly");
+const oldNodes = state.plan.nodes;
+state.plan.parameters[0].value = 5;
+markRootDraft();
+check(state.plan.nodes === oldNodes, "root edit discarded the inspectable graph");
+check(ui.execute.disabled && ui.exportPlan.disabled && ui.resolveNode.disabled,
+  "stale controls stayed enabled");
+
+deferEvaluation = true;
+const outdated = evaluate();
+await evaluate();
+check(evaluationCount() === 2, "concurrent Plan issued another evaluation");
+state.plan.parameters[0].value = 6;
+markRootDraft();
+releaseEvaluation({ ok: true, flow_name: "pipeline", plan: planned(5) });
+await outdated;
+check(state.draft === true, "outdated completion cleared the current draft");
+check(state.plan.parameters[0].value === 6, "outdated completion overwrote an edit");
+check(ui.execute.disabled && ui.exportPlan.disabled, "outdated completion enabled controls");
+await evaluate();
+check(evaluationCount() === 3, "current Plan did not issue exactly one evaluation");
+check(state.draft === false && state.plan.parameters[0].value === 6,
+  "current completion did not apply");
+check(ui.execute.disabled === false && ui.exportPlan.disabled === false,
+  "current completion did not enable controls");
+
+selectNode(nodeKey(child));
+const editedNode = selectedPlanNode();
+editedNode.params = [{ name: "gain", type: "float", value: 1 }];
+editedNode.policy = { retries: 0 };
+editedNode.auto_resolve = false;
+const nonBusyToken = planToken;
+invalidatePendingWorkForNodeEdit();
+check(planToken === nonBusyToken && state.draft === false,
+  "non-busy node edit changed current-plan state");
+
+deferEvaluation = true;
+const nodePlan = evaluate();
+editedNode.params[0].value = 0.5;
+invalidatePendingWorkForNodeEdit();
+editedNode.policy.retries = 7;
+invalidatePendingWorkForNodeEdit();
+editedNode.auto_resolve = true;
+invalidatePendingWorkForNodeEdit();
+releaseEvaluation({ ok: true, flow_name: "pipeline", plan: planned(6) });
+await nodePlan;
+check(state.draft === true && state.planning === false,
+  "node edit did not invalidate pending Plan");
+check(editedNode.params[0].value === 0.5, "Plan completion overwrote node parameter");
+check(editedNode.policy.retries === 7, "Plan completion overwrote retries=7");
+check(editedNode.auto_resolve === true, "Plan completion overwrote auto_resolve");
+check(ui.execute.disabled && ui.exportPlan.disabled,
+  "node-edited pending Plan left stale controls enabled");
+await evaluate();
+check(state.draft === false, "current node edits could not be planned");
+
+selectNode(nodeKey(child));
+const resolvedNode = selectedPlanNode();
+deferResolution = true;
+const nodeResolution = resolveSelectedNode();
+check(state.resolving === true, "Resolve did not start");
+resolvedNode.params[0].value = 0.25;
+invalidatePendingWorkForNodeEdit();
+resolvedNode.policy.retries = 9;
+invalidatePendingWorkForNodeEdit();
+resolvedNode.auto_resolve = false;
+invalidatePendingWorkForNodeEdit();
+releaseResolution({
+  ok: true,
+  flow_name: "pipeline",
+  plan: planned(6, { ...child, auto_resolve: true }),
+  resolved: [{
+    name: "child", path: ["pipeline", "child"], instance: 1,
+    provisional: true, value: "stale",
+  }],
+});
+await nodeResolution;
+check(state.draft === true && state.resolving === false,
+  "node edit did not invalidate pending Resolve");
+check(resolvedNode.params[0].value === 0.25, "Resolve overwrote node parameter");
+check(resolvedNode.policy.retries === 9, "Resolve overwrote node policy");
+check(resolvedNode.auto_resolve === false, "Resolve overwrote auto_resolve");
+check(!state.inspection.has(nodeKey(child)), "stale Resolve snapshot was applied");
+
+state.flowName = null;
+state.plan = null;
+state.draft = false;
+state.nodes = [];
+state.selectedKey = null;
+state.inspection = new Map();
+gateDiscovery = true;
+const firstDiscovery = discoverNodes("flows.py", ++nodeInventoryToken);
+inventoryReady = firstDiscovery;
+const imported = {
+  schema: SCHEMA_MARKER,
+  parameters: [{ name: "n", type: "int", required: false, default: 2, value: 9 }],
+  nodes: [], edges: [],
+};
+const importing = importPlanText(JSON.stringify(imported), "nine.json");
+const secondDiscovery = discoverNodes("flows.py", ++nodeInventoryToken);
+inventoryReady = secondDiscovery;
+check(discoveryGates.length === 2, "overlapping discoveries did not start");
+discoveryGates[0]({ ok: true, nodes: [pipeline] });
+await firstDiscovery;
+discoveryGates[1]({ ok: true, nodes: [pipeline] });
+await secondDiscovery;
+await importing;
+gateDiscovery = false;
+check(state.flowName === "pipeline", "current discovery did not infer imported root");
+check(state.plan.parameters[0].value === 9,
+  "overlapping discovery/auto-selection replaced imported value 9");
+check(state.draft === true, "overlap changed imported draft state");
+
+state.flowName = null;
+const thirdDiscovery = discoverNodes("flows.py", ++nodeInventoryToken);
+inventoryReady = thirdDiscovery;
+await thirdDiscovery;
+check(state.plan.parameters[0].value === 9,
+  "single-node auto-selection replaced an existing imported draft");
+check(state.flowName === null, "ambiguous imported draft was auto-selected");
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, f"explicit Plan controller test failed:\n{proc.stderr}"
 
 
 def test_plan_has_no_run_options_surface() -> None:

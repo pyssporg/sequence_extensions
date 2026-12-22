@@ -60,6 +60,15 @@
             "path": "_out",
             "sha256": null
           }
+        },
+        {
+          "default": null,
+          "name": "simulations",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
+          "required": true,
+          "type": "int",
+          "value": 2
         }
       ],
       "path": [
@@ -109,6 +118,13 @@
           "required": false,
           "type": "float",
           "value": 0.8
+        },
+        {
+          "default": false,
+          "name": "force_failure",
+          "required": false,
+          "type": "bool",
+          "value": false
         }
       ],
       "path": [
@@ -158,6 +174,13 @@
           "required": false,
           "type": "float",
           "value": 0.8
+        },
+        {
+          "default": false,
+          "name": "force_failure",
+          "required": false,
+          "type": "bool",
+          "value": false
         }
       ],
       "path": [

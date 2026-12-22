@@ -1,96 +1,144 @@
-# Imaginary prepare → simulate → post-process flow with fan-out
+# Imaginary prepare → simulate → post-process flow
 
-A tiny branching flow used as a GUI example; the root input `simulations`
-(default `2`) controls how many simulation branches run:
+This small branching flow demonstrates normal execution, per-occurrence editing,
+deterministic retries, failed execution, and selective inspection. The root
+`simulations` input (default `2`) controls the branch count.
 
-| Node | What it does |
+| Node | Behavior |
 | --- | --- |
-| `prepare_data` | Read `data/raw_measurements.csv`, drop bad rows, write `_out/prepared.json`. |
-| `simulate` | Apply a first-order lag model for one `run`; write `_out/simulation_<run>/simulation.json`. `gain` and `damping` are editable node parameters. |
-| `postprocess` | Compare prediction to measurement, write `report.json` beside the simulation, and return the verdict. |
+| `prepare_data` | Read `data/raw_measurements.csv`, drop bad rows, write `prepared.json`, and clean retired branch artifacts. |
+| `simulate` | Apply a first-order lag model for one `run`; write `simulation_<run>/simulation.json`. Edit `gain`, `damping`, or the opt-in `force_failure`. |
+| `postprocess` | Compare prediction with measurement and write `report.json` beside the simulation. |
 
-`pipeline` prepares the data once, submits one `simulate` → `postprocess`
-branch per simulation, and returns `gather(...)` as a list of branch reports.
-The default GUI graph is `root → prepare_data → two {simulate → postprocess}
-pairs → gather`.
+`pipeline` returns a list of branch reports. `inspect_pipeline` initially exposes
+only the `@node(auto_resolve=True)` `expand_branches` frontier. These are the only
+two root cards discovered from `flows.py`; public `stages.py` contains their domain
+nodes and graph composition.
 
-`inspect_pipeline` is the inspectable root: it submits only the
-`@node(auto_resolve=True)` `expand_branches` frontier, so a caller can resolve
-it selectively or override branch parameters before expansion. Selecting
-`inspect_pipeline` auto-plans and shows only that frontier; selecting
-`expand_branches` and pressing **Resolve node** (or double-clicking it) expands
-it into the 7-node branch graph without writing a run log, and selecting a child
-and resolving it shows its provisional resolved value. The right-hand node editor
-also toggles the selected occurrence's `auto_resolve` flag in the plan.
+## Files and reading tour
 
-## What is here
+Read `flows.py` first for the two roots, then `stages.py` for the public domain
+nodes, branch submission, `gather` composition, and selective-resolution frontier.
+The roots call `stages.submit_branches` and `stages.expand_branches` directly;
+discovery still exposes only the two roots.
 
-- `flows.py` — the `@node` functions (`prepare_data`, `simulate`,
-  `postprocess`, `expand_branches`, and the `pipeline` and `inspect_pipeline`
-  roots).
-- `inspection.py` — `selective_expansion` (resolve the frontier and report the
-  expanded graph) and `override_and_resolve` (override the expander and one
-  branch occurrence, then resolve).
-- `inspect_cli.py` — CLI that prints the selective-resolution and
-  argument-override facts as JSON.
-- `plan.json` — committed `flow-plan/3` defaults for the `pipeline` root,
-  including the two default branches and the `simulations` root parameter.
-- `data/raw_measurements.csv` — the input rows `prepare_data` reads.
-- `__init__.py` — marks the sample as a package for the CLI fallback.
+- `flows.py` — two public roots; only the roots become GUI cards.
+- `stages.py` — public domain nodes and flow composition.
+- `_support.py` — optional CSV parsing and filesystem cleanup internals; skip these
+  when learning the package.
+- `plan.json` — committed `flow-plan/3` defaults for `pipeline`, with two branches.
+- `data/raw_measurements.csv` — example input.
 
-## Run it in the GUI
+## Setup and launch
+
+From the repository root:
 
 ```bash
+./setup.sh
+source .venv/bin/activate
 seq-ext-gui --project-root packages/gui/examples/imaginary_flow
 ```
 
-Pick `flows.py`, click the `pipeline` node card; selecting it builds the default
-two-branch plan automatically. To change the branch count, edit the root
-`simulations` parameter; the plan auto-replans after a short debounce to rebuild
-it before pressing **Execute**. The GUI lets you edit root `simulations` and the
-node occurrence parameters `gain`, `damping`, and `threshold`; `run` and path
-parameters are bound by the flow and shown read-only. Edit those node
-occurrences and press **Execute**; each branch writes its own
-`_out/simulation_<run>/` directory. `_out/` is gitignored scratch output.
+Open **http://127.0.0.1:8765**. Select `flows.py` in **Project files**. The
+**Nodes** list contains only `pipeline` and `inspect_pipeline`.
 
-To inspect and resolve selectively, select the `inspect_pipeline` node card; it
-auto-plans and the graph shows only `expand_branches`. Select `expand_branches`
-and press **Resolve node** or double-click it with the left button to expand the
-plan to 7 nodes: `expand_branches`, `prepare_data`, two `simulate`, two
-`postprocess`, and `gather`. Select a child node, optionally edit its parameters
-(for example `simulate` #1 `gain` to 0.5) and toggle its `auto_resolve` checkbox,
-then resolve it to show its provisional resolved value in the editor and graph;
-the resolved branch writes its `simulation_0` file while the other branch stays
-unresolved. Resolve writes no run log; only **Execute** writes one.
+Treat every root `out_dir` as scratch. The example rewrites `prepared.json`,
+`simulation_<run>/simulation.json`, and `simulation_<run>/report.json` beneath
+it. Use separate output directories for the journeys below to keep their files
+unambiguous. GUI job metadata and run logs live separately under
+`.seq_ext_gui/jobs/`.
 
-## Run it from the CLI
+## Guided journey 1: normal execution
+
+### Import, edit, and execute
+
+1. Select the `pipeline` card. Its default plan contains `prepare_data`, two
+   `simulate` → `postprocess` branches, and `gather`.
+2. Click **Import plan** and choose this example's `plan.json`. This restores the
+   committed root inputs, occurrence parameters, and policies.
+3. Select the root to edit root inputs. Set `out_dir` to `_out_demo`. Change
+   `simulations` to rebuild the graph with that many branches; wait for the
+   automatic replan. Set it back to `2` for the default result.
+4. Select one `simulate` occurrence in the graph. Its instance number is one-based:
+   `simulate #1` has read-only `run=0` and writes `simulation_0`. Edit `gain` or
+   `damping`. Select a `postprocess` occurrence to edit `threshold`. Path inputs,
+   `run`, and the prepared branch count are read-only because the code binds them.
+5. Click **Execute**. Independent branches can run concurrently. The returned
+   result is one report dictionary per branch, ordered by branch.
+
+The default run has execution status `ok`. Each report contains `count`, `rmse`,
+`max_error`, `threshold`, `within_tolerance`, and the `report` path. Expand run-log
+records in the GUI or use **Open log** to inspect attempts, effective policies,
+statuses, and the final `run_end` record.
+
+**Execution status and domain verdict are different.** `within_tolerance` is
+`max_error <= threshold` for one simulation; it is not node or run health. The
+default threshold `0.1` gives `within_tolerance: true`. Set a `postprocess`
+occurrence's `threshold` to `0.01` and execute to get `within_tolerance: false`
+while execution remains `ok`: the comparison ran successfully, but the model was
+outside tolerance.
+
+Rerun first with `simulations=4`, then with `simulations=2`, using the same
+`out_dir`. Preparation removes `simulation.json` and `report.json` for retired
+indices `2` and above, then removes each retired `simulation_N` directory if
+empty. Only these two example-owned filenames are deleted. Unknown files are
+preserved and keep their directory in place; symlinked directories are skipped.
+Other output-directory contents are not swept.
+
+### Deterministic retry and failed-execution demonstration
+
+1. Import `plan.json` again, set root `out_dir` to a fresh `_out_failure`, and wait
+   for replanning.
+2. Select `simulate #1`. Enable **force_failure**. Under its policy, set
+   **retries** to `2` and leave **retry_delay_seconds** at `0.0`. Leave
+   `simulate #2` unchanged.
+3. Click **Execute** and inspect the run log.
+
+`simulate #1` makes exactly three attempts. Attempts 1, 2, and 3 all have status
+`error` and message `forced failure for simulation 0`. Its `postprocess #1` is
+`skipped`; the other branch can succeed. The final `run_end` has status `error`,
+and the GUI job/execution reports failure. The failed attempt writes no new
+`simulation_0` artifact. Failure is permanent while `force_failure` is enabled:
+there is no randomness, clock dependence, sleep, hidden state, or mutable attempt
+counter. Import `plan.json` or disable the checkbox to restore normal execution.
+
+## Guided journey 2: selective inspection
+
+1. Select `inspect_pipeline`. Set root `out_dir` to a fresh `_out_inspection` and
+   wait for replanning. The graph contains only `expand_branches`.
+2. Select `expand_branches` and click **Resolve node** (or double-click it). The
+   plan expands to seven nodes: the expander, `prepare_data`, two `simulate`, two
+   `postprocess`, and `gather`. This expansion executes none of those
+   implementation stages, creates no `out_dir`, and writes no run log.
+3. Select `simulate #1`, set `gain` to `0.5`, leave `force_failure` disabled, and
+   click **Resolve node**. Resolution first executes its `prepare_data`
+   dependency, then only this simulation occurrence. The editor shows a
+   provisional path ending in `simulation_0/simulation.json`.
+4. Inspect the filesystem: `_out_inspection/prepared.json` and
+   `_out_inspection/simulation_0/simulation.json` exist, and the model's `gain`
+   is `0.5`. `simulation_1` does not exist. No `report.json` exists because no
+   `postprocess` occurrence was resolved. Preparation still applies the retired-
+   branch cleanup described above.
+5. Optionally resolve `postprocess #1`. This writes only its
+   `simulation_0/report.json` and shows the report, including
+   `within_tolerance`, as its provisional value. The other branch remains
+   unresolved.
+
+Selective resolution **executes the selected node and unresolved dependencies**
+and can write files. It is not a dry run, but it never writes a run log. A later
+**Execute** runs the flow as a fresh execution and writes a run log. The
+`auto_resolve` checkbox controls whether an occurrence is eligible for frontier
+resolution; it does not add another execution model.
+
+## CLI equivalent
+
+Run the committed default plan from this directory after activating the virtual
+environment:
 
 ```bash
-cd packages/gui/examples/imaginary_flow
 PYTHONPATH=. flow-runner plan.json --module flows --flow pipeline --log _out/runs
 ```
 
-`PYTHONPATH=.` lets the console script import `flows` from this directory;
-`python -m sequence_extensions.flow_runner ...` is equivalent. Import
-`plan.json` in the GUI when you want the committed defaults as a starting
-point; the CLI result is a list of the branch reports.
-
-## Selective resolution and argument override
-
-From the repo root, run the inspection CLI (default out dir is the sample
-`_out`):
-
-```bash
-.venv/bin/python packages/gui/examples/imaginary_flow/inspect_cli.py --out-dir /tmp/imp
-```
-
-It prints JSON with two facts blocks:
-
-- `selective_expansion`: `initial_nodes` is `["expand_branches"]`,
-  `auto_resolve` is `true`, resolving adds 7 nodes and 2 branches, and
-  `prepare_value` is `null`.
-- `override_and_resolve`: `initial_branches` is 2, overriding
-  `expand_branches.simulations` from 2 to 3 yields `override_branches` 3, and
-  overriding `simulate#1.gain` to 0.5 resolves only that occurrence
-  (`branch_gain` 0.5, `branch_provisional` true) while `simulate#2` stays
-  unresolved (`unresolved_branch_value` null).
+`PYTHONPATH=.` lets the console script import `flows`; `python -m
+sequence_extensions.flow_runner` is equivalent. The CLI prints execution status
+and the list of domain reports.

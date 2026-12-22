@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+import seq_ext_gui.engine as engine_module
 from seq_ext_gui.contracts import (
     DiscoverResult,
     ExecuteResult,
@@ -215,7 +216,7 @@ def test_override_targets_the_selected_identity_only(sample_project) -> None:
     factor["value"] = 10
     selected["policy"]["retries"] = 2
 
-    override, warnings = _override_from_plan(seed, document, {})
+    override, warnings = _override_from_plan(seed, document)
 
     assert not warnings
     assert override["nodes"] == [
@@ -235,7 +236,7 @@ def test_override_skips_unchanged_values(sample_project) -> None:
     assert fresh.plan is not None
     document = to_engine_plan(fresh.plan)
 
-    override, warnings = _override_from_plan(document, document, {})
+    override, warnings = _override_from_plan(document, document)
 
     assert not warnings
     assert "nodes" not in override
@@ -253,7 +254,7 @@ def test_override_round_trips_auto_resolve(sample_project) -> None:
     assert selected["auto_resolve"] is False
     selected["auto_resolve"] = True
 
-    override, warnings = _override_from_plan(seed, document, {})
+    override, warnings = _override_from_plan(seed, document)
 
     assert not warnings
     assert override["nodes"] == [
@@ -389,7 +390,17 @@ def test_encode_value_returns_json_safe_values_and_maps_unsupported_to_none(tmp_
     assert encode_value({"bad": {1, 2}}) is None
 
 
-def test_plan_round_trips_a_path_parameter(sample_project) -> None:
+def test_plan_round_trips_a_path_parameter(
+    sample_project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_flow_calls = []
+    real_run_flow = engine_module.run_flow
+
+    def spy_run_flow(*args, **kwargs):
+        run_flow_calls.append(kwargs)
+        return real_run_flow(*args, **kwargs)
+
+    monkeypatch.setattr(engine_module, "run_flow", spy_run_flow)
     seed = {
         "schema": "flow-plan/3",
         "parameters": [
@@ -412,6 +423,9 @@ def test_plan_round_trips_a_path_parameter(sample_project) -> None:
     )
 
     assert planned.ok, planned.error
+    assert len(run_flow_calls) == 1
+    assert run_flow_calls[0]["root_inputs"] == {"cases_dir": Path("cases")}
+    assert "document" not in run_flow_calls[0]
     assert planned.plan is not None
     parameter = next(param for param in planned.plan["parameters"] if param["name"] == "cases_dir")
     assert parameter["value"]["path"] == "cases"
@@ -614,6 +628,7 @@ def test_discover_lists_every_node_card(sample_project) -> None:
     assert set(cards) == {"double", "root", "scale"}
 
     assert cards["double"].summary == "Double one value."
+    assert cards["double"].description == "This second line must not leak into the card summary."
     assert cards["double"].signature == "(x: int) -> int"
     assert cards["scale"].summary == ""
     assert cards["scale"].signature == "(value: int, factor: int = 1) -> int"

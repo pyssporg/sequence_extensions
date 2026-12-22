@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from types import FunctionType, ModuleType
 
 from sequence_extensions.futures import RecursiveFuture
 
@@ -150,16 +151,33 @@ class PlanBinding:
         found = {}
         seen_functions = set()
         seen_nodes = set()
+        seen_module_attributes = set()
 
-        def visit_value(value):
-            if getattr(value, "is_node_function", False):
+        def visit_value(value, names=()):
+            if isinstance(value, ModuleType):
+                visit_module(value, names)
+            elif getattr(value, "is_node_function", False):
                 visit_node(value)
+            elif isinstance(value, FunctionType):
+                visit_function(value)
             elif isinstance(value, dict):
                 for item in value.values():
-                    visit_value(item)
+                    visit_value(item, names)
             elif isinstance(value, (list, tuple, set, frozenset)):
                 for item in value:
-                    visit_value(item)
+                    visit_value(item, names)
+
+        def visit_module(module, names):
+            if not names:
+                return
+            namespace = vars(module)
+            for name in names:
+                key = (id(module), name, names)
+                if key in seen_module_attributes:
+                    continue
+                seen_module_attributes.add(key)
+                if name in namespace:
+                    visit_value(namespace[name], names)
 
         def visit_node(nf):
             if id(nf) in seen_nodes:
@@ -190,7 +208,7 @@ class PlanBinding:
                 seen_codes.add(id(code_obj))
                 for name in code_obj.co_names:
                     if name in globs:
-                        visit_value(globs[name])
+                        visit_value(globs[name], code_obj.co_names)
                 for const in code_obj.co_consts:
                     if hasattr(const, "co_names"):
                         visit_code(const)

@@ -119,12 +119,40 @@ def test_file_reads_plans_and_flow_modules(client: TestClient, sample_project) -
     assert "@node" in response.json()["content"]
 
 
+def test_file_reads_text_artifacts(client: TestClient, sample_project) -> None:
+    artifacts = {
+        "README.md": "# Example\n",
+        "measurements.csv": "time,value\n0,1\n",
+        "run.jsonl": '{"record": "run_end"}\n',
+    }
+    for name, content in artifacts.items():
+        (sample_project.root / name).write_text(content, encoding="utf-8")
+        response = client.get("/api/file", params={"path": name})
+        assert response.status_code == 200
+        assert response.json() == {"path": name, "content": content}
+
+
+def test_file_rejects_binary_and_oversized_content(
+    client: TestClient, sample_project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (sample_project.root / "binary.csv").write_bytes(b"\xff\xfe")
+    response = client.get("/api/file", params={"path": "binary.csv"})
+    assert response.status_code == 400
+    assert "UTF-8" in response.json()["detail"]
+
+    monkeypatch.setattr("seq_ext_gui.files.MAX_FILE_BYTES", 4)
+    (sample_project.root / "large.md").write_text("12345", encoding="utf-8")
+    response = client.get("/api/file", params={"path": "large.md"})
+    assert response.status_code == 400
+    assert "4 byte limit" in response.json()["detail"]
+
+
 def test_toml_files_are_not_readable(client: TestClient, sample_project) -> None:
     (sample_project.root / "legacy.toml").write_text("[run]\n", encoding="utf-8")
 
     response = client.get("/api/file", params={"path": "legacy.toml"})
     assert response.status_code == 400
-    assert ".py/.json" in response.json()["detail"]
+    assert "unsupported text file" in response.json()["detail"]
 
 
 def test_put_file_route_is_removed(client: TestClient) -> None:
@@ -180,7 +208,13 @@ def test_discover_returns_node_cards(client: TestClient) -> None:
     assert body["ok"] is True
     assert body["mode"] == "discover"
     assert body["nodes"] == [
-        {"name": "root", "summary": "Root node.", "signature": "() -> None", "params": []}
+        {
+            "name": "root",
+            "summary": "Root node.",
+            "description": "",
+            "signature": "() -> None",
+            "params": [],
+        }
     ]
 
 
@@ -305,6 +339,66 @@ def test_execute_job_status_and_sse(client: TestClient) -> None:
         replay = parse_sse(stream.iter_lines())
     replay_logs = [data for event, data in replay if event == "log"]
     assert [record["record"]["event"] for record in replay_logs] == ["done"]
+
+
+def test_finished_run_history_survives_a_rerun(client: TestClient) -> None:
+    assert client.get("/api/jobs").json() == []
+    job_ids = []
+    for _ in range(2):
+        started = client.post(
+            "/api/execute",
+            json={"flow_file": "flow.py", "flow_name": "root", "plan": MINIMAL_PLAN},
+        )
+        assert started.status_code == 200
+        job_ids.append(started.json()["job_id"])
+        assert wait_for_status(client, job_ids[-1])["state"] == "succeeded"
+
+    response = client.get("/api/jobs")
+    assert response.status_code == 200
+    history = response.json()
+    assert len(history) == 2
+    assert {run["id"] for run in history} == set(job_ids)
+    assert all(run["flow_name"] == "root" for run in history)
+    assert all(run["log_path"].endswith("run.jsonl") for run in history)
+    assert all("result" not in run and "plan" not in run for run in history)
+
+    previous = client.get(f"/api/jobs/{job_ids[0]}")
+    assert previous.status_code == 200
+    assert previous.json()["result"]["ok"] is True
+    with client.stream("GET", f"/api/jobs/{job_ids[0]}/events") as stream:
+        events = parse_sse(stream.iter_lines())
+    logs = [data for event, data in events if event == "log"]
+    assert [record["record"]["event"] for record in logs] == ["start", "done"]
+
+
+def test_job_status_stream_and_log_access_are_scoped_to_the_active_root(
+    client: TestClient, sample_project, tmp_path: Path
+) -> None:
+    started = client.post(
+        "/api/execute",
+        json={"flow_file": "flow.py", "flow_name": "root", "plan": MINIMAL_PLAN},
+    )
+    job_id = started.json()["job_id"]
+    status = wait_for_status(client, job_id)
+    old_log = str(Path(status["log_dir"]) / "run.jsonl")
+    other = tmp_path / "other"
+    other.mkdir()
+
+    switched = client.put("/api/root", json={"path": str(other)})
+    assert switched.status_code == 200
+    assert client.get(f"/api/jobs/{job_id}").status_code == 404
+    with client.stream("GET", f"/api/jobs/{job_id}/events") as stream:
+        assert stream.status_code == 404
+    assert client.post(f"/api/jobs/{job_id}/cancel").status_code == 404
+    assert client.get("/api/file", params={"path": old_log}).status_code == 400
+
+    restored = client.put("/api/root", json={"path": str(sample_project.root)})
+    assert restored.status_code == 200
+    assert client.get(f"/api/jobs/{job_id}").status_code == 200
+    with client.stream("GET", f"/api/jobs/{job_id}/events") as stream:
+        assert stream.status_code == 200
+        events = parse_sse(stream.iter_lines())
+    assert events[-1][0] == "done"
 
 
 def test_cancel_endpoint(client: TestClient) -> None:

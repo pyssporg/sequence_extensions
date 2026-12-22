@@ -16,7 +16,14 @@ from typing import Any, BinaryIO
 
 from pydantic import ValidationError
 
-from .contracts import JobRequest, JobStatus, ResolveRequest, WorkerRequest, WorkerResult
+from .contracts import (
+    JobRequest,
+    JobStatus,
+    JobSummary,
+    ResolveRequest,
+    WorkerRequest,
+    WorkerResult,
+)
 
 TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
 
@@ -37,6 +44,7 @@ class _Job:
     result_path: Path
     stderr_path: Path
     log_dir: Path
+    project_root: Path
     state: str = "queued"
     created: str = field(default_factory=_now)
     started: str | None = None
@@ -74,9 +82,24 @@ class JobManager:
         """Use *root* for job directories created from now on."""
         self.project_root = Path(root).expanduser().resolve()
 
-    def status(self, job_id: str) -> JobStatus | None:
+    def _active_job(self, job_id: str) -> _Job | None:
         job = self._jobs.get(job_id)
+        if job is None or job.project_root != self.project_root:
+            return None
+        return job
+
+    def status(self, job_id: str) -> JobStatus | None:
+        job = self._active_job(job_id)
         return None if job is None else self._to_job_status(job)
+
+    def history(self) -> list[JobSummary]:
+        """Return finished execute jobs for the selected root, newest first."""
+        jobs = sorted(list(self._jobs.values()), key=lambda job: job.created, reverse=True)
+        return [
+            self._to_job_summary(job)
+            for job in jobs
+            if job.project_root == self.project_root and job.state in TERMINAL_STATES
+        ]
 
     async def evaluate(
         self,
@@ -194,10 +217,11 @@ class JobManager:
         return job.id
 
     async def cancel(self, job_id: str) -> JobStatus | None:
-        """Kill the job's process group. Idempotent and safe for unknown ids."""
-        job = self._jobs.get(job_id)
-        if job is None:
-            return None
+        """Kill an active-root job's process group, if it exists."""
+        job = self._active_job(job_id)
+        return None if job is None else await self._cancel(job)
+
+    async def _cancel(self, job: _Job) -> JobStatus:
         if job.state in TERMINAL_STATES:
             return self._to_job_status(job)
         job.state = "cancelled"
@@ -212,7 +236,7 @@ class JobManager:
         start_index: int = 0,
     ) -> AsyncIterator[tuple[str, dict[str, Any], int | None]]:
         """Yield ``(event, data, event_id)`` tuples for the SSE endpoint."""
-        job = self._jobs.get(job_id)
+        job = self._active_job(job_id)
         if job is None:
             raise KeyError(job_id)
 
@@ -233,6 +257,8 @@ class JobManager:
             return records
 
         while True:
+            if job.project_root != self.project_root:
+                return
             status = self._to_job_status(job)
             if status.state != last_state:
                 last_state = status.state
@@ -262,7 +288,7 @@ class JobManager:
         """Cancel every unfinished job (used by tests and orderly shutdown)."""
         for job in list(self._jobs.values()):
             if job.state not in TERMINAL_STATES:
-                await self.cancel(job.id)
+                await self._cancel(job)
 
     def _new_job(self, job_id: str, request: JobRequest) -> _Job:
         directory = self.project_root / ".seq_ext_gui" / "jobs" / job_id
@@ -276,12 +302,29 @@ class JobManager:
             result_path=directory / "result.json",
             stderr_path=directory / "stderr.log",
             log_dir=log_dir,
+            project_root=self.project_root,
         )
 
     @staticmethod
     def _write_request(job: _Job, request: WorkerRequest) -> None:
         job.request_path.write_text(
             request.model_dump_json(indent=2, exclude_unset=True), encoding="utf-8"
+        )
+
+    @staticmethod
+    def _to_job_summary(job: _Job) -> JobSummary:
+        run = job.result.run if job.result is not None else None
+        log_path = run.log if run is not None else None
+        if log_path is None:
+            found = _find_log(job.log_dir)
+            log_path = str(found) if found is not None else None
+        return JobSummary(
+            id=job.id,
+            state=job.state,  # type: ignore[arg-type]
+            created=job.created,
+            flow_name=job.result.flow_name if job.result is not None else None,
+            run_id=run.run_id if run is not None else "",
+            log_path=log_path,
         )
 
     @staticmethod

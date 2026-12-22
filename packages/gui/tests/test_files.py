@@ -15,6 +15,9 @@ def root(tmp_path: Path) -> Path:
     project.mkdir()
     (project / "flow.py").write_text("x = 1\n", encoding="utf-8")
     (project / "plan.json").write_text('{"schema": "flow-plan/3"}\n', encoding="utf-8")
+    (project / "README.md").write_text("# Example\n", encoding="utf-8")
+    (project / "measurements.csv").write_text("time,value\n0,1\n", encoding="utf-8")
+    (project / "run.jsonl").write_text('{"record": "run_end"}\n', encoding="utf-8")
     (project / "legacy.toml").write_text("value = 1\n", encoding="utf-8")
     return project
 
@@ -27,6 +30,7 @@ def files(root: Path) -> ProjectFiles:
 def test_tree_filters_and_sorts(files: ProjectFiles, root: Path) -> None:
     for name in ("a_dir", "B_dir", ".hidden_dir", "__pycache__", ".git", ".venv", "runs"):
         (root / name).mkdir()
+    (root / "runs" / "previous.jsonl").write_text("{}\n", encoding="utf-8")
     (root / ".seq_ext_gui").mkdir()
     (root / "z.py").write_text("z = 1\n", encoding="utf-8")
     (root / "A.py").write_text("a = 1\n", encoding="utf-8")
@@ -41,9 +45,13 @@ def test_tree_filters_and_sorts(files: ProjectFiles, root: Path) -> None:
     assert entries == [
         ("dir", "a_dir"),
         ("dir", "B_dir"),
+        ("dir", "runs"),
         ("file", "A.py"),
         ("file", "flow.py"),
+        ("file", "measurements.csv"),
         ("file", "plan.json"),
+        ("file", "README.md"),
+        ("file", "run.jsonl"),
         ("file", "z.py"),
     ]
     assert all(not entry.path.startswith("/") for entry in tree.entries)
@@ -89,3 +97,27 @@ def test_json_plan_is_readable_and_writes_are_gone(files: ProjectFiles) -> None:
     assert files.read("plan.json").content == '{"schema": "flow-plan/3"}\n'
     assert files.read("plan.json").path == "plan.json"
     assert not hasattr(files, "write")
+
+
+def test_text_artifacts_are_readable(files: ProjectFiles) -> None:
+    assert files.read("README.md").content == "# Example\n"
+    assert files.read("measurements.csv").content == "time,value\n0,1\n"
+    assert files.read("run.jsonl").content == '{"record": "run_end"}\n'
+
+
+@pytest.mark.parametrize("data", [b"\xff\xfe\x00", b"text\x00binary"])
+def test_read_rejects_binary(files: ProjectFiles, root: Path, data: bytes) -> None:
+    (root / "binary.csv").write_bytes(data)
+
+    with pytest.raises(ValueError, match="binary|UTF-8"):
+        files.read("binary.csv")
+
+
+def test_read_rejects_oversized_files(
+    files: ProjectFiles, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("seq_ext_gui.files.MAX_FILE_BYTES", 8)
+    (root / "large.md").write_text("123456789", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="8 byte limit"):
+        files.read("large.md")

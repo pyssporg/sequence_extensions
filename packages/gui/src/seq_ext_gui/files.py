@@ -1,13 +1,15 @@
-"""Project-root-confined browsing of flow modules and plan documents."""
+"""Project-root-confined browsing of flow modules and text artifacts."""
 
 from __future__ import annotations
 
+import stat
 from pathlib import Path
 
 from .contracts import FileContent, FileEntry, TreeResponse
 
-TREE_SUFFIXES = {".py", ".json"}
-SKIP_DIRS = {"__pycache__", ".git", ".venv", "runs", ".seq_ext_gui"}
+TREE_SUFFIXES = {".py", ".json", ".jsonl", ".md", ".csv"}
+MAX_FILE_BYTES = 1024 * 1024
+SKIP_DIRS = {"__pycache__", ".git", ".venv", ".seq_ext_gui"}
 
 
 class ProjectFiles:
@@ -65,7 +67,7 @@ class ProjectFiles:
                     )
                 )
                 continue
-            if child.suffix not in TREE_SUFFIXES:
+            if child.suffix.lower() not in TREE_SUFFIXES:
                 continue
             try:
                 if not child.resolve().is_relative_to(self.root):
@@ -93,10 +95,28 @@ class ProjectFiles:
 
     def read(self, path: str | Path) -> FileContent:
         target = self.confine(path, must_exist=True)
-        if not target.is_file() or target.suffix not in TREE_SUFFIXES:
-            raise ValueError(f"not a readable .py/.json file: {path!r}")
+        if target.suffix.lower() not in TREE_SUFFIXES:
+            supported = ", ".join(sorted(TREE_SUFFIXES))
+            raise ValueError(f"unsupported text file {path!r}; supported extensions: {supported}")
         try:
-            content = target.read_text(encoding="utf-8")
+            metadata = target.stat()
+        except OSError as exc:
+            raise ValueError(f"cannot read file {path!r}: {exc}") from exc
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError(f"not a regular file: {path!r}")
+        if metadata.st_size > MAX_FILE_BYTES:
+            raise ValueError(f"file exceeds {MAX_FILE_BYTES} byte limit: {path!r}")
+        try:
+            with target.open("rb") as handle:
+                data = handle.read(MAX_FILE_BYTES + 1)
+        except OSError as exc:
+            raise ValueError(f"cannot read file {path!r}: {exc}") from exc
+        if len(data) > MAX_FILE_BYTES:
+            raise ValueError(f"file exceeds {MAX_FILE_BYTES} byte limit: {path!r}")
+        if b"\x00" in data:
+            raise ValueError(f"binary file is not readable: {path!r}")
+        try:
+            content = data.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ValueError(f"file is not valid UTF-8: {path!r}") from exc
         return FileContent(path=self.relative(target), content=content)

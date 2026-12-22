@@ -234,7 +234,7 @@ input:disabled, select:disabled, textarea:disabled {
 .node-inventory {
   border: 1px solid var(--border);
   border-radius: 4px;
-  max-height: 190px;
+  max-height: 320px;
   overflow-y: auto;
   background: var(--bg-input);
   display: flex;
@@ -271,12 +271,18 @@ input:disabled, select:disabled, textarea:disabled {
   color: var(--text);
 }
 
-.node-card-doc {
+.node-card-doc,
+.node-card-description {
   color: var(--text-dim);
   font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.node-card-description {
+  color: var(--text-faint);
+  font-size: 10px;
+  white-space: pre-line;
 }
 
 .node-card-sig {
@@ -412,8 +418,23 @@ input:disabled, select:disabled, textarea:disabled {
   grid-column: 1 / -1;
   grid-row: 2;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
 }
+
+#run-history {
+  max-width: 320px;
+  font-size: 11px;
+}
+
+.resolve-note { margin: 0 0 8px; }
+
+.run-identity {
+  padding: 3px 10px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.run-identity:empty { display: none; }
 
 .graph-wrap {
   position: relative;
@@ -725,3 +746,39 @@ input:disabled, select:disabled, textarea:disabled {
 .result-banner.bad { background: #241014; color: #ffc9cf; }
 .result-banner .key { color: var(--text-faint); }
 .result-banner .val { color: inherit; }
+
+.file-viewer {
+  width: min(1000px, calc(100vw - 32px));
+  height: min(800px, calc(100vh - 32px));
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text);
+}
+
+.file-viewer[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+.file-viewer::backdrop { background: rgb(0 0 0 / 65%); }
+.file-viewer > .muted { margin: 8px 12px; }
+
+#file-viewer-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#file-viewer-content {
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text);
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

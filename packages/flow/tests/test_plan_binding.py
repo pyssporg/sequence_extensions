@@ -2,12 +2,35 @@
 
 from __future__ import annotations
 
+from types import FunctionType, ModuleType
+
 import pytest
 
 from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, node
 from sequence_extensions.flow._internal.planning import binding
 from sequence_extensions.flow._internal.planning.binding import PlanBinding
+
+helper_module = None
+node_registry = None
+
+
+def _call_referenced():
+    return referenced()  # noqa: F821
+
+
+def _call_nested_referenced():
+    if helpers.inner.referenced is None:  # noqa: F821
+        return cycle()  # noqa: F821
+    return helpers.inner.referenced()  # noqa: F821
+
+
+def _visit_inner_only():
+    return helpers.inner  # noqa: F821
+
+
+def _visit_inner_referenced():
+    return helpers.inner.referenced()  # noqa: F821
 
 
 def _plan(**parameters):
@@ -248,3 +271,167 @@ def test_reachable_node_functions_visits_global_names_and_nested_codes():
 
     found = PlanBinding.reachable_node_functions(node(root))
     assert "referenced" in found
+
+
+def test_reachable_node_functions_scans_module_attribute_helper_calls(monkeypatch):
+    @node
+    def referenced():
+        return 1
+
+    @node
+    def unrelated():
+        return 2
+
+    helpers = ModuleType("helpers")
+    helpers.referenced = referenced
+    helpers.unrelated = unrelated
+    helpers.submit = FunctionType(_call_referenced.__code__, vars(helpers), "submit")
+    monkeypatch.setitem(globals(), "helper_module", helpers)
+
+    def root():
+        return helper_module.submit()
+
+    found = PlanBinding.reachable_node_functions(node(root))
+    assert {"root", "referenced"} <= set(found)
+    assert "unrelated" not in found
+
+
+def test_reachable_node_functions_handles_nested_module_and_helper_cycles(monkeypatch):
+    @node
+    def referenced():
+        return 1
+
+    helpers = ModuleType("helpers")
+    inner = ModuleType("helpers.inner")
+    helpers.helpers = helpers
+    helpers.inner = inner
+    inner.helpers = helpers
+    inner.referenced = referenced
+    helpers.cycle = FunctionType(_call_nested_referenced.__code__, vars(helpers), "cycle")
+    monkeypatch.setitem(globals(), "helper_module", helpers)
+
+    def root():
+        return helper_module.cycle()
+
+    found = PlanBinding.reachable_node_functions(node(root))
+    assert "referenced" in found
+
+
+def test_prepare_plan_validates_module_helper_nodes_before_root_composition(monkeypatch):
+    calls = {"root": 0}
+
+    @node
+    def referenced(expected=1):
+        return expected
+
+    helpers = ModuleType("helpers")
+    helpers.referenced = referenced
+    helpers.submit = FunctionType(_call_referenced.__code__, vars(helpers), "submit")
+    monkeypatch.setitem(globals(), "helper_module", helpers)
+
+    @node
+    def root():
+        calls["root"] += 1
+        return helper_module.submit()
+
+    doc = _plan()
+    doc["nodes"].append(
+        {
+            "id": 1,
+            "name": "referenced",
+            "kind": "node",
+            "path": ["root", "referenced"],
+            "instance": 1,
+            "auto_resolve": False,
+            "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None},
+            "params": [
+                {
+                    "name": "unexpected",
+                    "type": "",
+                    "required": False,
+                    "default": None,
+                    "value": 1,
+                }
+            ],
+        }
+    )
+    with FlowExecutor(log=None) as flow:
+        with pytest.raises(ValueError, match="unknown parameter 'unexpected' on node 'referenced'"):
+            construct_node(flow, root, plan=doc)
+    assert calls["root"] == 0
+
+
+def test_reachable_node_functions_module_visits_keep_active_name_context(monkeypatch):
+    @node
+    def referenced():
+        return 1
+
+    @node
+    def unrelated():
+        return 2
+
+    helpers = ModuleType("helpers")
+    inner = ModuleType("helpers.inner")
+    helpers.helpers = helpers
+    helpers.inner = inner
+    inner.referenced = referenced
+    inner.unrelated = unrelated
+    helper_globals = {"helpers": helpers}
+    helpers.first = FunctionType(_visit_inner_only.__code__, helper_globals, "first")
+    helpers.second = FunctionType(_visit_inner_referenced.__code__, helper_globals, "second")
+    monkeypatch.setitem(globals(), "helper_module", helpers)
+
+    def root():
+        return helper_module.first, helper_module.second
+
+    found = PlanBinding.reachable_node_functions(node(root))
+    assert "referenced" in found
+    assert "unrelated" not in found
+
+
+def test_prepare_plan_binds_node_behind_module_in_container(monkeypatch):
+    @node
+    def referenced(expected=1):
+        return expected
+
+    @node
+    def unrelated():
+        return 2
+
+    helpers = ModuleType("helpers")
+    helpers.referenced = referenced
+    helpers.unrelated = unrelated
+    helpers.submit = FunctionType(_call_referenced.__code__, vars(helpers), "submit")
+    monkeypatch.setitem(globals(), "node_registry", {"helpers": helpers})
+
+    @node
+    def root():
+        return node_registry["helpers"].submit()
+
+    doc = _plan()
+    doc["nodes"].append(
+        {
+            "id": 1,
+            "name": "referenced",
+            "kind": "node",
+            "path": ["root", "referenced"],
+            "instance": 1,
+            "auto_resolve": False,
+            "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None},
+            "params": [
+                {
+                    "name": "expected",
+                    "type": "",
+                    "required": False,
+                    "default": 1,
+                    "value": 3,
+                }
+            ],
+        }
+    )
+    with FlowExecutor(log=None) as flow:
+        graph = construct_node(flow, root, plan=doc)
+        assert flow.run(graph).result == 3
+    found = PlanBinding.reachable_node_functions(root)
+    assert "referenced" in found
+    assert "unrelated" not in found

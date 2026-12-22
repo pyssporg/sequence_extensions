@@ -136,6 +136,7 @@ class NodeCard(BaseModel):
 
     name: str
     summary: str = ""
+    description: str = ""
     signature: str = ""
     params: list[ParamSpec] = Field(default_factory=list)
 
@@ -197,6 +198,17 @@ class JobStatus(BaseModel):
     error: str | None = None
     result: WorkerResult | None = None
     log_dir: str | None = None
+
+
+class JobSummary(BaseModel):
+    """Finished-run metadata safe to list without returning plans or payloads."""
+
+    id: str
+    state: Literal["succeeded", "failed", "cancelled"]
+    created: str
+    flow_name: str | None = None
+    run_id: str = ""
+    log_path: str | None = None
 
 
 class FileEntry(BaseModel):

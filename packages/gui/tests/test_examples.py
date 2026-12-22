@@ -49,6 +49,44 @@ def _flow_runner_command():
     return [sys.executable, "-m", "sequence_extensions.flow_runner"]
 
 
+def _pipeline_plan(client, simulations=2):
+    planned = client.post(
+        "/api/evaluate", json={"flow_file": "flows.py", "flow_name": "pipeline"}
+    )
+    assert planned.status_code == 200
+    body = planned.json()
+    assert body["ok"] is True, body
+    plan = to_engine_plan(body["plan"])
+    if simulations != 2:
+        root = next(param for param in plan["parameters"] if param["name"] == "simulations")
+        root["value"] = simulations
+        replanned = client.post(
+            "/api/evaluate",
+            json={"flow_file": "flows.py", "flow_name": "pipeline", "plan": plan},
+        )
+        assert replanned.status_code == 200
+        body = replanned.json()
+        assert body["ok"] is True, body
+        plan = to_engine_plan(body["plan"])
+    return plan
+
+
+def _execute_plan(client, plan):
+    started = client.post(
+        "/api/execute",
+        json={"flow_file": "flows.py", "flow_name": "pipeline", "plan": plan},
+    )
+    assert started.status_code == 200, started.text
+    job_id = started.json()["job_id"]
+    deadline = time.monotonic() + 60.0
+    while time.monotonic() < deadline:
+        status = client.get(f"/api/jobs/{job_id}").json()
+        if status["state"] in {"succeeded", "failed", "cancelled"}:
+            return status
+        time.sleep(0.02)
+    raise AssertionError(f"job {job_id} did not finish")
+
+
 def test_gui_imaginary_flow_example(tmp_path):
     run_dir = _copy_sample(tmp_path)
     env = {
@@ -86,7 +124,7 @@ def test_gui_imaginary_flow_example(tmp_path):
         "simulation_1",
     ]
     assert all(entry["count"] > 0 for entry in verdict)
-    assert all(entry["passed"] is True for entry in verdict)
+    assert all(entry["within_tolerance"] is True for entry in verdict)
     assert all(Path(entry["report"]).name == "report.json" for entry in verdict)
     assert all((run_dir / entry["report"]).is_file() for entry in verdict)
 
@@ -129,14 +167,7 @@ def test_gui_sample_discovers_the_nodes_and_plans_pipeline(tmp_path):
         assert discovered.status_code == 200
         body = discovered.json()
         assert body["ok"] is True, body
-        assert {node["name"] for node in body["nodes"]} == {
-            "pipeline",
-            "inspect_pipeline",
-            "expand_branches",
-            "prepare_data",
-            "simulate",
-            "postprocess",
-        }
+        assert {node["name"] for node in body["nodes"]} == {"pipeline", "inspect_pipeline"}
 
         planned = client.post(
             "/api/evaluate",
@@ -159,6 +190,50 @@ def test_gui_sample_discovers_the_nodes_and_plans_pipeline(tmp_path):
         assert params["simulations"]["type"] == "int"
         assert params["simulations"]["default"] == 2
         assert params["simulations"]["value"] == 2
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("flow_name", ["pipeline", "inspect_pipeline"])
+def test_gui_sample_selection_replans_root_only_seed(tmp_path, flow_name):
+    run_dir = _copy_sample(tmp_path)
+    with TestClient(create_app(run_dir)) as client:
+        discovered = client.post("/api/discover", json={"flow_file": "flows.py"})
+        assert discovered.status_code == 200
+        discovered_body = discovered.json()
+        assert discovered_body["ok"] is True, discovered_body
+        card = next(node for node in discovered_body["nodes"] if node["name"] == flow_name)
+
+        fresh = client.post(
+            "/api/evaluate", json={"flow_file": "flows.py", "flow_name": flow_name}
+        )
+        assert fresh.status_code == 200
+        fresh_body = fresh.json()
+        assert fresh_body["ok"] is True, fresh_body
+
+        root_plan = {
+            "schema": "flow-plan/3",
+            "parameters": [
+                {
+                    "name": param["name"],
+                    "type": param["type"],
+                    "required": param["required"],
+                    "default": param["default"],
+                    "value": param["default"],
+                }
+                for param in card["params"]
+            ],
+            "nodes": [],
+            "edges": [],
+        }
+        replanned = client.post(
+            "/api/evaluate",
+            json={"flow_file": "flows.py", "flow_name": flow_name, "plan": root_plan},
+        )
+        assert replanned.status_code == 200
+        result = replanned.json()
+        assert result["ok"] is True, result
+        assert result["flow_name"] == flow_name
+        assert result["plan"]["nodes"]
 
 
 @pytest.mark.integration
@@ -189,24 +264,7 @@ def test_gui_sample_branch_count_follows_simulations_and_executes(tmp_path):
         changed = [param for param in body["plan"]["parameters"] if param["name"] == "simulations"]
         assert changed[0]["value"] == 3
 
-        started = client.post(
-            "/api/execute",
-            json={
-                "flow_file": "flows.py",
-                "flow_name": "pipeline",
-                "plan": to_engine_plan(body["plan"]),
-            },
-        )
-        assert started.status_code == 200, started.text
-        job_id = started.json()["job_id"]
-        deadline = time.monotonic() + 60.0
-        while time.monotonic() < deadline:
-            status = client.get(f"/api/jobs/{job_id}").json()
-            if status["state"] in {"succeeded", "failed", "cancelled"}:
-                break
-            time.sleep(0.02)
-        else:
-            raise AssertionError(f"job {job_id} did not finish")
+        status = _execute_plan(client, to_engine_plan(body["plan"]))
         assert status["state"] == "succeeded", status
         run_result = status["result"]["run"]["result"]
         assert isinstance(run_result, list)
@@ -217,6 +275,104 @@ def test_gui_sample_branch_count_follows_simulations_and_executes(tmp_path):
             "simulation_2",
         ]
         assert all((run_dir / entry["report"]).is_file() for entry in run_result)
+
+
+@pytest.mark.integration
+def test_gui_sample_forced_failure_records_retries_and_skips_downstream(tmp_path):
+    run_dir = _copy_sample(tmp_path)
+    with TestClient(create_app(run_dir)) as client:
+        plan = _pipeline_plan(client)
+        failed = next(
+            node for node in plan["nodes"] if node["name"] == "simulate" and node["instance"] == 1
+        )
+        force_failure = next(
+            param for param in failed["params"] if param["name"] == "force_failure"
+        )
+        force_failure["value"] = True
+        failed["policy"]["retries"] = 2
+
+        status = _execute_plan(client, plan)
+        assert status["state"] == "failed", status
+        assert status["result"]["run"]["status"] == "error"
+
+        logs = sorted(Path(status["log_dir"]).glob("*.jsonl"))
+        assert len(logs) == 1
+        records = RunLog.records(logs[0])
+        attempts = [
+            (record["attempt"], record["status"])
+            for record in records
+            if record["record"] == "node"
+            and record["node"] == "simulate"
+            and record["instance"] == 1
+        ]
+        assert attempts == [(1, "error"), (2, "error"), (3, "error")]
+        downstream = [
+            record["status"]
+            for record in records
+            if record["record"] == "node"
+            and record["node"] == "postprocess"
+            and record["instance"] == 1
+        ]
+        assert downstream == ["skipped"]
+        assert records[-1]["record"] == "run_end" and records[-1]["status"] == "error"
+        assert not (run_dir / "_out" / "simulation_0" / "simulation.json").exists()
+
+
+@pytest.mark.integration
+def test_gui_sample_shrinking_branches_cleans_only_owned_outputs(tmp_path):
+    run_dir = _copy_sample(tmp_path)
+    with TestClient(create_app(run_dir)) as client:
+        assert _execute_plan(client, _pipeline_plan(client, 4))["state"] == "succeeded"
+        out_dir = run_dir / "_out"
+        unknown = out_dir / "simulation_2" / "keep.txt"
+        unknown.write_text("keep\n", encoding="utf-8")
+
+        external = tmp_path / "external"
+        external.mkdir()
+        external_file = external / "keep.txt"
+        external_file.write_text("keep\n", encoding="utf-8")
+        linked = out_dir / "simulation_4"
+        linked.symlink_to(external, target_is_directory=True)
+        numeric_looking = out_dir / "simulation_²"
+        numeric_looking.mkdir()
+        numeric_file = numeric_looking / "keep.txt"
+        numeric_file.write_text("keep\n", encoding="utf-8")
+
+        assert _execute_plan(client, _pipeline_plan(client, 2))["state"] == "succeeded"
+        assert not (out_dir / "simulation_3").exists()
+        assert not (out_dir / "simulation_2" / "simulation.json").exists()
+        assert not (out_dir / "simulation_2" / "report.json").exists()
+        assert unknown.read_text(encoding="utf-8") == "keep\n"
+        assert linked.is_symlink()
+        assert external_file.read_text(encoding="utf-8") == "keep\n"
+        assert numeric_file.read_text(encoding="utf-8") == "keep\n"
+        assert all((out_dir / f"simulation_{index}").is_dir() for index in range(2))
+
+
+@pytest.mark.integration
+def test_gui_sample_domain_verdict_is_independent_of_execution_status(tmp_path):
+    run_dir = _copy_sample(tmp_path)
+    with TestClient(create_app(run_dir)) as client:
+        plan = _pipeline_plan(client)
+        checked = next(
+            node
+            for node in plan["nodes"]
+            if node["name"] == "postprocess" and node["instance"] == 1
+        )
+        threshold = next(param for param in checked["params"] if param["name"] == "threshold")
+        threshold["value"] = 0.01
+
+        status = _execute_plan(client, plan)
+        assert status["state"] == "succeeded", status
+        run = status["result"]["run"]
+        assert run["status"] == "ok"
+        first, second = run["result"]
+        assert first["within_tolerance"] is False
+        assert first["max_error"] > first["threshold"]
+        assert second["within_tolerance"] is True
+        report = json.loads((run_dir / first["report"]).read_text(encoding="utf-8"))
+        assert report["within_tolerance"] is False
+
 
 @pytest.mark.integration
 def test_gui_sample_resolve_expands_and_resolves_one_branch(tmp_path):
@@ -324,37 +480,3 @@ def test_gui_sample_resolve_expands_and_resolves_one_branch(tmp_path):
         )
         assert model["model"]["gain"] == 0.5
         assert not (run_dir / "_out" / "simulation_1" / "simulation.json").exists()
-
-
-@pytest.mark.integration
-def test_gui_sample_inspection_cli_selects_and_overrides_branches(tmp_path):
-    run_dir = _copy_sample(tmp_path)
-    env = {
-        **os.environ,
-        "PYTHONPATH": os.pathsep.join([str(run_dir), *(str(path) for path in PACKAGE_SRC)]),
-    }
-    result = subprocess.run(
-        [sys.executable, str(run_dir / "inspect_cli.py")],
-        cwd=run_dir,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stderr
-    data = json.loads(result.stdout)
-
-    selective = data["selective_expansion"]
-    assert selective["initial_nodes"] == ["expand_branches"]
-    assert selective["auto_resolve"] is True
-    assert selective["expanded_branches"] == 2
-    assert selective["prepare_value"] is None
-
-    override = data["override_and_resolve"]
-    assert override["initial_branches"] == 2
-    assert override["override_branches"] == 3
-    assert override["branch_gain"] == 0.5
-    assert override["branch_provisional"] is True
-    assert override["unresolved_branch_value"] is None
-    assert (run_dir / "_out" / "simulation_0" / "simulation.json").is_file()
-    assert not (run_dir / "_out" / "simulation_1" / "simulation.json").exists()

@@ -1,11 +1,11 @@
 # seq-ext-gui
 
 Local web GUI for the [`sequence_extensions`](../../../README.md)
-flow engine. Point it at a workflow module, import a `flow-plan/3` JSON plan
-(or let selecting a flow build one from the module), see the dependency graph,
-edit parameters and per-node policy, then press **Execute** and watch the run
-log stream in. The plan imports and exports as one JSON document and is the
-only runner configuration.
+flow engine. Point it at a workflow module, import a `flow-plan/3` JSON draft
+(or select a flow and press **Plan**), see the dependency graph, edit parameters
+and per-node policy, then press **Execute** and watch the run log stream in. The
+plan imports and exports as one JSON document and is the only runner
+configuration.
 
 Offline operation, subprocess isolation, and the process split are owned by the
 breakdown: [why every job runs in a subprocess](/packages/gui/docs/breakdown/02-architecture/why-every-job-runs-in-a-subprocess.md)
@@ -34,24 +34,46 @@ seq-ext-gui --project-root packages/gui/examples/imaginary_flow
 # open http://127.0.0.1:8765
 ```
 
-Pick `flows.py` in the left panel's file tree (expand folders as needed), then
-select a flow card: selecting a flow builds its root plan and auto-plans the full
-dependency graph; clicking `plan.json` imports the committed plan instead and
-auto-plans it if a `.py` flow file is selected. Click a node, edit a parameter or
-policy that the flow leaves unset, then press **Execute**. The sample's root
-`simulations` parameter controls its branch count: change it and the plan
-auto-replans after a short debounce before executing. A flow with required root
-inputs stays a root draft until those inputs are valid; planning cannot invent
-values for them. Use **Export plan** (in the graph toolbar) to download the
-current document as `plan.json`.
+Pick `flows.py` in the left panel's file tree (expand folders as needed).
+Discovery imports the module and lists its node cards, including each docstring
+summary, remaining description, and signature. Selecting a card creates only a
+local root draft. Selection, parameter and policy editing, and plan import do
+not compose the root. Press **Plan** to compose the root and build the full
+dependency graph without executing child node bodies.
 
-The sample also contains the `inspect_pipeline` flow and `inspect_cli.py` for
-selective resolution and argument override. Select `inspect_pipeline`; it
-auto-plans to show only the `expand_branches` frontier. Select `expand_branches`
-and press **Resolve node** (or double-click it with the left button) to expand
-the branch graph. Select a child node and resolve it to show its provisional
-resolved value; the inspection CLI demonstrates the same resolution from the
-command line. Resolve writes no run log; only **Execute** writes one.
+The sample's root `simulations` parameter controls its branch count. Editing it
+marks the existing draft stale and leaves the old graph inspectable. Press
+**Plan** to rebuild the fan-out; **Execute**, **Export plan**, and **Resolve
+node** stay disabled until the current draft plans successfully. A flow with
+required root inputs stays not planned until those inputs are valid; planning
+cannot invent values for them. Use **Export plan** after planning to download
+the current document as `plan.json`.
+
+Click `README.md`, CSV, JSON, or JSONL files to open them in a read-only text
+viewer. Opening JSON never imports a plan. To import `plan.json` or another plan
+document as a local draft, use the viewer's explicit **Import flow-plan/3 plan**
+button or the graph toolbar's **Import plan** file picker, then press **Plan**
+to reconcile it with the selected module. The viewer accepts UTF-8 `.py`,
+`.json`, `.jsonl`, `.md`, and `.csv` regular files up to 1 MiB, rejects other or
+binary files, and confines every path to the selected project root. Python files
+still select flows when clicked in the project tree; the text API remains
+read-only.
+
+The sample also contains the `inspect_pipeline` flow for selective resolution.
+Select `inspect_pipeline` and press **Plan** to show only the `expand_branches`
+frontier. Select `expand_branches` and press **Resolve node** (or double-click it
+with the left button) to expand the branch graph. Select a child node and resolve
+it to show its provisional resolved value. Resolve can execute the selected node
+and its dependencies and can write artifacts, but writes no run log; only
+**Execute** writes one.
+
+The **History** selector lists finished execute jobs for the selected project
+root during the current server session. Selecting an entry replays its log and
+restores its result banner. The banner distinguishes **execution status** from
+**returned result** and shows job/run identity and the log path when available;
+**Open log** opens the raw JSONL in the safe viewer. Starting another run or
+pressing **Clear** does not remove earlier history entries. History is in memory,
+not a cross-restart database.
 
 Options: `--host`, `--port`, `--project-root`; `SEQ_EXT_GUI_PROJECT_ROOT` is the
 environment fallback. The **Project root** field switches directories without a
@@ -72,7 +94,9 @@ the plan with the returned document, record provisional snapshots in a separate
 inspection map, preserve the selection, and show a "Provisional resolved value"
 block in the editor. The node editor's `auto_resolve` checkbox edits
 `plan.nodes[].auto_resolve` for that occurrence; planning and **Resolve** carry
-it through the plan. Resolve writes no run log; only **Execute** writes one. The
+it through the plan. Resolution is not side-effect-free: it can execute dependencies and
+node work and can write artifacts, but writes no run log. Only **Execute** writes
+one. The
 plan document stays a pure engine `flow-plan/3`; the browser derives parameter
 display metadata from the engine's `read_only` and `reason` fields and keeps
 provisional snapshots out of the plan. The

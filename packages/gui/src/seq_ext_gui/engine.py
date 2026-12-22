@@ -92,7 +92,7 @@ def _gate_document(
 
 
 def plan(request: WorkerRequest) -> PlanResult:
-    """Build the wire plan for ``request`` without executing user node bodies."""
+    """Compose the root and build its wire plan without executing child node bodies."""
     started = time.monotonic()
     try:
         seed_plan = _gate_document(request, allow_partial_seed=True)
@@ -110,7 +110,7 @@ def plan(request: WorkerRequest) -> PlanResult:
         document = fresh
         warnings: list[str] = []
         if seed_plan is not None:
-            override, seed_warnings = _override_from_plan(seed_plan, fresh, root_kwargs)
+            override, seed_warnings = _override_from_plan(seed_plan, fresh)
             warnings.extend(seed_warnings)
             if override:
                 document = run_flow(
@@ -263,22 +263,19 @@ def _root_parameters(fn: Any, document: dict[str, Any] | None) -> dict[str, Any]
 
 
 def _override_from_plan(
-    seed_plan: dict[str, Any], fresh: dict[str, Any], root_kwargs: dict[str, Any]
+    seed_plan: dict[str, Any], fresh: dict[str, Any]
 ) -> tuple[dict[str, Any], list[str]]:
-    """Re-apply the imported plan's edits on top of the freshly planned document.
+    """Re-apply node edits on top of the freshly planned document.
 
-    Node edits target one occurrence by exact identity ``(name, path,
-    instance)``.  An imported-plan node without that identity (a legacy plan) or
-    with an identity the fresh plan no longer contains is skipped with a warning;
-    there is no name-wide fallback.  Only values that differ from the fresh
-    plan are emitted, so unchanged defaults are not pinned.
+    Root parameters already reached the fresh construction through
+    ``root_inputs``. Node edits target one occurrence by exact identity ``(name,
+    path, instance)``. An imported-plan node without that identity (a legacy
+    plan) or with an identity the fresh plan no longer contains is skipped with
+    a warning; there is no name-wide fallback. Only values that differ from the
+    fresh plan are emitted, so unchanged defaults are not pinned.
     """
     override: dict[str, Any] = {}
     warnings: list[str] = []
-    if root_kwargs:
-        override["parameters"] = [
-            {"name": name, "value": value} for name, value in root_kwargs.items()
-        ]
 
     fresh_by_identity = {
         (entry["name"], tuple(entry.get("path", ())), entry.get("instance", 1)): entry
@@ -293,7 +290,7 @@ def _override_from_plan(
         if "path" not in entry or "instance" not in entry:
             warnings.append(
                 f"node {name} has no identity in the imported plan; "
-                "its edits were skipped; re-Evaluate to edit it"
+                "its edits were skipped; re-Plan to edit it"
             )
             continue
 
@@ -303,7 +300,7 @@ def _override_from_plan(
         if target is None:
             warnings.append(
                 f"node {name} #{instance} no longer exists in the re-planned flow; "
-                "re-Evaluate to edit it"
+                "re-Plan to edit it"
             )
             continue
 
@@ -362,11 +359,14 @@ def _override_from_plan(
 
 def _node_card(name: str, node: Any) -> NodeCard:
     doc = (inspect.getdoc(node) or "").strip()
-    summary = doc.splitlines()[0] if doc else ""
+    lines = doc.splitlines()
+    summary = lines[0] if lines else ""
+    description = "\n".join(lines[1:]).strip()
     wrapped = getattr(node, "fn", node)
     return NodeCard(
         name=name,
         summary=summary,
+        description=description,
         signature=_signature_preview(wrapped),
         params=_param_specs(wrapped),
     )

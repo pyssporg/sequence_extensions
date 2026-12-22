@@ -19,6 +19,7 @@ from .contracts import (
     HealthResponse,
     JobRequest,
     JobStatus,
+    JobSummary,
     PlanResult,
     ResolveRequest,
     ResolveResult,
@@ -150,6 +151,10 @@ def create_app(
         if status is None:
             raise HTTPException(status_code=404, detail=f"unknown job: {job_id}")
         return status
+
+    @app.get("/api/jobs", response_model=list[JobSummary])
+    def job_history() -> list[JobSummary]:
+        return jobs.history()
 
     @app.get("/api/jobs/{job_id}", response_model=JobStatus)
     def job_status(job_id: str) -> JobStatus:

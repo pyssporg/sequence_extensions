@@ -55,6 +55,11 @@ def test_execute_job_succeeds(tmp_path: Path, fake_worker: Path) -> None:
         assert (directory / "result.json").is_file()
         assert (directory / "stderr.log").is_file()
         assert list(Path(status.log_dir).glob("*.jsonl"))
+        history = manager.history()
+        assert [run.id for run in history] == [job_id]
+        assert history[0].flow_name == "root"
+        assert history[0].log_path is not None
+        assert Path(history[0].log_path).name == "run.jsonl"
 
         events = [event async for event in manager.stream(job_id)]
         assert events[0][0] == "status"
@@ -63,6 +68,30 @@ def test_execute_job_succeeds(tmp_path: Path, fake_worker: Path) -> None:
         assert events[-1][1]["result"]["ok"] is True
         logs = [data for event, data, _ in events if event == "log"]
         assert [record["record"]["event"] for record in logs] == ["start", "done"]
+
+    asyncio.run(run())
+
+
+def test_history_is_scoped_to_the_selected_project_root(
+    tmp_path: Path, fake_worker: Path
+) -> None:
+    async def run() -> None:
+        manager = make_manager(tmp_path, fake_worker)
+        original_root = manager.project_root
+        first_id = await manager.start_execute(JobRequest(flow_file="flow.py"))
+        await wait_for(lambda: terminal_status(manager, first_id))
+
+        other_root = tmp_path / "other"
+        other_root.mkdir()
+        manager.set_root(other_root)
+        assert manager.history() == []
+
+        second_id = await manager.start_execute(JobRequest(flow_file="flow.py"))
+        await wait_for(lambda: terminal_status(manager, second_id))
+        assert [run.id for run in manager.history()] == [second_id]
+
+        manager.set_root(original_root)
+        assert [run.id for run in manager.history()] == [first_id]
 
     asyncio.run(run())
 

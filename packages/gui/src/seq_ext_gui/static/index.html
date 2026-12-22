@@ -44,8 +44,9 @@
         <div class="toolbar">
           <h2>Dependency graph</h2>
           <button type="button" id="import-plan" class="small">Import plan</button>
+          <button type="button" id="plan" class="small" disabled>Plan</button>
           <button type="button" id="export-plan" class="small" disabled>Export plan</button>
-          <span id="plan-status" class="muted">none</span>
+          <span id="plan-status" class="muted">not planned</span>
           <input id="plan-file" type="file" accept=".json,application/json"
                  class="hidden" aria-label="Import plan JSON">
           <div class="spacer"></div>
@@ -55,7 +56,7 @@
         </div>
         <div id="graph-wrap" class="graph-wrap">
           <svg id="graph" role="group" aria-label="Flow dependency graph"></svg>
-          <div id="graph-empty" class="graph-empty">Select a flow to build its root plan</div>
+          <div id="graph-empty" class="graph-empty">Not planned — select a flow or import a plan</div>
         </div>
       </div>
 
@@ -67,6 +68,7 @@
             <div class="spacer"></div>
             <button type="button" id="resolve-node" class="small" disabled>Resolve node</button>
           </div>
+          <p class="hint resolve-note">Selective resolution can execute dependencies and write artifacts. It does not write a run log.</p>
           <div id="node-editor" class="param-list">
             <p class="muted">Select a node in the graph.</p>
           </div>
@@ -78,14 +80,31 @@
         <div class="toolbar">
           <h2>Run log</h2>
           <span id="job-status" class="muted">idle</span>
+          <label for="run-history" class="muted">History</label>
+          <select id="run-history" aria-label="Select a previous finished run" disabled>
+            <option value="">No finished runs</option>
+          </select>
           <div class="spacer"></div>
           <button type="button" id="clear-log" class="small">Clear</button>
         </div>
+        <div id="run-identity" class="run-identity muted" aria-live="polite"></div>
         <div id="result-banner" class="result-banner hidden" role="status"></div>
         <ol id="log-console" class="log-console" aria-live="polite" aria-label="Run log"></ol>
       </div>
     </section>
   </main>
+
+  <dialog id="file-viewer" class="file-viewer" aria-labelledby="file-viewer-title">
+    <div class="toolbar">
+      <h2 id="file-viewer-title">Read-only file viewer</h2>
+      <span id="file-viewer-path" class="path"></span>
+      <div class="spacer"></div>
+      <button type="button" id="import-viewed-plan" class="small hidden">Import flow-plan/3 plan</button>
+      <button type="button" id="close-file-viewer" class="small">Close</button>
+    </div>
+    <p id="file-viewer-note" class="muted">Opening JSON shows data only. Use the explicit import button to replace the current plan.</p>
+    <pre id="file-viewer-content" tabindex="0" aria-label="File content"></pre>
+  </dialog>
 
   <script type="module" src="/static/app.js"></script>
 </body>

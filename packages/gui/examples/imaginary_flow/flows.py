@@ -1,118 +1,25 @@
-"""A small imaginary experiment: prepare, fan out simulate, post-process, gather.
+"""Two discoverable roots for the imaginary prepare/simulate/post-process experiment.
 
-The stages are plain ``@node`` functions.  ``pipeline`` prepares the data once,
-submits one simulate/post-process branch per simulation, and gathers the branch
-reports into a list.  ``inspect_pipeline`` is an inspectable root that only
-submits the auto-resolving ``expand_branches`` frontier, so a caller can resolve
-it selectively or override branch parameters before expansion.  Run it from the
-GUI with this file and ``plan.json``, or::
+``pipeline`` runs the default fan-out. ``inspect_pipeline`` exposes an
+auto-resolving frontier for selective inspection. The public ``stages.py`` module
+contains the domain nodes and graph composition, while discovery exposes only
+these two roots.
+
+Run the default flow with::
 
     PYTHONPATH=. flow-runner plan.json --module flows --flow pipeline --log _out/runs
 
-The model is deliberately simple: a first-order lag driven by a command
-signal, compared against the measured reference in the raw data.
+The model is a first-order lag driven by a command signal and compared against
+the measured reference in the raw data.
 """
 
 from __future__ import annotations
 
-import csv
-import json
-import math
 from pathlib import Path
 
-from sequence_extensions.flow import gather, node
+import stages
 
-
-def _read_samples(raw_path: Path) -> list[dict[str, float]]:
-    """Read the raw CSV and drop rows with non-numeric or missing fields."""
-    samples: list[dict[str, float]] = []
-    with raw_path.open(newline="", encoding="utf-8") as handle:
-        for row in csv.DictReader(handle):
-            try:
-                samples.append(
-                    {
-                        "time_s": float(row["time_s"]),
-                        "command": float(row["command"]),
-                        "measured": float(row["measured"]),
-                    }
-                )
-            except (KeyError, TypeError, ValueError):
-                continue
-    return sorted(samples, key=lambda sample: sample["time_s"])
-
-
-@node
-def prepare_data(raw_path: Path, out_dir: Path) -> Path:
-    """Load the raw measurements, clean them, and write prepared data."""
-    samples = _read_samples(Path(raw_path))
-    if not samples:
-        raise ValueError(f"no usable samples in {raw_path}")
-
-    out_path = Path(out_dir) / "prepared.json"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(
-        json.dumps({"count": len(samples), "samples": samples}, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    return out_path
-
-
-@node
-def simulate(prepared_path: Path, run: int = 1, gain: float = 0.8, damping: float = 0.8) -> Path:
-    """Apply the lag model for one branch and write its run output directory."""
-    prepared = json.loads(Path(prepared_path).read_text(encoding="utf-8"))
-    alpha = min(1.0, max(0.01, 1.0 - damping))
-
-    level = 0.0
-    samples = []
-    for sample in prepared["samples"]:
-        level += (gain * sample["command"] - level) * alpha
-        samples.append({**sample, "predicted": round(level, 6)})
-
-    out_dir = Path(prepared_path).parent / f"simulation_{run}"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / "simulation.json"
-    out_path.write_text(
-        json.dumps(
-            {
-                "model": {"gain": gain, "damping": damping, "alpha": alpha},
-                "samples": samples,
-            },
-            indent=2,
-            sort_keys=True,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    return out_path
-
-
-@node
-def postprocess(sim_path: Path, threshold: float = 0.1) -> dict:
-    """Compare prediction to measurement and write a small report."""
-    simulation = json.loads(Path(sim_path).read_text(encoding="utf-8"))
-    residuals = [sample["predicted"] - sample["measured"] for sample in simulation["samples"]]
-    rmse = math.sqrt(sum(value * value for value in residuals) / len(residuals))
-    max_error = max(abs(value) for value in residuals)
-
-    report = {
-        "count": len(residuals),
-        "rmse": round(rmse, 6),
-        "max_error": round(max_error, 6),
-        "threshold": threshold,
-        "passed": max_error <= threshold,
-    }
-    out_path = Path(sim_path).with_name("report.json")
-    out_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return {**report, "report": str(out_path)}
-
-
-def _submit_branches(prepare, simulate_node, postprocess_node, raw_path, out_dir, simulations):
-    """Submit the prepare -> simulate/postprocess branches -> gather graph."""
-    prepared = prepare(Path(raw_path), Path(out_dir))
-    simulated = [simulate_node(prepared, run=run) for run in range(simulations)]
-    reports = [postprocess_node(sim_path) for sim_path in simulated]
-    return gather(reports)
+from sequence_extensions.flow import node
 
 
 @node
@@ -121,22 +28,8 @@ def pipeline(
     out_dir: Path = "_out",
     simulations: int = 2,
 ) -> list[dict]:
-    """Prepare once, fan out ``simulations`` branches, and gather their reports."""
-    return _submit_branches(
-        prepare_data, simulate, postprocess, raw_path, out_dir, simulations
-    )
-
-
-@node(auto_resolve=True)
-def expand_branches(
-    raw_path: Path,
-    out_dir: Path,
-    simulations: int = 2,
-) -> list[dict]:
-    """Expand the branch fan-out when selectively or automatically resolved."""
-    return _submit_branches(
-        prepare_data, simulate, postprocess, raw_path, out_dir, simulations
-    )
+    """Prepare once, fan out ``simulations`` branches, and gather their domain reports."""
+    return stages.submit_branches(raw_path, out_dir, simulations)
 
 
 @node
@@ -145,5 +38,10 @@ def inspect_pipeline(
     out_dir: Path = "_out",
     simulations: int = 2,
 ) -> list[dict]:
-    """Expose the auto-resolving branch frontier without expanding it yet."""
-    return expand_branches(raw_path, out_dir, simulations)
+    """Submit the inspection frontier without executing preparation or simulation stages.
+
+    Resolving only ``expand_branches`` expands the graph without a run log or stage artifacts.
+    Resolving a ``simulate`` occurrence also executes ``prepare_data`` and that occurrence,
+    writing their artifacts under ``out_dir`` without a run log.
+    """
+    return stages.expand_branches(raw_path, out_dir, simulations)

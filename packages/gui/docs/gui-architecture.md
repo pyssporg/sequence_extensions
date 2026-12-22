@@ -84,7 +84,7 @@ def resolve(request: WorkerRequest) -> ResolveResult
 `discover` loads the flow module with `load_flow_module` and returns node cards
 from `find_nodes`; it executes no node body.
 
-`plan` builds the plan without executing user node bodies:
+`plan` composes the root and builds the plan without executing child node bodies:
 
 1. If `request.plan` is present, `require_plan_document` requires
    `flow-plan/3`; an incomplete seed is accepted and a complete document is also
@@ -98,15 +98,16 @@ from `find_nodes`; it executes no node body.
    the root handle with `FlowExecutor.lazy_root`, builds the graph with
    `FlowExecutor.construct`, and returns the base `flow-plan/3`
    document from `export_plan`.
-5. `_override_from_plan` diffs the seed against that fresh document by exact
-   node identity `(name, path, instance)`, decoding values through the fresh
-   parameter type. Only values, policy fields, or `auto_resolve` flags that
-   differ from the fresh plan are emitted; read-only parameters and stale
-   identities are skipped with a warning.
-   `run_flow(..., document=fresh, overrides=[override], plan_only=True)`
-   applies parameter/policy edits through `FlowExecutor.override` and the
-   `auto_resolve` flag through the headless node override, then exports the
-   edited document.
+5. `_override_from_plan` diffs the seed's nodes against that fresh document by
+   exact node identity `(name, path, instance)`, decoding values through the
+   fresh parameter type. Only values, policy fields, or `auto_resolve` flags
+   that differ from the fresh plan are emitted; read-only parameters and stale
+   identities are skipped with a warning. Root parameters are not re-emitted
+   because fresh construction already received them. A root-only seed therefore
+   needs one `run_flow` call. When node edits produce a non-empty override,
+   `run_flow(..., document=fresh, overrides=[override], plan_only=True)` applies
+   parameter/policy edits through `FlowExecutor.override` and the `auto_resolve`
+   flag through the headless node override, then exports the edited document.
 6. Return the pure plan dict: values are JSON-safe, and engine `read_only` and
    `reason` fields pass through unchanged.
 
@@ -161,10 +162,10 @@ no separate `cwd`.
 | PUT | `/api/root` | `{"path": str}` -> `HealthResponse`; switches the active root |
 | GET | `/api/tree?path=` | `TreeResponse`; dirs plus `*.py`/`*.json` files, hidden entries and `__pycache__`/`.git`/`.venv`/`runs`/`.seq_ext_gui` skipped |
 | GET | `/api/file?path=` | `FileContent`; read `.py`/`.json` under the project root |
-| POST | `/api/evaluate` | `JobRequest` -> `PlanResult` (synchronous, spawned worker) |
-| POST | `/api/discover` | `JobRequest` -> `DiscoverResult`; node cards, no plan and no execution |
-| POST | `/api/resolve` | `ResolveRequest` -> `ResolveResult` (synchronous, spawned worker; provisional snapshots, no run log) |
-| POST | `/api/execute` | `JobRequest` -> `{"job_id": str}`; the finished job carries an `ExecuteResult` |
+| POST | `/api/evaluate` | `JobRequest` -> `PlanResult`; composes the root, not child node bodies |
+| POST | `/api/discover` | `JobRequest` -> `DiscoverResult`; imports the module and returns node cards |
+| POST | `/api/resolve` | `ResolveRequest` -> `ResolveResult`; can execute dependencies and write artifacts, but no run log |
+| POST | `/api/execute` | `JobRequest` -> `{"job_id": str}`; writes a run log and finishes with an `ExecuteResult` |
 | GET | `/api/jobs/{id}` | `JobStatus` |
 | GET | `/api/jobs/{id}/events` | SSE: `status` | `log` | `done` events |
 | POST | `/api/jobs/{id}/cancel` | `JobStatus`; kills the process group |
@@ -203,15 +204,29 @@ identity-keyed selection, and SVG layout).
 The policy editor's fields come from `/api/schema`, which serves the published
 schema's `$defs/policy` form metadata.
 
-The request payload is `{flow_file, flow_name, plan}`. Selecting a flow card (or
-a single-flow module's auto-selection) builds a root-only draft with
-`buildRootPlan(card)` and auto-calls `/api/evaluate`; root input edits debounce
-(~300ms) and auto-replan when required inputs are valid, while node parameter,
-policy, and `auto_resolve` edits mutate the local plan and do not replan. Import
-requires `schema === "flow-plan/3"`, applies the document, and auto-plans if a
-`.py` flow file is selected; otherwise it asks for a `.py` flow file. Execute
-requires a complete plan, and Export downloads `planDocument(state.plan)` as
-`plan.json` (a deep copy). The **Resolve node** button (`#resolve-node`) is
+The request payload is `{flow_file, flow_name, plan}`. Discovery imports the
+module. Selecting a flow card (or a single-flow module's auto-selection) builds
+a root-only draft with `buildRootPlan(card)` and makes no evaluate, resolve, or
+execute request. Root-input edits set the existing `draft` state, show
+`stale · Plan required`, preserve the old graph, and synchronize the controls;
+there is no replanning timer. Node parameter, policy, and `auto_resolve` edits
+also mutate the local plan without replanning. During Plan or Resolve, those
+edits advance `planToken`, mark the draft stale, and invalidate the pending
+completion; when idle they leave current-plan state unchanged. Plan state
+carries `planning`, `draft`, and a monotonic `planToken` that ignores outdated
+responses.
+
+The explicit **Plan** button calls `/api/evaluate` once per current request. It
+composes the root without executing child node bodies and clears `draft` only
+after successful current completion. Import requires
+`schema === "flow-plan/3"`, follows discovery replacements until one current
+inventory generation is available, infers the root when possible, preserves the
+imported values, and applies the document as a local draft without evaluation.
+Single-node auto-selection does not replace an existing imported draft. An
+unsafe incomplete render stays not planned instead of composing the root.
+Execute, Export, and Resolve refuse a stale draft. Export downloads
+`planDocument(state.plan)` as `plan.json` (a deep copy). The **Resolve node**
+button (`#resolve-node`) is
 enabled for a selected non-root plan node once a complete plan exists, and
 left-button double-click on a graph node resolves it directly; both post
 `/api/resolve` with the same payload plus `target: {name, path, instance}` for
