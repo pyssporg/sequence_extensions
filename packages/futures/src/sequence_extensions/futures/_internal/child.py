@@ -3,6 +3,7 @@
 import concurrent.futures
 import multiprocessing
 import pickle
+from multiprocessing.reduction import ForkingPickler
 
 from .core import FutureBase
 from .outcome import normalise_exception
@@ -35,7 +36,9 @@ class ChildProcess:
             pass
 
     @staticmethod
-    def child_entry(conn, fn, args, kwargs) -> None:
+    def child_entry(conn, payload) -> None:
+        # Startup deserialisation failures stay on the child-exit error path.
+        fn, args, kwargs = ForkingPickler.loads(payload)
         try:
             value = fn(*args, **kwargs)
             if isinstance(value, (FutureBase, concurrent.futures.Future)):

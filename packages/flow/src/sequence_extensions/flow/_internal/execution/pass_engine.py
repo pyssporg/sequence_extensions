@@ -41,7 +41,6 @@ class Pass:
         self.final_errors = {}
         self.dispatch_errors = {}
         self.node_call_args = {}
-        self._evaluation = None
         self._lock = threading.RLock()
 
     def record_group(self, node):
@@ -151,32 +150,3 @@ class Pass:
                 fallback_kwargs=fallback_kwargs,
             )
         )
-
-    # ------------------------------------------------------------ #
-    # Cancellation helpers
-    # ------------------------------------------------------------ #
-    def request_cancel(self):
-        self.cancel_all()
-
-    def cancel_node(self, node):
-        future = self.future_for(node)
-        if future is not None and not future.done():
-            try:
-                future.cancel()
-            except Exception:
-                pass
-
-    def cancel_all(self, *, exclude=None, mark_cancelled=True):
-        if mark_cancelled:
-            self.ctx.cancelled.set()
-        nodes = list(self.futures)
-        root = getattr(self.graph, "_root", None)
-        for node in nodes:
-            if node is root or (exclude is not None and node is exclude):
-                continue
-            self.cancel_node(node)
-        if root is not None and (exclude is None or root is not exclude):
-            self.cancel_node(root)
-        evaluation = self._evaluation
-        if evaluation is not None:
-            evaluation.cancel()

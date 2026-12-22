@@ -13,7 +13,9 @@ class TimedRun:
     timed_out: bool = False
 
     @staticmethod
-    def run_with_timeout(target, timeout, *, thread_name="futures-timeout") -> "TimedRun":
+    def run_with_timeout(
+        target, timeout, *, thread_name="futures-timeout", on_exit=None
+    ) -> "TimedRun":
         """Run ``target`` on a daemon thread and join it with ``timeout``.
 
         ``timed_out`` when the body outlives the budget, ``error`` when it raised,
@@ -32,6 +34,9 @@ class TimedRun:
                 box["value"] = target()
             except BaseException as exc:
                 box["error"] = exc
+            finally:
+                if on_exit is not None:
+                    on_exit()
 
         thread = threading.Thread(target=runner, name=thread_name, daemon=True)
         thread.start()

@@ -215,7 +215,6 @@ class Resolver:
         entry.raw = outcome
         entry.generation = generation
         entry.origin = origin
-        entry.execution_started = True
         entry.state = "settled"
         committed = step.commit_cancelled(outcome, generation, origin)
         if committed is not None:
@@ -230,7 +229,6 @@ class Resolver:
         entry.raw = outcome
         entry.generation = generation
         entry.origin = origin
-        entry.execution_started = True
         entry.state = "settled"
         committed = step.commit_failure(outcome, generation, error)
         if committed is not None:

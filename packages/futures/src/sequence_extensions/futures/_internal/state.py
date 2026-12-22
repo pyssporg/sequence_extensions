@@ -181,10 +181,11 @@ class StepState:
     def cancel_current(self, origin):
         with self.lock:
             outcome = self.outcome
-            if outcome is None:
+            if outcome is None or outcome.done():
                 return None
             generation = self.generation
             execution = self.execution if self.execution_generation == generation else None
+            proc = execution.request_cancel() if execution is not None else None
             result = outcome._commit_cancel(
                 only_pending=False,
                 on_commit=lambda: self._commit_cancelled_metadata_locked(
@@ -193,6 +194,6 @@ class StepState:
             )
             if result is None:
                 return None
-            was_running, delivery = result
+            _was_running, delivery = result
         outcome._deliver(delivery)
-        return was_running, execution
+        return execution, proc

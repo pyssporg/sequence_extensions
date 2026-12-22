@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import threading
 import time
 from pathlib import Path
@@ -385,6 +386,72 @@ def test_caller_owned_pool_is_reused_not_closed():
         assert run2.result == [0, 2, 4]
     finally:
         shared.close()
+
+
+def test_none_root_result_is_success():
+    @node
+    def campaign():
+        return None
+
+    with FlowExecutor(log=None) as flow:
+        run = flow.run(construct_node(flow, campaign))
+    assert run.status == "ok"
+    assert run.result is None and run.error is None
+
+
+def test_closed_supplied_pool_is_an_error_not_rootless_success(tmp_path, monkeypatch):
+    pool = RecursivePool(max_workers=1)
+    pool.close()
+    stop = threading.Event()
+    original_submit = pool.submit
+
+    def submit_then_stop(root_future):
+        evaluation = original_submit(root_future)
+        stop.set()
+        return evaluation
+
+    monkeypatch.setattr(pool, "submit", submit_then_stop)
+
+    @node
+    def campaign():
+        return 1
+
+    with FlowExecutor(pool=pool, log=tmp_path) as flow:
+        graph = construct_node(flow, campaign)
+        with pytest.raises(concurrent.futures.CancelledError) as excinfo:
+            flow.run(graph, cancel=stop)
+    run = excinfo.value.run
+    assert run.status == "error" and run.result is None
+    records = RunLog.records(run.log)
+    assert records[-1]["record"] == "run_end"
+    assert records[-1]["status"] == "error"
+
+
+def test_rootless_evaluation_is_an_error_not_success(monkeypatch):
+    class RootlessEvaluation:
+        @staticmethod
+        def result():
+            return None
+
+        @staticmethod
+        def done():
+            return True
+
+        @staticmethod
+        def cancel():
+            return False
+
+    monkeypatch.setattr(RecursivePool, "submit", lambda *args, **kwargs: RootlessEvaluation())
+
+    @node
+    def campaign():
+        return None
+
+    with FlowExecutor(log=None) as flow:
+        graph = construct_node(flow, campaign)
+        with pytest.raises(RuntimeError, match="without a resolved root result") as excinfo:
+            flow.run(graph)
+    assert excinfo.value.run.status == "error"
 
 
 def test_fixed_clock_pins_identity_timing_order_and_bytes(tmp_path):

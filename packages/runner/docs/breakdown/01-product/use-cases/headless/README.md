@@ -1,6 +1,6 @@
 # Headless — the importable run unit over the core
 
-The headless run API is the minimal importable unit that loads a flow module, selects its root, gates a plan document, and runs it in one call. It consumes the core library and adds no engine capability; like `shell/`, it is an application surface, not part of the core. The shell needs more than one call — selection flags, plan editing, job control — so it is a separate, richer surface.
+The headless run API is the minimal importable unit that loads a flow module, selects its root, gates a plan document, and runs it in one call. It consumes the core library and adds no engine capability; like `shell/`, it is an application surface, not part of the core. The shell needs more than one call — selection flags and plan editing — so it is a separate, richer surface.
 
 ## How to read this folder
 

@@ -2,6 +2,7 @@
 
 import threading
 import time
+from multiprocessing.reduction import ForkingPickler
 
 from .attempt import Attempt, AttemptClaim
 from .child import REAP_GRACE, SPAWN, ChildProcess
@@ -20,38 +21,65 @@ class Execution:
         self._lock = threading.Lock()
         self._process = None
         self._started = False
+        self._starting = False
         self._lifecycle_done = False
+        self._lifecycle_error = None
+        self._end_delivered = False
+        self._physical = 0
+        self._loop_done = False
+        self._idle_callback = None
+        self._idle_notified = False
 
-    def fire_start(self) -> None:
+    def fire_start(self) -> bool:
+        """Atomically admit body work unless cancellation already won."""
         with self._lock:
-            if self._started:
-                return
+            if self._started or self.cancel_event.is_set():
+                return False
             self._started = True
+            self._starting = True
         self.step.fire_start()
+        with self._lock:
+            self._starting = False
+            if self._end_delivered or not self._lifecycle_done:
+                return True
+            self._end_delivered = True
+            error = self._lifecycle_error
+        self.step.fire_end(error)
+        return True
 
     def finish_lifecycle(self, error=None) -> None:
         with self._lock:
             if self._lifecycle_done:
                 return
             self._lifecycle_done = True
-            started = self._started
-        if started:
-            self.step.fire_end(error)
+            self._lifecycle_error = error
+            if not self._started or self._starting or self._end_delivered:
+                return
+            self._end_delivered = True
+        self.step.fire_end(error)
 
-    def set_process(self, proc) -> None:
+    def start_process(self, proc) -> bool:
+        """Spawn and register atomically with cancellation."""
         with self._lock:
+            if self.cancel_event.is_set():
+                return False
+            proc.start()
             self._process = proc
+            return True
 
     def clear_process(self, proc) -> None:
         with self._lock:
             if self._process is proc:
                 self._process = None
 
-    def cancel(self) -> None:
-        """Stop the current attempt and report cancellation at most once."""
-        self.cancel_event.set()
+    def request_cancel(self):
+        """Commit cancellation intent and return the registered child, if any."""
         with self._lock:
-            proc = self._process
+            self.cancel_event.set()
+            return self._process
+
+    def complete_cancel(self, proc) -> None:
+        """Reap the captured child and balance logical observations."""
         if proc is not None:
             ChildProcess.terminate(proc)
         claimed = self.claim.claim_cancellation()
@@ -66,6 +94,42 @@ class Execution:
             )
         self.finish_lifecycle(None)
 
+    def set_idle_callback(self, callback) -> None:
+        with self._lock:
+            self._idle_callback = callback
+            ready = self._idle_ready_locked()
+        if ready is not None:
+            ready()
+
+    def _idle_ready_locked(self):
+        if (
+            self._idle_callback is not None
+            and self._loop_done
+            and self._physical == 0
+            and not self._idle_notified
+        ):
+            self._idle_notified = True
+            return self._idle_callback
+        return None
+
+    def physical_enter(self) -> None:
+        with self._lock:
+            self._physical += 1
+
+    def physical_leave(self) -> None:
+        with self._lock:
+            self._physical -= 1
+            ready = self._idle_ready_locked()
+        if ready is not None:
+            ready()
+
+    def finish_attempt_loop(self) -> None:
+        with self._lock:
+            self._loop_done = True
+            ready = self._idle_ready_locked()
+        if ready is not None:
+            ready()
+
 
 def _report(callback, attempt, status, error, duration) -> None:
     Attempt.report_attempt(callback, attempt, status, error, duration)
@@ -73,11 +137,17 @@ def _report(callback, attempt, status, error, duration) -> None:
 
 def _thread_attempt(step, execution, args, kwargs, policy, attempt_number):
     if policy.timeout is not None:
-        outcome = TimedRun.run_with_timeout(
-            lambda: step.function(*args, **kwargs),
-            policy.timeout,
-            thread_name="graph-attempt",
-        )
+        execution.physical_enter()
+        try:
+            outcome = TimedRun.run_with_timeout(
+                lambda: step.function(*args, **kwargs),
+                policy.timeout,
+                thread_name="graph-attempt",
+                on_exit=execution.physical_leave,
+            )
+        except BaseException:
+            execution.physical_leave()
+            raise
         if outcome.timed_out:
             return (
                 "timeout",
@@ -95,21 +165,28 @@ def _thread_attempt(step, execution, args, kwargs, policy, attempt_number):
 
 
 def _process_attempt(step, execution, args, kwargs, policy, attempt_number):
+    # Caller reduction may reenter cancel(); keep it outside execution._lock.
+    try:
+        payload = bytes(ForkingPickler.dumps((step.function, args, kwargs)))
+    except BaseException as exc:
+        return "error", exc, None
     recv, sender = SPAWN.Pipe(duplex=False)
     proc = SPAWN.Process(
         target=ChildProcess.child_entry,
-        args=(sender, step.function, args, kwargs),
+        args=(sender, payload),
         # Non-daemonic so a step body (e.g. a grid sweep) may spawn its own pool.
         daemon=False,
     )
     try:
-        proc.start()
+        started = execution.start_process(proc)
     except BaseException as exc:
         recv.close()
         sender.close()
         return "error", exc, None
     sender.close()
-    execution.set_process(proc)
+    if not started:
+        recv.close()
+        return "cancelled", None, None
     try:
         deadline = None if policy.timeout is None else time.monotonic() + policy.timeout
         while True:

@@ -240,7 +240,7 @@ def test_force_reruns_full_chain_once_per_shared_step():
     assert calls.count("shared") == 1
 
 
-def test_evaluation_cancel_stops_pending_and_leaves_running_work():
+def test_evaluation_cancel_stops_pending_and_cancels_running_work():
     # CP-097
     gate = threading.Event()
     started = threading.Event()
@@ -260,8 +260,10 @@ def test_evaluation_cancel_stops_pending_and_leaves_running_work():
         with pytest.raises(concurrent.futures.CancelledError):
             evaluation.result(timeout=1)
         assert not root.done()
+        assert slow_node.cancelled()
         gate.set()
-        assert slow_node.result(timeout=2) == "slow"
+        with pytest.raises(concurrent.futures.CancelledError):
+            slow_node.result(timeout=2)
     assert ran_root == []
 
 

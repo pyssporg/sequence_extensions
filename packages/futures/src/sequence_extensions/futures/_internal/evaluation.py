@@ -31,6 +31,7 @@ class Entry:
         self.arguments = None
         self.dependency_values = {}
         self.execution_started = False
+        self.physical_done = False
         self.worker_future = None
         self.notified = False
 
@@ -248,7 +249,8 @@ class Evaluation:
             waiter.cancel()
 
     def cancel(self) -> bool:
-        """Cancel this evaluation's pending work; running work finishes."""
+        """Cancel exactly this evaluation's unsettled entries and executions."""
+        cancellations = []
         with self._locked():
             if self._closed:
                 return False
@@ -256,11 +258,20 @@ class Evaluation:
             self._closed = True
             self._cancel_root_waiter_locked()
             changed = False
+            for entry in list(self._entries.values()):
+                if entry.resolved.done():
+                    continue
+                raw = entry.raw
+                execution = entry.execution
+                if execution is not None and raw is not None and not raw.done():
+                    cancellations.append((execution, execution.request_cancel()))
+                if self._cancel_entry_locked(entry):
+                    changed = True
             if not self._result.done() and self._commit_cancel_locked(self._result):
                 changed = True
-            if self._cancel_pending_locked():
-                changed = True
-            return changed
+        for execution, proc in cancellations:
+            execution.complete_cancel(proc)
+        return changed
 
     def _cancel_before_start(self) -> None:
         with self._locked():
@@ -335,6 +346,23 @@ class Evaluation:
         self._entry_resolved_locked(entry)
         return changed
 
+    def _cancel_entry_locked(self, entry) -> bool:
+        """Cancel one exact entry without touching newer node state."""
+        if entry.resolved.done():
+            return False
+        changed = False
+        entry.state = "settled"
+        raw = entry.raw
+        if raw is not None and not raw.done():
+            committed = entry.step.commit_cancelled(raw, entry.generation, None)
+            if committed is not None:
+                self._deliveries.append(committed)
+                changed = True
+        if self._commit_cancel_locked(entry.resolved):
+            changed = True
+        self._entry_resolved_locked(entry)
+        return changed
+
     def _cancel_pending_locked(self) -> bool:
         changed = False
         for entry in list(self._entries.values()):
@@ -361,7 +389,8 @@ class Evaluation:
 
     def _entry_resolved_locked(self, entry) -> None:
         self._resolution.drop_entry(entry)
-        self._release_claim(entry)
+        if not entry.execution_started or entry.physical_done:
+            self._release_claim(entry)
         if entry.notified or not entry.resolved.done():
             return
         entry.notified = True
@@ -376,6 +405,14 @@ class Evaluation:
     def _entry_resolved(self, entry) -> None:
         with self._locked():
             self._entry_resolved_locked(entry)
+
+    def _execution_idle(self, entry) -> None:
+        with self._locked():
+            if entry.physical_done:
+                return
+            entry.physical_done = True
+            if entry.resolved.done():
+                self._release_claim(entry)
 
     # ------------------------------------------------------------ #
     # Entry creation and scheduling
@@ -463,11 +500,11 @@ class Evaluation:
             entry.generation = generation
             entry.origin = origin
             entry.state = "settled"
-            entry.execution_started = True  # resolution is not cancellable pending work
             self._resolution.resolve_raw(entry)
             return
 
         execution, generation, raw = entry.step.start_execution()
+        execution.set_idle_callback(lambda e=entry: self._execution_idle(e))
         entry.execution = execution
         entry.generation = generation
         entry.raw = raw
@@ -496,22 +533,27 @@ class Evaluation:
         if not self._worker_start(entry):
             return
         execution = entry.execution
-        execution.fire_start()
         try:
+            if not execution.fire_start():
+                return
+
             def resolve_dependency(dep):
                 return entry.dependency_values[dep].result()
 
-            args, kwargs = entry.step.resolve_pool_arguments(
-                entry.arguments, resolve_dependency
-            )
-        except BaseException as exc:
-            exc = normalise_exception(exc)
             try:
-                entry.step.settle_failure(entry.raw, entry.generation, exc)
-            finally:
-                execution.finish_lifecycle(exc)
-            return
-        run_attempts(entry.step, execution, entry.raw, entry.generation, args, kwargs)
+                args, kwargs = entry.step.resolve_pool_arguments(
+                    entry.arguments, resolve_dependency
+                )
+            except BaseException as exc:
+                exc = normalise_exception(exc)
+                try:
+                    entry.step.settle_failure(entry.raw, entry.generation, exc)
+                finally:
+                    execution.finish_lifecycle(exc)
+                return
+            run_attempts(entry.step, execution, entry.raw, entry.generation, args, kwargs)
+        finally:
+            execution.finish_attempt_loop()
 
     # ------------------------------------------------------------ #
     # Raw outcome and resolution
@@ -521,7 +563,6 @@ class Evaluation:
             if entry.state == "settled":
                 return
             entry.state = "settled"
-            entry.execution_started = True
             if self._closed or self._cancelled or self._rejected:
                 self._commit_cancel_locked(entry.resolved)
                 self._entry_resolved_locked(entry)

@@ -143,9 +143,15 @@ Execution:
   (including a returned future, unresolved). Plain values and settled value
   outcomes are accepted; any input future that is pending, failed, or cancelled
   raises `UnavailableInputError` without running the body. No graph scheduling.
-- `cancel()` — cancel this step's current pending/running outcome; returns
-  whether it cancelled now. A running thread cannot be preempted; a running
-  process child is terminated/killed.
+- `cancel()` — cancel this step's exact current pending/running execution;
+  returns whether it cancelled now. Cancellation and body admission have one
+  atomic winner: cancellation first prevents the body, attempts, and lifecycle
+  hooks. Active Python is logically cancelled without preemption or joining;
+  retries stop, late settlement is discarded, and admitted lifecycle hooks stay
+  balanced. An engine-spawned process child
+  is terminated and reaped before cancellation returns. No current execution or
+  an already-settled outcome returns false, and cancellation leaves no sticky
+  state that blocks a fresh run.
 - Passing another `RecursiveFuture` (or `concurrent.futures.Future`) as an
   argument declares a dependency only; it starts nothing. `RecursiveFuture` is
   not a graph view: use `RecursiveGraph` for traversal/shape/validation/origin.
@@ -245,9 +251,16 @@ from a pool worker.
 - Failure: the failed step's exception reaches its requesters unchanged;
   dependents are cancelled transitively and never run; independent branches
   continue. Dependents record the failed step origin (see `failure_origin`).
-- Cancellation: `Evaluation.cancel()` cancels only that evaluation's pending
-  work; running work continues and other evaluations are unaffected. Already
-  settled results are kept.
+- Cancellation: `Evaluation.cancel()` cancels exactly that evaluation's pending
+  and active entries, including returned step work, through each entry's own raw
+  outcome, generation, and execution. Active Python is logically cancelled
+  without joining; retries stop and late settlement is discarded, while settled
+  outcomes are kept. Engine-spawned process children are terminated and reaped
+  before cancellation returns. Overlapping direct runs, plain caller futures,
+  and other evaluations are not cancelled. A cancelled active step's claim stays
+  held until its attempt loop and any timed-out daemon bodies physically exit,
+  so a fresh evaluation cannot overlap abandoned work. `pool.close()` performs
+  this cancellation and then shuts down the executor with waiting.
 - Concurrent evaluations and busy steps: pool evaluations claim steps as they
   reach them. If another pool evaluation already owns a step, the later whole
   evaluation is rejected with `BusyStepError` at that point: its pending work is
@@ -258,5 +271,6 @@ from a pool worker.
 - Plain `concurrent.futures.Future` dependencies are awaited/resolved as external
   work (value-only, not graph nodes); their failure cancels dependents.
 - `BusyStepError`, `CycleError`, `UnavailableInputError` are public errors;
-  `AttemptPolicy` is validated before work; step cancellation and evaluation
-  cancellation are distinct.
+  `AttemptPolicy` is validated before work. Step and evaluation cancellation use
+  the same execution rule with different blast radius; busy rejection and task
+  failure are not operator cancellation.

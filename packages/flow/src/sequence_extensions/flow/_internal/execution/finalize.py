@@ -11,7 +11,7 @@ from ..graph import GraphNodes
 from ..occurrences import occurrence_of
 from ..recording.records import Records
 from .attempt import AttemptRecords
-from .outcome import ChildFailure, ChildResult
+from .outcome import ChildFailure, ChildResult, ResolvedOutcome
 
 
 class Finalize:
@@ -195,9 +195,17 @@ class Finalize:
             if future is None:
                 continue
             resolved = Finalize._resolved(pass_, node)
+            group = pass_.groups.get(node)
+            if (
+                resolved is None
+                and pass_.ctx.cancelled.is_set()
+                and group is not None
+                and group.pending is not None
+                and group.pending.state is not None
+            ):
+                resolved = ResolvedOutcome("cancelled", None, None, None)
             if resolved is None:
                 continue
-            group = pass_.groups.get(node)
             if group is not None and group.pending is not None:
                 Finalize.finalize_pending(node, pass_, resolved, group)
             if resolved.status == "error":

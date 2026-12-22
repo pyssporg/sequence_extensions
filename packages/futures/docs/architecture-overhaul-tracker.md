@@ -1,7 +1,7 @@
 # Futures Architecture Overhaul — Work Tracker
 
 Status: implementation complete; full workspace verification passed.
-Updated: 2026-12-18
+Updated: 2026-12-22
 Scope: `packages/futures` (`sequence_extensions.futures`), plus consumer migration in `packages/flow`, `packages/umbrella`, and workspace docs/tests.
 
 This is a working tracker outside the breakdown store. Product promises remain owned by `packages/futures/docs/breakdown/01-product/use-cases/`; update the relevant `CP-xxx` leaf whenever a promise changes.
@@ -76,7 +76,7 @@ No open design decisions remain.
 - [x] Failure reaches caller unchanged; dependents cancelled transitively and never run; independent work continues.
 - [x] Control re-evaluation of a graph; unchanged work reused; stale results cannot overwrite.
 - [x] Force a one-time full-chain rerun without changing inputs, limits, observers, or relationships.
-- [x] Cancel pending work owned by one evaluation; running work continues; other evaluations unaffected.
+- [x] Cancel exact pending and active entries owned by one evaluation, including returned work; direct runs, plain caller futures, and other evaluations remain untouched. Claims outlive logical cancellation until abandoned bodies exit.
 
 ### Consumers, cleanup, docs
 
@@ -169,7 +169,7 @@ Verdict: public surface overhaul succeeded; no further public redesign needed. T
 
 - [x] **Extract the internal evaluation engine from `recursive_pool.py`.** The file was 638 lines and owned `_Entry`, `_PlainResolution`, `Evaluation`, resolution, wait graph, claims, busy rejection, cancellation, and `RecursivePool`. Evaluation internals now live in `_internal/evaluation.py`; `recursive_pool.py` is a 90-line public facade with `LIVE_POOLS`, atexit, `__all__`, `Evaluation` re-export, and pool worker ownership. Priority: high.
 - [x] **Make step settlement atomic.** Engine settled the raw outcome before node metadata was recorded, so callbacks could observe done before `returned_dependency`, revision signatures, or origin were updated. `_internal/state.py` now owns `StepState` and guarded commit/settle operations; metadata and Outcome cell commit under one lock, callbacks deliver after consistency. Stale settlements still complete old outcomes without clobbering current metadata. Priority: high.
-- [x] **Tighten callback and lock behavior.** `Outcome` now separates public callbacks (exception-isolated) from internal handlers (failures surfaced). Evaluation defers outcome delivery and worker submission until after releasing its `RLock`; cancellation/rejection/failure share one pending-entry cleanup path, and pool locking no longer wraps force-cancel/record operations. Priority: high/medium.
+- [x] **Tighten callback and lock behavior.** `Outcome` separates public callbacks (exception-isolated) from internal handlers (failures surfaced). Evaluation defers outcome delivery and worker submission until after releasing its `RLock`; rejection/failure clean pending entries, while operator cancellation uses exact active/pending entries and releases active claims only at physical idle. Pool locking does not wrap force-cancel/record operations. Priority: high/medium.
 - [x] **Harden the public surface.** Removed unused `Evaluation.outcome_for()`; `RecursiveFuture.arguments`/`.dependencies` are read-only snapshots backed by `StepState`; `AttemptPolicy` validation helpers are private (`resolve` remains public for the step surface). Priority: medium.
 - [x] **Break the `_internal` ↔ public import cycle.** Added `_internal/core.py` (`FutureBase`, shared `FailureOrigin`) inherited by `RecursiveFuture`; `_internal/child.py` checks the internal base plus `concurrent.futures.Future`. No `_internal` module imports a public futures module. Priority: medium.
 - [x] **Extract flow's private node bridge and completion-driven wait.** Flow now owns `_internal/execution/bridge.py` (`_CompletionTracker`/`_NodeBridge`) over public `RecursivePool.submit` and `Evaluation.add_done_callback`; the duplicate `bridges`/`completions` maps are gone, and the executor waits on condition/version notifications instead of sleeps. Cancellation, returned-work timeout, process records, run-log order, and verdict remain flow-owned; `flow.resolve()` prerequisite closure is fixed. Priority: low completed as flow cleanup.
@@ -212,6 +212,13 @@ Verification after follow-up: `.venv/bin/python -m pytest -q --disable-warnings 
 - [x] **Flow docs and tests updated.** Flow docs aligned to public futures API (`run()`, `failure_origin`, public `validate`/`Evaluation` callbacks) and bridge/condition internals; added flow tests for bridge/tracker semantics, dynamic submit during wait, cancellation wakeup, resolve closure, returned plain/gather timeouts, finalize causes, and process dispatch failure.
 
 Verification after flow cleanup: `.venv/bin/python -m pytest -q --disable-warnings --maxfail=5` -> `679 passed, 3 warnings`; coverage run (workspace except GUI) -> `566 passed`, total coverage `93.74%` (target 90%); `.venv/bin/ruff check packages tests` -> `All checks passed!`; `git diff --check` clean.
+
+### Cancellation Scope and Timing Verification (2026-12-22)
+
+- The focused pre-change baseline passed 185 tests. Pristine HEAD with current tests gave six failures and one compatibility-control pass across seven focused cases. The initial futures cancellation tests gave 10 old-code failures. The reentrant process-pickling regression failed pre-fix under a watchdog, and same-graph finalization exclusion failed pre-fix for cancelled, ok, and error runs.
+- Futures coverage maps start ordering, exact active/pending/returned-work cancellation, scope isolation, claim retention, process reaping, reentrant pickling, and pool shutdown to `packages/futures/tests/test_cancellation.py:70-453`. Flow coverage maps verdict ordering, root-result success, finalization exclusion, separate-graph concurrency, sequential rerun, and abandoned-work rejection to `packages/flow/tests/test_cancellation.py:26-639`, `packages/flow/tests/test_run.py:391-454`, and `packages/flow/tests/test_process_pool.py:224-267`.
+- The full engine command `pytest tests packages/ext/tests packages/futures/tests packages/flow/tests packages/runner/tests packages/umbrella/tests --cov --cov-report=term-missing` gave 673 passed and 93.90% coverage. Futures gave 145 passed, flow 318 passed, and GUI 144 passed with one existing StarletteDeprecationWarning. `ruff check packages tests` reported all checks passed; five repeated focused cancellation/process runs each gave 41 passed; `git diff --check` was clean.
+- Verification was Linux only, so non-Linux process behavior is unverified. Abandoned arbitrary Python is not joined, and external or user-spawned work remains caller-owned. This change added no graceful drain or schema/public-surface expansion.
 
 ### Non-Goals
 

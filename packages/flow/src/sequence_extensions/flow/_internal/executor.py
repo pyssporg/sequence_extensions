@@ -266,4 +266,9 @@ class FlowExecutor:
             raise RuntimeError("run() is a top-level operation")
         if Context.in_process_worker():
             raise RuntimeError("run() inside a process worker is not supported")
-        return RunSession(self, graph, cancel=cancel).run()
+        if not graph._run_lock.acquire(blocking=False):
+            raise RuntimeError("run() is already active for this graph")
+        try:
+            return RunSession(self, graph, cancel=cancel).run()
+        finally:
+            graph._run_lock.release()

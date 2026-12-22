@@ -99,14 +99,17 @@ outcome (status, value, error, origin) from futures-owned outcome and failure-or
 state, following returned futures through `future.result()` (containers stay opaque),
 and that origin supplies skip
 causes. Flow keeps no result hook or outcome store. The cancellation watcher
-cancels occurrence futures to stop running/process attempts, then calls futures
-`Evaluation.cancel()` for pending work. Futures enforces a node's timeout over that node's own function
+accepts a pre-submit stop or delegates one active run to its owned futures
+`Evaluation.cancel()`; flow never cancels occurrence futures. Accepted cancellation
+is sticky, while a stop event after evaluation completion cannot rewrite the verdict.
+Futures enforces a node's timeout over that node's own function
 body (its attempt, thread or process child) and gives each retry a fresh limit;
 expiry reports the attempt as `timeout` (`TimeoutError`), abandons the attempt,
 and kills a timed-out process child. A parent's timeout does not bound returned
 work or a child sub-workflow: a returned child needs its own timeout, its record
 is `timeout`, and the parent fails as `error` with the propagated `TimeoutError`.
-There is no subtree timeout or cancellation, and a returned pending plain
+There is no subtree timeout. Run cancellation delegates the whole owned evaluation,
+including its returned work. A returned pending plain
 `concurrent.futures.Future` is awaited without a timeout of its own; flow arms no
 returned-work timer. `Pass` is an observer/runtime, not a per-node scheduler.
 
@@ -187,9 +190,10 @@ reachable through returned work, argument dependencies, or `gather`; a dropped
 handle is an unexecuted occurrence. `Pass` is an observer/runtime over the
 futures graph with no eager threads and no detached drain; `GraphNodes.outcome`
 projects node outcomes from futures outcome state (returned futures followed, bare
-containers opaque) whose origins supply skip causes, and the cancellation watcher
-cancels occurrence futures to stop running/process attempts, then calls futures
-`Evaluation.cancel()` for pending work. `Finalize`, `AttemptRecords`, and `AttemptExecution` adapt
+containers opaque) whose origins supply skip causes. The cancellation watcher
+accepts one pre-submit or active-run stop and calls only its owned evaluation's
+`Evaluation.cancel()`; completion and accepted cancellation have one winner.
+`Finalize`, `AttemptRecords`, and `AttemptExecution` adapt
 records and process replay. The graph is mutable state passed in; the executor
 never stores it.
 
@@ -202,7 +206,7 @@ never stores it.
 | `override(graph, node, *, params=None, policy=None, auto_resolve=None)` | Target one node by future handle, `FlowNode`, or the root (`node=None`); a bare name or `@node` function is refused and must go through `graph.find(...)`. Refuse any read-only parameter with its reason; validate `auto_resolve` as a boolean (`auto_resolve must be true or false`) and set that occurrence's flag. Parameter and policy changes sync its future through `NodeFuture.sync` to futures input/policy overrides, which invalidate transitive dependents; the graph marks the node for dynamic-descendant rebuild/prune metadata. Policy keys are `retries`, `retry_delay_seconds`, `timeout`, `save_payloads`. |
 | `reset_overrides(graph, node)` | Restore declared/base parameters and policy for a future handle, `FlowNode`, or root `None`, syncing the occurrence's future through `NodeFuture.sync`; the graph marks the same rebuild/prune metadata. |
 | `export_plan(graph, path=None, *, values=False)` | Return (and optionally write) a `flow-plan/3` graph document. Default omits per-node parameter values; `values=True` keeps bound values. |
-| `run(graph, *, cancel=None)` | Validate the graph, evaluate lazily as bodies register child handles, execute all reachable work (returned work, argument dependencies, and `gather`; a dropped handle is an unexecuted occurrence), ignore `auto_resolve`, clear each occurrence's persistent-future state, write a complete log. `Run.result` is the root's actual final value after returned work resolves. `cancel` is a caller-owned `threading.Event`; a requested cancel returns a `Run` with `status="cancelled"` without raising. |
+| `run(graph, *, cancel=None)` | Validate the graph, evaluate lazily as bodies register child handles, execute all reachable work (returned work, argument dependencies, and `gather`; a dropped handle is an unexecuted occurrence), ignore `auto_resolve`, clear each occurrence's persistent-future state, write a complete log. `Run.result` is the root's actual final value after returned work resolves; a resolved `None` is success, while rootless completion without accepted cancellation is an error. `cancel` is a caller-owned `threading.Event`: a pre-submit stop is accepted directly, and an active stop delegates to the owned `Evaluation.cancel()`. Accepted cancellation returns `status="cancelled"` without raising; a later stop never rewrites completion. One graph admits one active `run` through finalization; an overlapping call raises `RuntimeError` promptly instead of queuing or deadlocking reentrant execution. Separate graphs remain concurrent, and sequential rerun is allowed after finalization. After a cancelled run returns, futures claims still reject same-graph rerun until abandoned Python exits. |
 
 Policy precedence is explicit code override (`override(policy=...)`), then
 plan policy, then an `@node` keyword, then the built-in default, applied field
@@ -354,5 +358,7 @@ it. Node aliases are per module so module-level nodes pickle. A timed-out child
 is killed and the parent writes the `timeout` record; attempt records a child
 returns replay before `run_end`. The root body runs on the driver, so
 process-mode fan-out is built in the parent process; node calls and returning a
-live future inside a process worker are rejected.
+live future inside a process worker are rejected. Accepted run cancellation terminates
+and reaps engine-started process children before returning; it does not join abandoned
+Python threads. Late records are excluded, so the complete run log is stable at return.
 Scripts using process mode need an `if __name__ == "__main__":` guard.

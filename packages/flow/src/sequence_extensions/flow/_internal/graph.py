@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import functools
+import threading
 
 from sequence_extensions.futures import RecursiveFuture
 
@@ -301,6 +302,7 @@ class FlowGraph:
             self._by_identity[root.identity_key()] = root
         self._records: list[dict] = []
         self._rebuild_nodes: set[FlowNode] = set()
+        self._run_lock = threading.Lock()
 
     # ------------------------------------------------------------ #
     # Public members

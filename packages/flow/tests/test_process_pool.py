@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import pickle
+import threading
 import time
 from pathlib import Path
 
@@ -53,6 +54,14 @@ def _slow_then_mark(x, marker):
     time.sleep(0.35)
     Path(marker).write_text("body ran")
     return x
+
+
+@node(retries=1)
+def _active_process(marker):
+    Path(marker).write_text("started")
+    time.sleep(0.6)
+    Path(f"{marker}.late").write_text("late")
+    return 1
 
 
 @node(retries=0)
@@ -210,6 +219,52 @@ def test_process_timeout_kills_child_and_parent_writes_record(tmp_path):
     assert timed_rec["error"]["type"] == "TimeoutError"
     assert timed_rec["policy"]["timeout"] == 0.15
     assert _read_log(tmp_path)[-1]["record"] == "run_end"
+
+
+def test_active_process_cancellation_kills_child_and_leaves_stable_complete_log(tmp_path):
+    marker = tmp_path / "active"
+    stop = threading.Event()
+    result = {}
+    done = threading.Event()
+
+    @node
+    def campaign():
+        return _active_process(str(marker))
+
+    flow = FlowExecutor(process_workers=1, log=tmp_path)
+    graph = construct_node(flow, campaign)
+
+    def target():
+        try:
+            result["run"] = flow.run(graph, cancel=stop)
+        finally:
+            done.set()
+
+    thread = threading.Thread(target=target)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 5
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert marker.exists(), "process body did not start"
+        stop.set()
+        assert done.wait(2), "active process cancellation did not return promptly"
+        run = result["run"]
+        assert run.status == "cancelled"
+        records = RunLog.records(run.log)
+        time.sleep(0.8)
+        assert not Path(f"{marker}.late").exists(), "cancelled process child kept running"
+        assert RunLog.records(run.log) == records
+        active = next(r for r in records if r.get("node") == "_active_process")
+        assert active["status"] == "cancelled"
+        assert records[-1]["record"] == "run_end"
+        assert records[-1]["status"] == "cancelled"
+        assert [r["seq"] for r in records] == list(range(1, len(records) + 1))
+    finally:
+        stop.set()
+        thread.join(3)
+        flow.close_owned_pool()
+    assert not thread.is_alive()
 
 
 def test_process_worker_crash_fails_run_and_returns(tmp_path):

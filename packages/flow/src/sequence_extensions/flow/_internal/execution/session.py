@@ -191,6 +191,9 @@ class RunSession(OperationSession):
             runlog=self.runlog,
         )
         self.pass_.prepare_nodes(graph.nodes, clear=True)
+        self._lifecycle_lock = threading.Lock()
+        self._evaluation = None
+        self._run_finished = False
 
     def on_submitted(self, node):
         if self.mode != "run" or self.ctx.pass_obj is None:
@@ -206,15 +209,12 @@ class RunSession(OperationSession):
         summary = bool(self.executor.summary)
         started_clock = time.perf_counter()
         started = Records.utcnow()
-        if cancel is not None and cancel.is_set():
-            ctx.cancelled.set()
         watcher_stop = threading.Event()
-        watcher_done = threading.Event()
         watcher = None
         if cancel is not None:
             watcher = threading.Thread(
                 target=self.cancel_watcher,
-                args=(cancel, pass_, watcher_stop, watcher_done),
+                args=(cancel, self, watcher_stop),
                 name="flow-cancel-watcher",
                 daemon=True,
             )
@@ -239,39 +239,42 @@ class RunSession(OperationSession):
                 runlog.write(start_record)
             root = graph._root
             root_future = pass_.future_for(root)
+            evaluation = None
             eval_error = None
-            if ctx.cancelled.is_set():
-                pass_.cancel_all()
-            else:
-                try:
-                    evaluation = self.pool.submit(root_future)
-                except BaseException as exc:
-                    eval_error = exc
-                    pass_.dispatch_errors[root] = exc
-                    run_failed = True
+            with self._lifecycle_lock:
+                if ctx.cancelled.is_set():
+                    self._run_finished = True
+                elif cancel is not None and cancel.is_set():
+                    ctx.cancelled.set()
+                    self._run_finished = True
                 else:
-                    pass_._evaluation = evaluation
-                    if ctx.cancelled.is_set():
-                        evaluation.cancel()
                     try:
-                        evaluation.result()
-                    except concurrent.futures.CancelledError:
-                        pass
+                        evaluation = self.pool.submit(root_future)
                     except BaseException as exc:
                         eval_error = exc
-            if (
-                self.cancel is not None and self.cancel.is_set()
-            ) or ctx.cancelled.is_set():
-                watcher_done.wait(5)
+                        pass_.dispatch_errors[root] = exc
+                        run_failed = True
+                        self._run_finished = True
+                    else:
+                        self._evaluation = evaluation
+            if evaluation is not None:
+                try:
+                    evaluation.result()
+                except BaseException as exc:
+                    eval_error = exc
+                finally:
+                    with self._lifecycle_lock:
+                        self._run_finished = True
             result_value, error = Finalize.finalize_run(
                 graph, pass_, run_failed=run_failed
             )
             if error is None and eval_error is not None and not ctx.cancelled.is_set():
                 error = normalise_exception(eval_error)
-            cancelled = bool(ctx.cancelled.is_set())
-            if cancel is not None and cancel.is_set():
-                cancelled = True
-            if cancelled:
+            if error is None and not ctx.cancelled.is_set():
+                resolved = GraphNodes.outcome(root)
+                if resolved is None or resolved.status != "ok":
+                    error = RuntimeError("run completed without a resolved root result")
+            if ctx.cancelled.is_set():
                 status = "cancelled"
                 error = None
             elif error is not None:
@@ -327,6 +330,8 @@ class RunSession(OperationSession):
                 raise error
             return run
         finally:
+            with self._lifecycle_lock:
+                self._run_finished = True
             watcher_stop.set()
             if watcher is not None:
                 watcher.join(timeout=0.2)
@@ -334,14 +339,26 @@ class RunSession(OperationSession):
                 runlog.abandon()
                 runlog.close()
 
+    def request_cancel(self):
+        """Accept one active run cancellation and delegate its exact evaluation."""
+        with self._lifecycle_lock:
+            if self._run_finished:
+                return False
+            evaluation = self._evaluation
+            if evaluation is None:
+                self.ctx.cancelled.set()
+                self._run_finished = True
+                return True
+            if evaluation.done() or not evaluation.cancel():
+                return False
+            self.ctx.cancelled.set()
+            self._run_finished = True
+            return True
+
     @staticmethod
-    def cancel_watcher(cancel, pass_, stop_event, done_event):
-        try:
-            while not stop_event.is_set():
-                if cancel.wait(0.01):
-                    if stop_event.is_set():
-                        return
-                    pass_.request_cancel()
-                    return
-        finally:
-            done_event.set()
+    def cancel_watcher(cancel, session, stop_event):
+        while not stop_event.is_set():
+            if cancel.wait(0.01):
+                if not stop_event.is_set():
+                    session.request_cancel()
+                return

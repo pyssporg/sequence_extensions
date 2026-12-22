@@ -368,12 +368,9 @@ class RecursiveFuture(FutureBase):
         cancelled = self._state.cancel_current(None)
         if cancelled is None:
             return False
-        was_running, execution = cancelled
+        execution, proc = cancelled
         if execution is not None:
-            if was_running:
-                execution.cancel()
-            else:
-                execution.finish_lifecycle(None)
+            execution.complete_cancel(proc)
         return True
 
     # ------------------------------------------------------------ #
@@ -407,7 +404,8 @@ class RecursiveFuture(FutureBase):
     def run(self):
         """Execute this step directly and freshly; return its exact raw result."""
         execution, generation, outcome = self._step.start_execution()
-        execution.fire_start()
+        if not execution.fire_start():
+            return outcome.result()
         try:
             args, kwargs = self._resolve_direct_arguments()
         except BaseException as exc:
