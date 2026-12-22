@@ -290,7 +290,8 @@ def _override_from_plan(
         if "path" not in entry or "instance" not in entry:
             warnings.append(
                 f"node {name} has no identity in the imported plan; "
-                "its edits were skipped; re-Plan to edit it"
+                "its edits were skipped; select and edit a current occurrence "
+                "after automatic synchronization"
             )
             continue
 
@@ -300,7 +301,7 @@ def _override_from_plan(
         if target is None:
             warnings.append(
                 f"node {name} #{instance} no longer exists in the re-planned flow; "
-                "re-Plan to edit it"
+                "select and edit a current occurrence after automatic synchronization"
             )
             continue
 

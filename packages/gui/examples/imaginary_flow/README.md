@@ -52,13 +52,15 @@ unambiguous. GUI job metadata and run logs live separately under
 
 ### Import, edit, and execute
 
-1. Select the `pipeline` card. Its default plan contains `prepare_data`, two
-   `simulate` → `postprocess` branches, and `gather`.
-2. Click **Import plan** and choose this example's `plan.json`. This restores the
-   committed root inputs, occurrence parameters, and policies.
+1. Select the `pipeline` card. The GUI automatically builds and synchronizes its
+   default plan with `prepare_data`, two `simulate` → `postprocess` branches, and
+   `gather`.
+2. Click **Import plan** and choose this example's `plan.json`. Import applies
+   the committed root inputs, occurrence parameters, and policies, then
+   automatically reconciles them through evaluation.
 3. Select the root to edit root inputs. Set `out_dir` to `_out_demo`. Change
    `simulations` to rebuild the graph with that many branches; wait for the
-   automatic replan. Set it back to `2` for the default result.
+   debounced synchronization. Set it back to `2` for the default result.
 4. Select one `simulate` occurrence in the graph. Its instance number is one-based:
    `simulate #1` has read-only `run=0` and writes `simulation_0`. Edit `gain` or
    `damping`. Select a `postprocess` occurrence to edit `threshold`. Path inputs,
@@ -107,8 +109,10 @@ counter. Import `plan.json` or disable the checkbox to restore normal execution.
 1. Select `inspect_pipeline`. Set root `out_dir` to a fresh `_out_inspection` and
    wait for replanning. The graph contains only `expand_branches`.
 2. Select `expand_branches` and click **Resolve node** (or double-click it). The
-   plan expands to seven nodes: the expander, `prepare_data`, two `simulate`, two
-   `postprocess`, and `gather`. This expansion executes none of those
+   same plan expands to seven nodes: the expander, `prepare_data`, two `simulate`,
+   two `postprocess`, and `gather`. The inspection overlay distinguishes
+   provisional resolved, unresolved, resolving, and stale occurrences without
+   adding those values to `flow-plan/3`. This expansion executes none of those
    implementation stages, creates no `out_dir`, and writes no run log.
 3. Select `simulate #1`, set `gain` to `0.5`, leave `force_failure` disabled, and
    click **Resolve node**. Resolution first executes its `prepare_data`

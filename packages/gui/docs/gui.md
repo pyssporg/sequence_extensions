@@ -1,9 +1,9 @@
 # seq-ext-gui
 
 Local web GUI for the [`sequence_extensions`](../../../README.md)
-flow engine. Point it at a workflow module, import a `flow-plan/3` JSON draft
-(or select a flow and press **Plan**), see the dependency graph, edit parameters
-and per-node policy, then press **Execute** and watch the run log stream in. The
+flow engine. Point it at a workflow module or import a `flow-plan/3` JSON plan,
+watch the dependency graph synchronize automatically, edit parameters and
+per-node policy, then press **Execute** and watch the run log stream in. The
 plan imports and exports as one JSON document and is the only runner
 configuration.
 
@@ -36,36 +36,40 @@ seq-ext-gui --project-root packages/gui/examples/imaginary_flow
 
 Pick `flows.py` in the left panel's file tree (expand folders as needed).
 Discovery imports the module and lists its node cards, including each docstring
-summary, remaining description, and signature. Selecting a card creates only a
-local root draft. Selection, parameter and policy editing, and plan import do
-not compose the root. Press **Plan** to compose the root and build the full
-dependency graph without executing child node bodies.
+summary, remaining description, and signature. Selecting a card automatically
+composes the root and synchronizes the full dependency graph through
+`/api/evaluate` without executing child node bodies. The plan remains visible
+while root edits and imports synchronize.
 
-The sample's root `simulations` parameter controls its branch count. Editing it
-marks the existing draft stale and leaves the old graph inspectable. Press
-**Plan** to rebuild the fan-out; **Execute**, **Export plan**, and **Resolve
-node** stay disabled until the current draft plans successfully. A flow with
-required root inputs stays not planned until those inputs are valid; planning
-cannot invent values for them. Use **Export plan** after planning to download
-the current document as `plan.json`.
+The sample's root `simulations` parameter controls its branch count. Root-input
+edits debounce into one latest-value synchronization and leave the current graph
+inspectable. **Execute**, **Export plan**, and **Resolve node** wait for current
+successful synchronization. Required root inputs name the missing values and
+pause synchronization until the user supplies them. Use **Export plan** after
+synchronization to download the current document as `plan.json`.
 
 Click `README.md`, CSV, JSON, or JSONL files to open them in a read-only text
 viewer. Opening JSON never imports a plan. To import `plan.json` or another plan
-document as a local draft, use the viewer's explicit **Import flow-plan/3 plan**
-button or the graph toolbar's **Import plan** file picker, then press **Plan**
-to reconcile it with the selected module. The viewer accepts UTF-8 `.py`,
+document, use the viewer's explicit **Import flow-plan/3 plan** button or the
+graph toolbar's **Import plan** file picker. Import applies the document and
+automatically reconciles it with the selected module. Importing before choosing
+a flow file retains the draft; the next file selection discovers the module,
+infers the imported root, and evaluates the preserved values. The viewer accepts
+UTF-8 `.py`,
 `.json`, `.jsonl`, `.md`, and `.csv` regular files up to 1 MiB, rejects other or
 binary files, and confines every path to the selected project root. Python files
 still select flows when clicked in the project tree; the text API remains
 read-only.
 
 The sample also contains the `inspect_pipeline` flow for selective resolution.
-Select `inspect_pipeline` and press **Plan** to show only the `expand_branches`
+Selecting `inspect_pipeline` automatically shows only the `expand_branches`
 frontier. Select `expand_branches` and press **Resolve node** (or double-click it
 with the left button) to expand the branch graph. Select a child node and resolve
-it to show its provisional resolved value. Resolve can execute the selected node
-and its dependencies and can write artifacts, but writes no run log; only
-**Execute** writes one.
+it to update the same graph with its provisional resolved value. Editing an
+occurrence marks it and every transitive downstream resolution stale while
+preserving unrelated and upstream resolved values. Resolve can execute the
+selected node and its dependencies and can write artifacts, but writes no run
+log; only **Execute** writes one.
 
 The **History** selector lists finished execute jobs for the selected project
 root during the current server session. Selecting an entry replays its log and
@@ -89,10 +93,10 @@ semantics; edits target one occurrence by identity (`name #instance`). The
 **Resolve node** button (`#resolve-node`) is enabled for a selected non-root
 plan node once a complete plan has been built, and double-clicking a graph node
 with the left button resolves it directly; both post the selected target identity
-`{name, path, instance}` to `/api/resolve`, expand the node's inner work, replace
-the plan with the returned document, record provisional snapshots in a separate
-inspection map, preserve the selection, and show a "Provisional resolved value"
-block in the editor. The node editor's `auto_resolve` checkbox edits
+`{name, path, instance}` to `/api/resolve`, expand the node's inner work, update
+the same plan view, preserve the active occurrence when it still exists, and
+show provisional resolved, unresolved, resolving, or stale details through a
+separate inspection overlay. The node editor's `auto_resolve` checkbox edits
 `plan.nodes[].auto_resolve` for that occurrence; planning and **Resolve** carry
 it through the plan. Resolution is not side-effect-free: it can execute dependencies and
 node work and can write artifacts, but writes no run log. Only **Execute** writes

@@ -303,6 +303,11 @@ def test_stale_identity_is_warned_and_not_applied_name_wide(sample_project) -> N
         "node scale #99 no longer exists in the re-planned flow" in warning
         for warning in result.warnings
     )
+    assert any(
+        "select and edit a current occurrence after automatic synchronization" in warning
+        for warning in result.warnings
+    )
+    assert all("re-Plan" not in warning for warning in result.warnings)
     assert result.plan is not None
     for node in result.plan["nodes"]:
         if node["name"] != "scale":
@@ -329,6 +334,11 @@ def test_legacy_node_seed_is_skipped_with_a_warning(sample_project) -> None:
 
     assert result.ok, result.error
     assert any("node scale has no identity" in warning for warning in result.warnings)
+    assert any(
+        "select and edit a current occurrence after automatic synchronization" in warning
+        for warning in result.warnings
+    )
+    assert all("re-Plan" not in warning for warning in result.warnings)
     assert result.plan is not None
     # Root parameters still apply.
     parameters = {param["name"]: param["value"] for param in result.plan["parameters"]}

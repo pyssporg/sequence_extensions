@@ -85,6 +85,14 @@ export function withRootNode(plan, label) {
   };
 }
 
+export function inspectionStatus(info) {
+  if (!info) return null;
+  if (info.resolving === true) return "resolving";
+  if (info.stale === true) return "stale";
+  if (info.provisional === true) return "resolved";
+  return "unresolved";
+}
+
 // Pure graph view: synthetic root, stable node keys, and inspection markers
 // kept out of the engine plan document.
 export function buildGraphView(plan, options = {}) {
@@ -97,10 +105,16 @@ export function buildGraphView(plan, options = {}) {
       const isRoot = node.kind === "root";
       const key = isRoot ? ROOT_NODE_ID : nodeKey(node);
       const info = isRoot ? null : inspection.get(key);
+      const inspectionState = info
+        ? inspectionStatus(info)
+        : !isRoot && inspection.size > 0
+          ? "unresolved"
+          : null;
       return {
         ...node,
         key,
-        provisional: Boolean(info && info.provisional === true),
+        inspectionState,
+        provisional: inspectionState === "resolved",
       };
     }),
   };
@@ -253,7 +267,15 @@ export function renderGraph(svg, plan, options = {}) {
     const kind = String(node.kind ?? "node");
     const instance = node.instance ?? 1;
     const isRoot = kind === "root";
-    const provisional = !isRoot && node.provisional === true;
+    const inspectionState = isRoot ? null : node.inspectionState;
+    const provisional = inspectionState === "resolved";
+    const inspectionLabel = {
+      resolved: "provisional",
+      unresolved: "unresolved",
+      resolving: "resolving",
+      stale: "stale",
+    }[inspectionState];
+    const inspectionSuffix = inspectionLabel ? ` · ${inspectionLabel}` : "";
     const params = (node.params || []).map((param) => {
       return `${param.name}=${short(param.value ?? param.default, 14)}`;
     });
@@ -261,7 +283,7 @@ export function renderGraph(svg, plan, options = {}) {
     const fullParams = params.length ? params.join(", ") : "no parameters";
 
     const group = el("g", {
-      class: `graph-node${isRoot ? " root" : ""}${provisional ? " provisional" : ""}${key === selected ? " selected" : ""}`,
+      class: `graph-node${isRoot ? " root" : ""}${provisional ? " provisional" : ""}${inspectionState ? ` ${inspectionState}` : ""}${key === selected ? " selected" : ""}`,
       transform: `translate(${pos.x} ${pos.y})`,
       "data-node-id": nodeId,
       "data-node-key": key,
@@ -280,7 +302,7 @@ export function renderGraph(svg, plan, options = {}) {
     const meta = el("text", { class: "node-meta", x: 12, y: 42 });
     meta.textContent = isRoot
       ? `root · ${params.length} inputs`
-      : `#${instance} · ${kind}${provisional ? " · provisional" : ""}`;
+      : `#${instance} · ${kind}${inspectionSuffix}`;
     group.append(meta);
 
     const paramLine = el("text", { class: "node-params", x: 12, y: 62 });
@@ -300,7 +322,7 @@ export function renderGraph(svg, plan, options = {}) {
     const title = el("title");
     title.textContent = isRoot
       ? `${name} (root)\n${fullParams}`
-      : `${name} (#${instance}, ${kind})\n${fullParams}${provisional ? "\nprovisional resolved value" : ""}`;
+      : `${name} (#${instance}, ${kind})\n${fullParams}${inspectionSuffix ? `\n${inspectionLabel}` : ""}`;
     group.append(title);
 
     group.addEventListener("keydown", (event) => {

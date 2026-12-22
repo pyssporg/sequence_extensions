@@ -14,6 +14,39 @@ export function nodeKey(node) {
   ]);
 }
 
+export function downstreamNodeKeys(plan, key) {
+  const nodes = Array.isArray(plan?.nodes) ? plan.nodes : [];
+  const affected = new Set([key]);
+  const start = nodes.find((node) => nodeKey(node) === key);
+  if (!start) return affected;
+
+  const byId = new Map(nodes.map((node) => [String(node.id), nodeKey(node)]));
+  const dependents = new Map();
+  for (const edge of Array.isArray(plan?.edges) ? plan.edges : []) {
+    const from = edge.from ?? edge.source;
+    const to = edge.to ?? edge.target;
+    if (from === undefined || to === undefined) continue;
+    const source = String(from);
+    if (!dependents.has(source)) dependents.set(source, []);
+    dependents.get(source).push(String(to));
+  }
+
+  const visited = new Set();
+  const queue = [String(start.id)];
+  while (queue.length) {
+    const current = queue.shift();
+    if (visited.has(current)) continue;
+    visited.add(current);
+    for (const dependent of dependents.get(current) || []) {
+      if (visited.has(dependent)) continue;
+      const dependentKey = byId.get(dependent);
+      if (dependentKey !== undefined) affected.add(dependentKey);
+      queue.push(dependent);
+    }
+  }
+  return affected;
+}
+
 export function clonePlan(plan) {
   return plan === null || plan === undefined ? null : JSON.parse(JSON.stringify(plan));
 }

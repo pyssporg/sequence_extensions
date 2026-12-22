@@ -21,20 +21,21 @@ seq-ext-gui --project-root packages/gui/examples/imaginary_flow
 ```
 
 Pick `flows.py` to import the module and discover its node cards. Selecting
-`pipeline` creates only a local root draft; press **Plan** to compose the root
-and build the dependency graph without executing child node bodies. Importing
-`plan.json` also creates a local draft, so press **Plan** to reconcile its
-committed values. Root-input edits mark the draft stale while leaving the old
-graph inspectable; **Plan** is required before **Execute**, **Export plan**, or
-**Resolve node**. The sample also ships `inspect_pipeline`: select its card and
-press **Plan** to show only the `expand_branches` frontier. Select
-`expand_branches` and press **Resolve node** (or double-click the node) to
-expand the branch graph; resolution can execute dependencies and write
-artifacts, but writes no run log. Select a child node and resolve it to show its
-provisional resolved value. The right-hand node editor also toggles the selected
-occurrence's `auto_resolve` flag in the plan. Only **Execute** writes a run log.
-The [sample README](examples/imaginary_flow/README.md) lists the branching
-stages, per-run outputs, and the `flow-runner` fallback.
+`pipeline` automatically composes the root and synchronizes the dependency graph
+through `/api/evaluate` without executing child node bodies, creating provisional
+values, writing child artifacts, or writing a run log. Importing `plan.json`
+applies its values and automatically reconciles them. Root-input edits debounce
+into one latest-value synchronization while the current graph stays visible;
+**Execute**, **Export plan**, and **Resolve node** wait for current
+synchronization. Selecting an existing graph occurrence only selects it. The
+sample also ships `inspect_pipeline`: select its card to show the
+`expand_branches` frontier, then explicitly select **Resolve node** or
+double-click an occurrence to update the same plan and inspection overlay.
+Resolution can execute dependencies and write artifacts, but writes no run log.
+The editor shows provisional resolved, unresolved, resolving, and stale states
+outside `flow-plan/3`. Only **Execute** writes a run log. The
+[sample README](examples/imaginary_flow/README.md) lists the branching stages,
+per-run outputs, and the `flow-runner` fallback.
 
 ## Boundaries
 

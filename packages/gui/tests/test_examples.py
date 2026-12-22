@@ -160,9 +160,11 @@ def test_gui_cli_accepts_the_sample_project_root(monkeypatch):
 
 
 @pytest.mark.integration
-def test_gui_sample_discovers_the_nodes_and_plans_pipeline(tmp_path):
+def test_gui_sample_automatic_selection_planning_has_no_child_effects(tmp_path):
     run_dir = _copy_sample(tmp_path)
     with TestClient(create_app(run_dir)) as client:
+        # These are the discovery and evaluation requests issued by automatic
+        # root selection; no resolve or execute request is involved.
         discovered = client.post("/api/discover", json={"flow_file": "flows.py"})
         assert discovered.status_code == 200
         body = discovered.json()
@@ -190,6 +192,13 @@ def test_gui_sample_discovers_the_nodes_and_plans_pipeline(tmp_path):
         assert params["simulations"]["type"] == "int"
         assert params["simulations"]["default"] == 2
         assert params["simulations"]["value"] == 2
+        assert not result.get("resolved")
+        assert all(
+            "provisional" not in node and "resolved_value" not in node
+            for node in result["plan"]["nodes"]
+        )
+        assert not (run_dir / "_out").exists()
+        assert not list(run_dir.rglob("*.jsonl"))
 
 
 @pytest.mark.integration

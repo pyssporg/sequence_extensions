@@ -122,6 +122,7 @@ def test_plan_module_pure_helpers(tmp_path: Path) -> None:
 import {{
   buildRootPlan,
   clonePlan,
+  downstreamNodeKeys,
   indexResolved,
   nodeKey,
   normalizePlan,
@@ -173,6 +174,21 @@ const map = indexResolved([
   {{ name: "simulate", path: ["pipeline", "simulate"], instance: 2, provisional: true, value: 3 }},
 ]);
 check(map.size === 1 && map.get(nodeKey(node)).value === 3, "resolved snapshot key");
+
+const chain = {{
+  nodes: [
+    {{ id: 1, name: "upstream", path: ["root", "upstream"], instance: 1 }},
+    {{ id: 2, name: "downstream", path: ["root", "downstream"], instance: 1 }},
+    {{ id: 3, name: "target", path: ["root", "target"], instance: 1 }},
+    {{ id: 4, name: "unrelated", path: ["root", "unrelated"], instance: 1 }},
+  ],
+  edges: [{{ from: 4, to: 1 }}, {{ from: 1, to: 2 }}, {{ from: 2, to: 3 }}],
+}};
+const affected = downstreamNodeKeys(chain, nodeKey(chain.nodes[0]));
+check(affected.has(nodeKey(chain.nodes[0])), "edited occurrence not invalidated");
+check(affected.has(nodeKey(chain.nodes[1])) && affected.has(nodeKey(chain.nodes[2])),
+  "transitive downstream occurrence not invalidated");
+check(!affected.has(nodeKey(chain.nodes[3])), "upstream unrelated value invalidated");
 """,
         encoding="utf-8",
     )
@@ -279,7 +295,7 @@ check(planFlowName(gather_plan), "campaign", "path fallback when two flows are u
     assert proc.returncode == 0, f"plan root recovery test failed:\n{proc.stderr}"
 
 
-def test_hidden_child_plan_import_stays_a_local_draft(tmp_path: Path) -> None:
+def test_hidden_child_plan_import_evaluates_the_local_document(tmp_path: Path) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
@@ -318,7 +334,14 @@ function applyPlan(plan, options) {
   state.selectedKey = options.selectedKey;
 }
 function clearPlan() { throw new Error("valid import was cleared"); }
-async function postJson(path, payload) { requests.push({ path, payload }); return { ok: true }; }
+async function evaluate() {
+  requests.push({ path: "/api/evaluate", payload: state.plan });
+  state.draft = false;
+}
+async function postJson(path, payload) {
+  requests.push({ path, payload });
+  throw new Error(`unexpected engine request: ${path}`);
+}
 function check(value, message) { if (!value) throw new Error(message); }
 
 const imported = {
@@ -333,12 +356,14 @@ const imported = {
 await importPlanText(JSON.stringify(imported), "plan.json", artifactToken);
 check(state.flowName === "pipeline", "hidden-child root was not selected");
 check(applied && applied.options.draft === true, "import is not an editable draft");
-check(applied.options.status.includes("not planned"), "import status is not clear");
+check(applied.options.status.includes("synchronizing"), "import status is not clear");
 check(applied.plan.parameters[0].value === 4, "imported root input was lost");
 check(applied.plan.nodes.length === 2, "root selection replaced the imported plan");
 check(applied.plan.nodes[0].name === "prepare_data", "hidden child was lost");
 check(state.planning === false && state.resolving === false, "old busy state survived import");
-check(requests.length === 0, "local import issued an engine request");
+check(requests.length === 1 && requests[0].path === "/api/evaluate",
+  "import did not reconcile through exactly one evaluation");
+check(requests[0].payload.parameters[0].value === 4, "evaluation lost imported value");
 """,
         encoding="utf-8",
     )
@@ -472,7 +497,9 @@ def test_resolve_ui_controls_and_target_identity(tmp_path: Path) -> None:
         "  selectedKey: nodeKey(node),\n"
         "  resolving: false,\n"
         "  nodes: [],\n"
+        "  inspection: new Map(),\n"
         "};\n"
+        "const ui = { planStatus: { textContent: '' } };\n"
         "let planToken = 0;\n"
         "let posted = null;\n"
         "let received = null;\n"
@@ -491,6 +518,7 @@ def test_resolve_ui_controls_and_target_identity(tmp_path: Path) -> None:
         "  return Promise.resolve({ ok: true });\n"
         "}\n"
         "function handleResolveResult(result) { received = result; }\n"
+        "function markAllInspectionStale() {}\n"
         "function syncControls() {}\n"
         "function renderCurrentPlan() {}\n"
         "function selectedPlanNode() {\n"
@@ -593,7 +621,7 @@ const result = {
 handleResolveResult(result);
 check(warnings && warnings[0] === "warn", "warnings not rendered");
 check(applied && applied.options.selectedKey === state.selectedKey, "selection key not preserved");
-check(applied.options.status.includes("resolved"), "resolved status missing");
+check(applied.options.status.includes("resolution"), "resolution status missing");
 check(state.inspection.size === 2, "resolved snapshots not indexed separately");
 check(
   state.inspection.get(nodeKey(selected)).value === "a.json",
@@ -646,8 +674,9 @@ def test_plan_import_export_controls() -> None:
     html = read("index.html")
     source = read("app.js")
     toolbar = html[html.index('id="import-plan"') : html.index('id="cancel"')]
-    for element_id in ("import-plan", "plan", "export-plan", "plan-file", "plan-status"):
+    for element_id in ("import-plan", "export-plan", "plan-file", "plan-status"):
         assert f'id="{element_id}"' in toolbar, f"#{element_id} must sit in the graph toolbar"
+    assert 'id="plan"' not in html
     assert 'accept=".json,application/json"' in html
     assert 'type="file"' in html
     assert 'id="dirty-hint"' not in html
@@ -665,7 +694,7 @@ def test_plan_import_export_controls() -> None:
     assert "JSON.stringify(planDocument(state.plan), null, 2)" in source
     assert '"plan.json"' in source
     assert "ui.importPlan.addEventListener" in source
-    assert 'ui.planFlow.addEventListener("click", evaluate)' in source
+    assert "ui.planFlow" not in source
     assert "ui.exportPlan.addEventListener" in source
 
 
@@ -820,7 +849,7 @@ def test_node_inventory_discovery() -> None:
     assert 'label.textContent = "preview"' in source
 
 
-def test_explicit_plan_controller_and_request_races(tmp_path: Path) -> None:
+def test_synchronized_plan_controller_and_request_races(tmp_path: Path) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
@@ -828,7 +857,7 @@ def test_explicit_plan_controller_and_request_races(tmp_path: Path) -> None:
     source = read("app.js")
     plan_source = read("plan.js")
 
-    assert 'id="plan"' in html
+    assert 'id="plan"' not in html
     assert 'id="evaluate"' not in html
     assert 'id="flow-select"' not in html
     for removed in ("flow-params", "flow-params-status", "flow-params-error"):
@@ -839,18 +868,20 @@ def test_explicit_plan_controller_and_request_races(tmp_path: Path) -> None:
     assert "function buildRootPlan" in plan_source
     assert "function validateRequiredInputs" in source
     assert "Missing required flow parameter(s): " in source
-    assert "scheduleEvaluate" not in source
-    assert "replanTimer" not in source
-    assert "setTimeout" not in source
+    assert "function scheduleEvaluate" in source
+    assert "replanTimer" in source
+    assert "setTimeout" in source
     select_flow = function_body(source, "selectFlow")
     assert "applyPlan(buildRootPlan(card)" in select_flow
-    assert "evaluate" not in select_flow
-    assert 'ui.planFlow.addEventListener("click", evaluate)' in source
+    assert "await evaluate()" in select_flow
+    assert "ui.planFlow" not in source
     evaluate_body = function_body(source, "evaluate")
     assert 'postJson("/api/evaluate"' in evaluate_body
     assert "if (token !== planToken) return" in evaluate_body
     for editor in ("buildAutoResolveToggle", "renderNodeEditor", "buildPolicyEditor"):
-        assert "invalidatePendingWorkForNodeEdit()" in function_body(source, editor)
+        body = function_body(source, editor)
+        assert "staleInspectionForKey(nodeKey(node))" in body
+        assert "invalidatePendingWorkForNodeEdit()" in body
     import_body = function_body(source, "importPlanText")
     assert "inventoryGeneration !== nodeInventoryToken" in import_body
     assert "!state.flowName && !state.plan" in function_body(source, "discoverNodes")
@@ -865,9 +896,12 @@ def test_explicit_plan_controller_and_request_races(tmp_path: Path) -> None:
         ("syncControls", ""),
         ("buildPayload", ""),
         ("applyPlan", "plan, options = {}"),
-        ("selectFlow", "name"),
         ("selectNode", "key"),
-        ("markRootDraft", ""),
+        ("clearPlan", ""),
+        ("staleInspectionForKey", "key"),
+        ("clearReplanTimer", ""),
+        ("scheduleEvaluate", ""),
+        ("markAllInspectionStale", ""),
         ("invalidatePendingWorkForNodeEdit", ""),
         ("flowSelectionError", ""),
         ("planFlowName", "plan"),
@@ -878,30 +912,43 @@ def test_explicit_plan_controller_and_request_races(tmp_path: Path) -> None:
         functions.append(f"function {name}({args}) {{\n{function_body(source, name)}\n}}\n")
     for name, args in (
         ("discoverNodes", "path, token"),
+        ("selectFlow", "name"),
         ("evaluate", ""),
         ("execute", ""),
         ("resolveSelectedNode", ""),
+        ("loadNodeInventory", "path"),
+        ("selectFile", "path"),
         ("importPlanText", "text, label, artifactGeneration = null"),
     ):
         functions.append(f"async function {name}({args}) {{\n{function_body(source, name)}\n}}\n")
 
-    script = tmp_path / "explicit_plan_controller.mjs"
+    script = tmp_path / "synchronized_plan_controller.mjs"
     script.write_text(
-        f"import {{ buildRootPlan, indexResolved, nodeKey, normalizePlan, planDocument, "
-        f"SCHEMA_MARKER }} from {plan_uri!r};\n"
+        f"import {{ buildRootPlan, downstreamNodeKeys, indexResolved, nodeKey, normalizePlan, "
+        f"planDocument, SCHEMA_MARKER }} from {plan_uri!r};\n"
         + """
 const ROOT_NODE_ID = "root";
+let activeBlock = null;
 const state = {
   flowFile: "flows.py", flowName: null, nodes: [], plan: null,
   inspection: new Map(), draft: false, selectedKey: null,
   planning: false, resolving: false, source: null, jobId: null,
 };
 const ui = {
-  planStatus: { textContent: "not planned" },
-  planFlow: { disabled: true }, execute: { disabled: true },
+  planStatus: { textContent: "select a flow" },
+  execute: { disabled: true },
   exportPlan: { disabled: true }, resolveNode: { disabled: true, textContent: "" },
   cancel: { classList: { contains(name) { return name === "hidden"; } } },
   graph: {},
+  graphEmpty: {
+    classList: { remove() {}, add() {} },
+    textContent: "",
+  },
+  selectedNode: { textContent: "" },
+  nodeEditor: {
+    replaceChildren() { activeBlock = null; },
+    querySelector() { return activeBlock; },
+  },
 };
 let nodeInventoryToken = 1;
 let planToken = 0;
@@ -915,6 +962,29 @@ let deferResolution = false;
 let releaseResolution = null;
 let gateDiscovery = false;
 const discoveryGates = [];
+let replanTimer = null;
+let timerSequence = 0;
+const timers = new Map();
+const timerDelays = [];
+function setTimeout(callback, delay) {
+  timerSequence += 1;
+  timers.set(timerSequence, callback);
+  timerDelays.push(delay);
+  return timerSequence;
+}
+function clearTimeout(timer) {
+  timers.delete(timer);
+}
+async function flushPromises() {
+  for (let index = 0; index < 10; index += 1) await Promise.resolve();
+}
+async function runReplanTimer() {
+  check(timers.size === 1, "expected one pending synchronization timer");
+  const [timer, callback] = timers.entries().next().value;
+  timers.delete(timer);
+  callback();
+  await flushPromises();
+}
 const pipeline = {
   name: "pipeline",
   params: [{ name: "n", type: "int", required: false, default: 2 }],
@@ -966,77 +1036,89 @@ function evaluationCount() {
 function syncNodeSelection() {}
 function renderNodeCards() {}
 function renderCurrentPlan() { syncControls(); }
-function renderGraphOnly() {}
+let graphRenders = 0;
+function renderGraphOnly() { graphRenders += 1; }
+function renderGraph() {}
+function renderTree() {}
 function renderNodeEditor() {}
 function selectGraphNode() {}
 function renderWarnings() {}
 function showEvalError(text) { errors.push(String(text)); }
 function hideEvalError() {}
 function validateRequiredInputs() { return []; }
-function clearPlan() { throw new Error("unexpected clearPlan"); }
+function message(text, className) { return { text, className }; }
+function buildInspectionDetails(info) {
+  return info?.provisional ? { current: true, value: info.value } : { current: false };
+}
 """
         + "\n".join(functions)
         + """
 await discoverNodes("flows.py", 1);
 check(state.flowName === "pipeline", "single root was not auto-selected");
-check(state.plan && state.plan.nodes.length === 0, "auto-selection composed the root");
-check(state.draft === true, "auto-selection did not create a root draft");
-check(engineRequestCount() === 0, "auto-selection issued an engine request");
+check(evaluationCount() === 1, "single-root auto-selection did not evaluate automatically");
+check(state.draft === false && state.plan.nodes.length === 1,
+  "automatic selection did not synchronize the plan");
+check(!requests.some((request) => ["/api/resolve", "/api/execute"].includes(request.path)),
+  "automatic selection resolved or executed work");
 
-selectNode("graph-node");
-check(state.selectedKey === "graph-node", "graph selection was lost");
-check(engineRequestCount() === 0, "graph selection issued an engine request");
+state.flowName = null;
+state.plan = null;
+state.nodes = [pipeline, other];
+await selectFlow("pipeline");
+check(evaluationCount() === 2, "root-card selection did not evaluate automatically");
+check(state.draft === false, "root-card selection left an unsynchronized plan");
+
+const selectionRequests = requests.length;
+selectNode(nodeKey(child));
+check(state.selectedKey === nodeKey(child), "graph occurrence selection was lost");
+check(requests.length === selectionRequests, "graph selection issued a request");
+
 state.plan.parameters[0].value = 3;
-markRootDraft();
-check(state.draft === true, "root edit did not mark the draft");
-check(ui.planStatus.textContent.includes("stale"), "root edit did not show stale status");
-check(engineRequestCount() === 0, "root edit issued an engine request");
+scheduleEvaluate();
+state.plan.parameters[0].value = 4;
+scheduleEvaluate();
+check(evaluationCount() === 2 && timers.size === 1,
+  "root edits did not coalesce into one timer");
+check(timerDelays.at(-1) === 300, "root edit debounce is not 300 ms");
+check(state.draft === true && ui.execute.disabled && ui.exportPlan.disabled,
+  "unsynchronized root edits did not disable controls");
+const beforeWaitingRequests = requests.length;
 await resolveSelectedNode();
 await execute();
 exportPlan();
-check(engineRequestCount() === 0, "stale draft reached resolve or execute");
-
-state.nodes = [pipeline, other];
-selectFlow("other");
-selectFlow("pipeline");
-check(state.flowName === "pipeline" && state.draft === true, "manual root selection failed");
-check(engineRequestCount() === 0, "manual root selection issued an engine request");
-state.plan.parameters[0].value = 4;
-markRootDraft();
-await evaluate();
-check(evaluationCount() === 1, "explicit Plan did not issue exactly one evaluation");
-check(state.draft === false && state.planning === false, "successful Plan left a draft");
-check(ui.execute.disabled === false, "successful Plan did not enable Execute");
-check(ui.exportPlan.disabled === false, "successful Plan did not enable Export");
-check(state.plan.nodes.length === 1, "planned graph is missing");
+check(requests.length === beforeWaitingRequests,
+  "unsynchronized plan reached resolve or execute");
+await runReplanTimer();
+check(evaluationCount() === 3, "debounced edits did not issue one evaluation");
+const latestEvaluation = requests.filter((request) => request.path === "/api/evaluate").at(-1);
+check(latestEvaluation.payload.plan.parameters[0].value === 4,
+  "debounce did not use latest root value");
+check(state.draft === false && state.selectedKey === nodeKey(child),
+  "successful sync lost the active occurrence");
+check(ui.execute.disabled === false && ui.exportPlan.disabled === false,
+  "current sync did not re-enable controls");
 
 selectNode(nodeKey(child));
 check(ui.resolveNode.disabled === false, "current graph node cannot be resolved");
-check(evaluationCount() === 1, "graph selection planned implicitly");
 const oldNodes = state.plan.nodes;
 state.plan.parameters[0].value = 5;
-markRootDraft();
+scheduleEvaluate();
 check(state.plan.nodes === oldNodes, "root edit discarded the inspectable graph");
-check(ui.execute.disabled && ui.exportPlan.disabled && ui.resolveNode.disabled,
-  "stale controls stayed enabled");
-
 deferEvaluation = true;
-const outdated = evaluate();
-await evaluate();
-check(evaluationCount() === 2, "concurrent Plan issued another evaluation");
+await runReplanTimer();
+check(evaluationCount() === 4 && state.planning === true,
+  "root synchronization did not start");
 state.plan.parameters[0].value = 6;
-markRootDraft();
+scheduleEvaluate();
 releaseEvaluation({ ok: true, flow_name: "pipeline", plan: planned(5) });
-await outdated;
+await flushPromises();
 check(state.draft === true, "outdated completion cleared the current draft");
 check(state.plan.parameters[0].value === 6, "outdated completion overwrote an edit");
 check(ui.execute.disabled && ui.exportPlan.disabled, "outdated completion enabled controls");
-await evaluate();
-check(evaluationCount() === 3, "current Plan did not issue exactly one evaluation");
+await runReplanTimer();
+check(evaluationCount() === 5, "latest root edit did not reconcile automatically");
 check(state.draft === false && state.plan.parameters[0].value === 6,
-  "current completion did not apply");
-check(ui.execute.disabled === false && ui.exportPlan.disabled === false,
-  "current completion did not enable controls");
+  "current synchronization did not apply");
 
 selectNode(nodeKey(child));
 const editedNode = selectedPlanNode();
@@ -1049,7 +1131,9 @@ check(planToken === nonBusyToken && state.draft === false,
   "non-busy node edit changed current-plan state");
 
 deferEvaluation = true;
-const nodePlan = evaluate();
+scheduleEvaluate();
+await runReplanTimer();
+check(state.planning === true, "node-edit Plan synchronization did not start");
 editedNode.params[0].value = 0.5;
 invalidatePendingWorkForNodeEdit();
 editedNode.policy.retries = 7;
@@ -1057,7 +1141,7 @@ invalidatePendingWorkForNodeEdit();
 editedNode.auto_resolve = true;
 invalidatePendingWorkForNodeEdit();
 releaseEvaluation({ ok: true, flow_name: "pipeline", plan: planned(6) });
-await nodePlan;
+await flushPromises();
 check(state.draft === true && state.planning === false,
   "node edit did not invalidate pending Plan");
 check(editedNode.params[0].value === 0.5, "Plan completion overwrote node parameter");
@@ -1065,8 +1149,10 @@ check(editedNode.policy.retries === 7, "Plan completion overwrote retries=7");
 check(editedNode.auto_resolve === true, "Plan completion overwrote auto_resolve");
 check(ui.execute.disabled && ui.exportPlan.disabled,
   "node-edited pending Plan left stale controls enabled");
-await evaluate();
-check(state.draft === false, "current node edits could not be planned");
+await runReplanTimer();
+check(state.draft === false, "busy node edits did not reconcile automatically");
+check(selectedPlanNode().params[0].value === 0.5 && selectedPlanNode().policy.retries === 7,
+  "automatic reconciliation lost busy node edits");
 
 selectNode(nodeKey(child));
 const resolvedNode = selectedPlanNode();
@@ -1089,12 +1175,100 @@ releaseResolution({
   }],
 });
 await nodeResolution;
-check(state.draft === true && state.resolving === false,
-  "node edit did not invalidate pending Resolve");
+check(state.draft === false && state.resolving === false,
+  "Resolve edit invalidated plan currency instead of only outdated resolution");
+check(timers.size === 0, "Resolve edit demanded an unnecessary plan synchronization");
 check(resolvedNode.params[0].value === 0.25, "Resolve overwrote node parameter");
 check(resolvedNode.policy.retries === 9, "Resolve overwrote node policy");
 check(resolvedNode.auto_resolve === false, "Resolve overwrote auto_resolve");
-check(!state.inspection.has(nodeKey(child)), "stale Resolve snapshot was applied");
+check(state.inspection.get(nodeKey(child))?.stale === true,
+  "outdated Resolve completion did not leave a stale overlay");
+check(state.inspection.get(nodeKey(child))?.provisional === false,
+  "stale Resolve value was presented as current");
+
+const beforeResolvePlan = state.plan;
+const beforeResolveEvaluations = evaluationCount();
+deferResolution = true;
+const successfulResolution = resolveSelectedNode();
+check(state.plan === beforeResolvePlan, "Resolve replaced the plan before completion");
+check(state.inspection.get(nodeKey(child))?.resolving === true,
+  "Resolve did not expose its resolving overlay");
+releaseResolution({
+  ok: true,
+  flow_name: "pipeline",
+  plan: planned(6, resolvedNode),
+  resolved: [{
+    name: "child", path: ["pipeline", "child"], instance: 1,
+    provisional: true, value: "artifact.json",
+  }],
+});
+await successfulResolution;
+check(state.plan !== beforeResolvePlan, "Resolve did not update the shared plan view");
+check(state.selectedKey === nodeKey(child), "Resolve lost the active occurrence");
+check(state.inspection.get(nodeKey(child))?.value === "artifact.json",
+  "Resolve did not update the inspection overlay");
+check(state.inspection.get(nodeKey(child))?.provisional === true,
+  "resolved occurrence is not provisional");
+check(!("provisional" in state.plan.nodes[0]) && !("resolved_value" in state.plan.nodes[0]),
+  "resolution data leaked into flow-plan/3");
+check(state.draft === false && state.resolving === false,
+  "successful Resolve left plan or resolution busy");
+check(evaluationCount() === beforeResolveEvaluations,
+  "Resolve triggered an unnecessary plan evaluation");
+
+const upstream = {
+  id: 11, name: "upstream", path: ["pipeline", "upstream"], instance: 1,
+  params: [], policy: {},
+};
+const downstream = {
+  id: 12, name: "downstream", path: ["pipeline", "downstream"], instance: 1,
+  params: [], policy: {},
+};
+const downstreamTarget = {
+  id: 13, name: "target", path: ["pipeline", "target"], instance: 1,
+  params: [], policy: {},
+};
+const unrelatedUpstream = {
+  id: 14, name: "unrelated", path: ["pipeline", "unrelated"], instance: 1,
+  params: [], policy: {},
+};
+applyPlan({
+  schema: SCHEMA_MARKER,
+  parameters: [],
+  nodes: [upstream, downstream, downstreamTarget, unrelatedUpstream],
+  edges: [
+    { from: unrelatedUpstream.id, to: upstream.id },
+    { from: upstream.id, to: downstream.id },
+    { from: downstream.id, to: downstreamTarget.id },
+  ],
+}, { selectedKey: nodeKey(downstreamTarget) });
+state.inspection = new Map([
+  [nodeKey(upstream), { provisional: true, value: "upstream-old" }],
+  [nodeKey(downstream), { provisional: true, value: "downstream-old" }],
+  [nodeKey(downstreamTarget), { provisional: true, value: "target-old" }],
+  [nodeKey(unrelatedUpstream), { provisional: true, value: "keep-current" }],
+]);
+activeBlock = {
+  current: true,
+  value: "target-old",
+  replaceWith(replacement) { this.replacement = replacement; },
+  remove() { this.removed = true; },
+};
+const rendersBeforeStale = graphRenders;
+staleInspectionForKey(nodeKey(upstream));
+for (const occurrence of [upstream, downstream, downstreamTarget]) {
+  const info = state.inspection.get(nodeKey(occurrence));
+  check(info.stale === true && info.provisional === false,
+    `${occurrence.name} remained current after upstream edit`);
+}
+check(state.inspection.get(nodeKey(unrelatedUpstream)).provisional === true,
+  "unrelated upstream resolved value was invalidated");
+check(state.inspection.get(nodeKey(unrelatedUpstream)).value === "keep-current",
+  "unrelated upstream resolved value changed");
+check(activeBlock.replacement?.current === false,
+  "active downstream resolved-value display was not replaced");
+check(!("value" in activeBlock.replacement), "stale downstream value stayed visible");
+check(graphRenders > rendersBeforeStale, "downstream graph classes were not refreshed");
 
 state.flowName = null;
 state.plan = null;
@@ -1123,7 +1297,10 @@ gateDiscovery = false;
 check(state.flowName === "pipeline", "current discovery did not infer imported root");
 check(state.plan.parameters[0].value === 9,
   "overlapping discovery/auto-selection replaced imported value 9");
-check(state.draft === true, "overlap changed imported draft state");
+check(state.draft === false, "overlap left imported plan unsynchronized");
+const importedEvaluation = requests.filter((request) => request.path === "/api/evaluate").at(-1);
+check(importedEvaluation.payload.plan.parameters[0].value === 9,
+  "automatic import reconciliation did not evaluate value 9");
 
 state.flowName = null;
 const thirdDiscovery = discoverNodes("flows.py", ++nodeInventoryToken);
@@ -1132,11 +1309,42 @@ await thirdDiscovery;
 check(state.plan.parameters[0].value === 9,
   "single-node auto-selection replaced an existing imported draft");
 check(state.flowName === null, "ambiguous imported draft was auto-selected");
+
+state.flowFile = null;
+state.flowName = null;
+state.plan = null;
+state.draft = false;
+state.nodes = [];
+state.selectedKey = null;
+state.inspection = new Map();
+state.planning = false;
+state.resolving = false;
+inventoryReady = Promise.resolve();
+const beforePreFileImport = evaluationCount();
+const preFileRequestStart = requests.length;
+await importPlanText(JSON.stringify(imported), "pre-file.json");
+check(evaluationCount() === beforePreFileImport,
+  "import without a flow file evaluated before module selection");
+check(state.plan.parameters[0].value === 9 && state.draft === true,
+  "pre-file import did not retain its draft");
+await selectFile("flows.py");
+check(state.flowFile === "flows.py" && state.flowName === "pipeline",
+  "file selection did not infer the imported root");
+check(state.plan.parameters[0].value === 9 && state.draft === false,
+  "file selection replaced imported value 9 with defaults");
+check(evaluationCount() === beforePreFileImport + 1,
+  "pre-file import did not evaluate exactly once after discovery");
+const preFileEvaluation = requests.filter((request) => request.path === "/api/evaluate").at(-1);
+check(preFileEvaluation.payload.plan.parameters[0].value === 9,
+  "post-discovery evaluation lost imported value 9");
+check(!requests.slice(preFileRequestStart).some((request) =>
+  ["/api/resolve", "/api/execute"].includes(request.path)),
+  "selection/import synchronized through resolve or execute");
 """,
         encoding="utf-8",
     )
     proc = subprocess.run([node, str(script)], capture_output=True, text=True)
-    assert proc.returncode == 0, f"explicit Plan controller test failed:\n{proc.stderr}"
+    assert proc.returncode == 0, f"synchronized plan controller test failed:\n{proc.stderr}"
 
 
 def test_plan_has_no_run_options_surface() -> None:
@@ -1319,7 +1527,8 @@ def test_graph_layout_edge_cases(tmp_path: Path) -> None:
     script = tmp_path / "layout.mjs"
     script.write_text(
         f"""
-import {{ computeLayout, withRootNode }} from {module.as_uri()!r};
+import {{ buildGraphView, computeLayout, withRootNode }} from {module.as_uri()!r};
+import {{ nodeKey }} from {(STATIC / "plan.js").as_uri()!r};
 
 function check(value, message) {{
   if (!value) throw new Error(message);
@@ -1377,6 +1586,40 @@ const alias = computeLayout({{
 }});
 check(alias.links.length === 1, "source/target alias");
 check(alias.links[0].source === "1" && alias.links[0].target === "2", "alias direction");
+
+const overlayPlan = {{
+  parameters: [],
+  nodes: [
+    {{ id: 1, name: "resolved", path: ["root", "resolved"], instance: 1 }},
+    {{ id: 2, name: "unresolved", path: ["root", "unresolved"], instance: 1 }},
+    {{ id: 3, name: "resolving", path: ["root", "resolving"], instance: 1 }},
+    {{ id: 4, name: "stale", path: ["root", "stale"], instance: 1 }},
+    {{ id: 5, name: "frontier", path: ["root", "frontier"], instance: 1 }},
+  ],
+  edges: [],
+}};
+const overlayEntries = new Map();
+for (const [name, info] of [
+  ["resolved", {{ provisional: true }}],
+  ["unresolved", {{ provisional: false }}],
+  ["resolving", {{ resolving: true }}],
+  ["stale", {{ stale: true }}],
+]) {{
+  const occurrence = overlayPlan.nodes.find((node) => node.name === name);
+  overlayEntries.set(nodeKey(occurrence), info);
+}}
+const overlay = buildGraphView(overlayPlan, {{ inspection: overlayEntries }});
+for (const name of ["resolved", "unresolved", "resolving", "stale", "frontier"]) {{
+  const node = overlay.nodes.find((entry) => entry.name === name);
+  const expected = name === "frontier" ? "unresolved" : name;
+  check(node.inspectionState === expected, `${{name}} overlay state`);
+  check(!("inspectionState" in overlayPlan.nodes.find((entry) => entry.name === name)),
+    "overlay leaked into plan data");
+}}
+check(overlay.nodes.find((node) => node.name === "resolved").provisional === true,
+  "provisional resolved state lost");
+check(overlay.nodes.find((node) => node.kind === "root").inspectionState === null,
+  "root gained resolution state");
 """,
         encoding="utf-8",
     )

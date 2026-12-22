@@ -489,6 +489,17 @@ input:disabled, select:disabled, textarea:disabled {
   fill: #2a2412;
 }
 
+.graph-node.resolving .node-box {
+  stroke: var(--accent);
+  stroke-dasharray: 2 2;
+}
+
+.graph-node.stale .node-box,
+.graph-node.unresolved .node-box {
+  stroke: var(--text-faint);
+  stroke-dasharray: 2 3;
+}
+
 .graph-node.selected .node-box {
   stroke: var(--accent);
   stroke-width: 2;

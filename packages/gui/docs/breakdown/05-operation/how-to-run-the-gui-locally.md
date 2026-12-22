@@ -15,12 +15,12 @@ The operator starting the GUI uses this leaf to run it locally and reach a sampl
 
 ---
 
-Activate the repo-root `.venv`, run `seq-ext-gui --project-root packages/gui/examples/imaginary_flow`, open `http://127.0.0.1:8765`, then choose `flows.py`, select a flow card, and press **Plan**.
+Activate the repo-root `.venv`, run `seq-ext-gui --project-root packages/gui/examples/imaginary_flow`, open `http://127.0.0.1:8765`, then choose `flows.py` and a flow card to build its plan automatically.
 
 - Install with `./setup.sh:1` and `source .venv/bin/activate` from the repo root; the `seq-ext-gui` script ships in the GUI distribution.
 - Run `seq-ext-gui --project-root packages/gui/examples/imaginary_flow`; the GUI sample sits beside the GUI package.
 - The default URL is `http://127.0.0.1:8765`; `--host` and `--port` change it (How the server is configured) `INFO-039`.
 - The **Project root** field opens another directory; a running job must finish first.
-- Expand directories in the project file tree, then pick `flows.py` to import the module and discover its cards. Selecting a card creates a local root draft; press **Plan** to compose the root without executing child node bodies. To use `plan.json`, open it and press **Import flow-plan/3 plan**, then press **Plan** to reconcile the imported draft.
-- Change the root `simulations` input and press **Plan** to rebuild the fan-out. The edit marks the draft stale but leaves the old graph inspectable. Click a node to edit an unbound parameter, press **Execute**, and read the streamed log.
-- Select `inspect_pipeline` and press **Plan** to show the `expand_branches` frontier, then press **Resolve node** or double-click `expand_branches` with the left button to expand it. Resolution can execute dependencies and write artifacts without writing a run log. Select a child node and resolve it to show its provisional resolved value. The node editor's `auto_resolve` checkbox toggles that occurrence's flag in the plan. Only **Execute** writes a run log.
+- Expand directories in the project file tree, then pick `flows.py` to import the module and discover its cards. Selecting a card automatically composes the root without executing child node bodies. To use `plan.json`, open it and press **Import flow-plan/3 plan** to apply and reconcile its values automatically.
+- Change the root `simulations` input and wait for the debounced synchronization to rebuild the fan-out. The current graph stays inspectable. Click a node to edit an unbound parameter, wait for current synchronization, press **Execute**, and read the streamed log.
+- Select `inspect_pipeline` to show the `expand_branches` frontier, then press **Resolve node** or double-click `expand_branches` with the left button to expand it. Resolution updates the same plan and inspection overlay, can execute dependencies and write artifacts, and writes no run log. Select a child node and resolve it to show its provisional resolved value. The node editor's `auto_resolve` checkbox toggles that occurrence's flag in the plan. Only **Execute** writes a run log.

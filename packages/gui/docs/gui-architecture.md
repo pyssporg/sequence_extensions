@@ -206,35 +206,38 @@ schema's `$defs/policy` form metadata.
 
 The request payload is `{flow_file, flow_name, plan}`. Discovery imports the
 module. Selecting a flow card (or a single-flow module's auto-selection) builds
-a root-only draft with `buildRootPlan(card)` and makes no evaluate, resolve, or
-execute request. Root-input edits set the existing `draft` state, show
-`stale · Plan required`, preserve the old graph, and synchronize the controls;
-there is no replanning timer. Node parameter, policy, and `auto_resolve` edits
-also mutate the local plan without replanning. During Plan or Resolve, those
-edits advance `planToken`, mark the draft stale, and invalidate the pending
-completion; when idle they leave current-plan state unchanged. Plan state
-carries `planning`, `draft`, and a monotonic `planToken` that ignores outdated
-responses.
+a root draft with `buildRootPlan(card)` and immediately calls `/api/evaluate` to
+compose the root without executing child node bodies. These actions never call
+`/api/resolve` or `/api/execute`. Root-input edits use a 300 ms timer to coalesce
+changes into one latest-value evaluation. The graph stays visible with
+`building plan…` or `synchronizing plan…` transient status. Execute, Export, and
+Resolve wait for current successful synchronization; export then downloads
+`planDocument(state.plan)` as `plan.json` (a deep copy).
 
-The explicit **Plan** button calls `/api/evaluate` once per current request. It
-composes the root without executing child node bodies and clears `draft` only
-after successful current completion. Import requires
-`schema === "flow-plan/3"`, follows discovery replacements until one current
-inventory generation is available, infers the root when possible, preserves the
-imported values, and applies the document as a local draft without evaluation.
-Single-node auto-selection does not replace an existing imported draft. An
-unsafe incomplete render stays not planned instead of composing the root.
-Execute, Export, and Resolve refuse a stale draft. Export downloads
-`planDocument(state.plan)` as `plan.json` (a deep copy). The **Resolve node**
-button (`#resolve-node`) is
-enabled for a selected non-root plan node once a complete plan exists, and
-left-button double-click on a graph node resolves it directly; both post
-`/api/resolve` with the same payload plus `target: {name, path, instance}` for
-the selected node, apply the returned plan, index resolved snapshots into the
-separate inspection map, preserve selection, and show a "Provisional resolved
-value" block in the editor. Provisional nodes carry the `provisional` class and
-a ` · provisional` meta suffix sourced from the inspection map, never from plan
-nodes. The node editor also renders an `auto_resolve` checkbox for the selected
-occurrence, editing `plan.nodes[].auto_resolve`. The plan stays a pure engine
-document; export and execution copy it without annotation keys
-(`planDocument()` in the browser; `to_engine_plan()` in the Python worker).
+Import requires `schema === "flow-plan/3"`, follows discovery replacements until
+one current inventory generation is available, infers the root when possible,
+applies the imported values, and automatically reconciles through evaluation.
+Import may precede flow-file selection: `selectFile` retains the existing draft
+through discovery, infers its root from current inventory, and then evaluates it.
+Single-node auto-selection does not replace an existing imported draft. Node
+parameter, policy, and `auto_resolve` edits remain current local edits when idle.
+During planning they invalidate the old response and schedule automatic
+reconciliation. During resolution they invalidate only the outdated completion
+and mark the inspection overlay stale; they do not require an unnecessary plan
+evaluation. A monotonic `planToken` prevents outdated planning or resolution
+responses from overwriting newer edits.
+
+The same `state.plan` drives the graph, editor, export, resolve, and execute.
+`applyPlan` preserves `state.selectedKey` when that occurrence still exists and
+falls back to the synthetic root otherwise. Explicit **Resolve node** or
+left-button double-click posts `/api/resolve` with the target identity, updates
+the same plan with the returned document, and replaces `state.inspection` with
+the returned occurrence snapshots. The inspection overlay derives provisional
+resolved, unresolved, resolving, and stale states through `inspectionStatus` in
+`graph.js`; stale or resolving entries never present an old value as current.
+Node edits mark the edited occurrence and every transitive downstream inspection
+entry stale through current plan edges, while unrelated and upstream values stay
+current. The overlay stays outside `flow-plan/3`, and planning may
+conservatively clear it. The plan stays a pure engine document; export and execution copy it without
+annotation keys (`planDocument()` in the browser; `to_engine_plan()` in the
+Python worker).

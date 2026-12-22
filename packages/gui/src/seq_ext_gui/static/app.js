@@ -3,6 +3,7 @@
 
 import {
   fitGraph,
+  inspectionStatus,
   ROOT_NODE_ID,
   renderGraph,
   selectGraphNode,
@@ -10,6 +11,7 @@ import {
 } from "./graph.js";
 import {
   buildRootPlan,
+  downstreamNodeKeys,
   indexResolved,
   nodeKey,
   normalizePlan,
@@ -40,7 +42,6 @@ const ui = {
 
   planStatus: $("plan-status"),
   importPlan: $("import-plan"),
-  planFlow: $("plan"),
   exportPlan: $("export-plan"),
   planFile: $("plan-file"),
   evalError: $("eval-error"),
@@ -94,6 +95,14 @@ let planToken = 0;
 let artifactToken = 0;
 let historyToken = 0;
 let runViewToken = 0;
+let replanTimer = null;
+
+function clearReplanTimer() {
+  if (replanTimer !== null) {
+    clearTimeout(replanTimer);
+    replanTimer = null;
+  }
+}
 
 function nextId(prefix) {
   widgetSeq += 1;
@@ -445,15 +454,34 @@ function message(text, className) {
 async function selectFile(path) {
   const lower = path.toLowerCase();
   if (lower.endsWith(".py")) {
+    const importedBeforeSelection = !state.flowFile && state.draft ? state.plan : null;
     if (state.flowFile !== path) {
       state.flowFile = path;
       state.flowName = null;
       hideEvalError();
       renderWarnings([]);
       clearPlan();
+      if (importedBeforeSelection) {
+        applyPlan(importedBeforeSelection, {
+          status: "synchronizing imported plan…",
+          selectedKey: ROOT_NODE_ID,
+          draft: true,
+        });
+      }
     }
     renderTree();
     await loadNodeInventory(path);
+    if (importedBeforeSelection) {
+      if (!state.flowName) {
+        const inferred = planFlowName(state.plan);
+        if (inferred) {
+          state.flowName = inferred;
+          syncNodeSelection();
+          renderCurrentPlan();
+        }
+      }
+      await evaluate();
+    }
     return;
   }
   await openArtifact(path);
@@ -478,6 +506,7 @@ async function openArtifact(path) {
 
 function clearPlan() {
   planToken += 1;
+  clearReplanTimer();
   state.plan = null;
   state.inspection = new Map();
   state.draft = false;
@@ -485,15 +514,15 @@ function clearPlan() {
   state.resolving = false;
   state.selectedKey = null;
   ui.graphEmpty.classList.remove("hidden");
-  ui.graphEmpty.textContent = "Not planned — select a flow or import a plan";
+  ui.graphEmpty.textContent = "Select a flow to build its plan";
   ui.selectedNode.textContent = "none";
   ui.nodeEditor.replaceChildren(message("Select a node in the graph.", "muted"));
-  ui.planStatus.textContent = "not planned";
+  ui.planStatus.textContent = "select a flow";
   renderGraph(ui.graph, null);
   syncControls();
 }
 
-function selectFlow(name) {
+async function selectFlow(name) {
   const value = name || "";
   if (value === (state.flowName || "")) return;
   state.flowName = value || null;
@@ -508,10 +537,11 @@ function selectFlow(name) {
   state.resolving = false;
   state.inspection = new Map();
   applyPlan(buildRootPlan(card), {
-    status: "not planned · Plan required",
+    status: "building plan…",
     selectedKey: ROOT_NODE_ID,
     draft: true,
   });
+  await evaluate();
 }
 
 function syncNodeSelection() {
@@ -586,7 +616,7 @@ async function discoverNodes(path, token) {
     state.nodes = Array.isArray(data.nodes) ? data.nodes : [];
     renderNodeCards();
     if (state.nodes.length === 1 && !state.flowName && !state.plan) {
-      selectFlow(state.nodes[0].name);
+      await selectFlow(state.nodes[0].name);
     }
   } catch (error) {
     if (token !== nodeInventoryToken) return;
@@ -678,8 +708,6 @@ function syncControls() {
   const hasPlan = Boolean(state.plan);
   const busy = state.planning || state.resolving;
   const active = runActive();
-  const canPlan = hasPlan && Boolean(state.flowFile) && Boolean(state.flowName);
-  ui.planFlow.disabled = !canPlan || busy || active;
   ui.execute.disabled = !hasPlan || state.draft || busy || active;
   ui.exportPlan.disabled = !hasPlan || state.draft || busy;
   syncResolveButton();
@@ -697,7 +725,7 @@ function renderGraphOnly() {
     selectedKey: state.selectedKey,
     inspection: state.inspection,
     rootLabel: state.flowName || "",
-    emptyText: state.planning ? "Planning flow…" : "Root flow — no child nodes.",
+    emptyText: state.planning ? "Synchronizing plan…" : "Root flow — no child nodes.",
   });
 }
 
@@ -707,10 +735,41 @@ function renderCurrentPlan() {
   syncControls();
 }
 
-function clearInspectionForKey(key) {
-  if (!state.inspection.delete(key)) return;
-  const block = ui.nodeEditor.querySelector(".resolved-value");
-  if (block) block.remove();
+function markAllInspectionStale() {
+  for (const [key, info] of state.inspection) {
+    state.inspection.set(key, {
+      ...info,
+      provisional: false,
+      resolving: false,
+      stale: true,
+    });
+  }
+}
+
+function staleInspectionForKey(key) {
+  const affected = downstreamNodeKeys(state.plan, key);
+  let changed = false;
+  for (const affectedKey of affected) {
+    const info = state.inspection.get(affectedKey);
+    if (!info) continue;
+    state.inspection.set(affectedKey, {
+      ...info,
+      provisional: false,
+      resolving: false,
+      stale: true,
+    });
+    changed = true;
+  }
+  if (!changed) return;
+
+  if (affected.has(state.selectedKey)) {
+    const block = ui.nodeEditor.querySelector(".resolved-value");
+    const replacement = buildInspectionDetails(state.inspection.get(state.selectedKey));
+    if (block) {
+      if (replacement) block.replaceWith(replacement);
+      else block.remove();
+    }
+  }
   renderGraphOnly();
 }
 
@@ -771,8 +830,8 @@ async function importPlanText(text, label, artifactGeneration = null) {
   hideEvalError();
   try {
     applyPlan(document, {
-      status: "not planned · imported draft",
-      selectedKey: ROOT_NODE_ID,
+      status: "synchronizing imported plan…",
+      selectedKey: state.selectedKey || ROOT_NODE_ID,
       draft: true,
     });
   } catch (error) {
@@ -781,13 +840,15 @@ async function importPlanText(text, label, artifactGeneration = null) {
     return;
   }
   if (!state.flowFile) {
-    showEvalError("Plan imported as a local draft. Select a .py flow file, then Plan.");
+    showEvalError("Select a .py flow file to synchronize the imported plan.");
+    return;
   }
+  await evaluate();
 }
 
 function exportPlan() {
   if (state.draft || state.planning) {
-    showEvalError("Plan is not ready yet.");
+    showEvalError("Wait for the current plan synchronization before exporting.");
     return;
   }
   if (!state.plan) {
@@ -827,23 +888,39 @@ function validateRequiredInputs() {
   return missing;
 }
 
-function markRootDraft() {
+function scheduleEvaluate() {
   planToken += 1;
+  clearReplanTimer();
   state.draft = true;
   state.planning = false;
   state.resolving = false;
   state.inspection = new Map();
-  ui.planStatus.textContent = "stale · Plan required";
+  ui.planStatus.textContent = "synchronizing plan…";
+  renderGraphOnly();
+  syncControls();
+  replanTimer = setTimeout(() => {
+    replanTimer = null;
+    evaluate();
+  }, 300);
+}
+
+function invalidatePendingWorkForNodeEdit() {
+  if (state.planning || state.draft) {
+    scheduleEvaluate();
+    return;
+  }
+  if (!state.resolving) return;
+  planToken += 1;
+  state.resolving = false;
+  markAllInspectionStale();
+  ui.planStatus.textContent = SCHEMA_MARKER;
   renderGraphOnly();
   syncControls();
 }
 
-function invalidatePendingWorkForNodeEdit() {
-  if (state.planning || state.resolving) markRootDraft();
-}
-
 async function evaluate() {
   if (state.planning || state.resolving) return;
+  clearReplanTimer();
   if (!state.flowFile) {
     showEvalError("Select a .py flow file first.");
     return;
@@ -856,13 +933,16 @@ async function evaluate() {
   hideEvalError();
   const missing = validateRequiredInputs();
   if (missing.length) {
+    state.draft = true;
+    ui.planStatus.textContent = "flow-plan/3 · root inputs required";
     showEvalError(`Missing required flow parameter(s): ${missing.join(", ")}`);
+    syncControls();
     return;
   }
-  const previousStatus = ui.planStatus.textContent;
   const token = ++planToken;
+  state.draft = true;
   state.planning = true;
-  ui.planStatus.textContent = "planning…";
+  ui.planStatus.textContent = "synchronizing plan…";
   syncControls();
   try {
     const result = await postJson("/api/evaluate", buildPayload());
@@ -870,13 +950,13 @@ async function evaluate() {
     handleEvaluateResult(result);
   } catch (error) {
     if (token !== planToken) return;
-    showEvalError(`Plan failed: ${error.message}`);
-    ui.planStatus.textContent = previousStatus;
+    showEvalError(`Plan synchronization failed: ${error.message}`);
+    ui.planStatus.textContent = "flow-plan/3 · sync failed";
   } finally {
     if (token === planToken) {
       state.planning = false;
-      if (ui.planStatus.textContent === "planning…") {
-        ui.planStatus.textContent = previousStatus;
+      if (ui.planStatus.textContent === "synchronizing plan…") {
+        ui.planStatus.textContent = state.draft ? "flow-plan/3 · sync failed" : SCHEMA_MARKER;
       }
       renderCurrentPlan();
     }
@@ -904,7 +984,7 @@ function handleEvaluateResult(result) {
     state.flowName = result.flow_name;
     syncNodeSelection();
   }
-  const wanted = state.draft ? ROOT_NODE_ID : state.selectedKey;
+  const wanted = state.selectedKey || ROOT_NODE_ID;
   state.inspection = new Map();
   applyPlan(result.plan, { status: SCHEMA_MARKER, selectedKey: wanted });
 }
@@ -924,12 +1004,8 @@ async function resolveSelectedNode() {
     showEvalError("Select a flow before resolving.");
     return;
   }
-  if (state.draft) {
-    showEvalError("Plan the current draft before resolving.");
-    return;
-  }
-  if (state.planning) {
-    showEvalError("Wait for planning before resolving.");
+  if (state.draft || state.planning) {
+    showEvalError("Wait for the current plan synchronization before resolving.");
     return;
   }
   const selectionError = flowSelectionError();
@@ -945,8 +1021,20 @@ async function resolveSelectedNode() {
   if (state.resolving) return;
   hideEvalError();
   const token = planToken;
+  const inspectionKey = nodeKey(node);
+  markAllInspectionStale();
+  state.inspection.set(inspectionKey, {
+    name: node.name,
+    path: Array.isArray(node.path) ? node.path : [],
+    instance: node.instance ?? 1,
+    provisional: false,
+    resolving: true,
+    stale: false,
+    value: null,
+  });
   state.resolving = true;
-  syncControls();
+  ui.planStatus.textContent = "flow-plan/3 · resolving occurrence";
+  renderCurrentPlan();
   try {
     const result = await postJson("/api/resolve", {
       ...buildPayload(),
@@ -964,6 +1052,16 @@ async function resolveSelectedNode() {
   } finally {
     if (token === planToken) {
       state.resolving = false;
+      const current = state.inspection.get(inspectionKey);
+      if (current?.resolving === true) {
+        state.inspection.set(inspectionKey, {
+          ...current,
+          provisional: false,
+          resolving: false,
+          stale: true,
+        });
+        ui.planStatus.textContent = "flow-plan/3 · resolution failed";
+      }
       renderCurrentPlan();
     }
   }
@@ -992,8 +1090,8 @@ function handleResolveResult(result) {
   }
   state.inspection = indexResolved(result.resolved);
   applyPlan(result.plan, {
-    selectedKey: state.selectedKey,
-    status: "flow-plan/3 · resolved",
+    selectedKey: state.selectedKey || ROOT_NODE_ID,
+    status: "flow-plan/3 · resolution current",
   });
 }
 
@@ -1179,6 +1277,37 @@ function formatResolvedValue(value) {
   }
 }
 
+function buildInspectionDetails(inspection) {
+  const status = inspectionStatus(inspection);
+  if (!status) return null;
+  const block = document.createElement("div");
+  block.className = "resolved-value";
+  block.dataset.inspectionState = status;
+  const heading = document.createElement("h3");
+  heading.textContent = {
+    resolved: "Provisional resolved value",
+    unresolved: "Unresolved occurrence",
+    resolving: "Resolving occurrence",
+    stale: "Stale resolution",
+  }[status];
+  block.append(heading);
+  if (status === "resolved") {
+    const pre = document.createElement("pre");
+    pre.textContent = formatResolvedValue(inspection.value);
+    block.append(pre);
+  } else {
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = {
+      unresolved: "No provisional value is available for this occurrence.",
+      resolving: "Resolution is running; the current plan remains visible.",
+      stale: "Local edits invalidated this resolution. Resolve again for a current value.",
+    }[status];
+    block.append(note);
+  }
+  return block;
+}
+
 function buildAutoResolveToggle(node) {
   const label = document.createElement("label");
   label.className = "auto-resolve";
@@ -1188,6 +1317,7 @@ function buildAutoResolveToggle(node) {
   input.checked = node.auto_resolve === true;
   input.addEventListener("change", () => {
     node.auto_resolve = input.checked;
+    staleInspectionForKey(nodeKey(node));
     invalidatePendingWorkForNodeEdit();
   });
   const text = document.createElement("span");
@@ -1219,7 +1349,7 @@ function renderNodeEditor() {
       ui.nodeEditor.append(
         buildParam({ ...param, value: displayParamValue(param.value, param.type) }, (value) => {
           param.value = value;
-          markRootDraft();
+          scheduleEvaluate();
         }),
       );
     }
@@ -1236,16 +1366,8 @@ function renderNodeEditor() {
   ui.nodeEditor.append(buildAutoResolveToggle(node));
 
   const inspection = state.inspection.get(nodeKey(node));
-  if (inspection && inspection.provisional === true) {
-    const block = document.createElement("div");
-    block.className = "resolved-value";
-    const heading = document.createElement("h3");
-    heading.textContent = "Provisional resolved value";
-    const pre = document.createElement("pre");
-    pre.textContent = formatResolvedValue(inspection.value);
-    block.append(heading, pre);
-    ui.nodeEditor.append(block);
-  }
+  const inspectionDetails = buildInspectionDetails(inspection);
+  if (inspectionDetails) ui.nodeEditor.append(inspectionDetails);
 
   const params = node.params || [];
   if (!params.length) {
@@ -1255,7 +1377,7 @@ function renderNodeEditor() {
       ui.nodeEditor.append(
         buildParam({ ...param, value: displayParamValue(param.value, param.type) }, (value) => {
           setNodeParamValue(node, param.name, value);
-          clearInspectionForKey(nodeKey(node));
+          staleInspectionForKey(nodeKey(node));
           invalidatePendingWorkForNodeEdit();
         }),
       );
@@ -1329,7 +1451,7 @@ function buildPolicyEditor(node) {
         const parsed = parsePolicyField(input.checked, field);
         error.classList.add("hidden");
         setPolicyValue(node, key, parsed.value);
-        clearInspectionForKey(nodeKey(node));
+        staleInspectionForKey(nodeKey(node));
         invalidatePendingWorkForNodeEdit();
       });
     } else {
@@ -1351,7 +1473,7 @@ function buildPolicyEditor(node) {
         }
         error.classList.add("hidden");
         setPolicyValue(node, key, parsed.value);
-        clearInspectionForKey(nodeKey(node));
+        staleInspectionForKey(nodeKey(node));
         invalidatePendingWorkForNodeEdit();
       });
     }
@@ -1519,9 +1641,7 @@ async function execute() {
     return;
   }
   if (!state.plan || state.draft || state.planning) {
-    showEvalError(
-      state.draft ? "Plan the current draft before executing." : "Wait for the plan before executing.",
-    );
+    showEvalError("Wait for the current plan synchronization before executing.");
     return;
   }
   const selectionError = flowSelectionError();
@@ -1788,7 +1908,6 @@ ui.importViewedPlan.addEventListener("click", () => {
   );
 });
 ui.importPlan.addEventListener("click", () => ui.planFile.click());
-ui.planFlow.addEventListener("click", evaluate);
 ui.exportPlan.addEventListener("click", exportPlan);
 
 ui.planFile.addEventListener("change", () => {
