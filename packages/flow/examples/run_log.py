@@ -1,4 +1,4 @@
-"""Run-log reading: records, filter, summarize, fixed clock, summary, disabled."""
+"""Run-log reading: records, filter, summarize, fixed clock, disabled."""
 
 from __future__ import annotations
 
@@ -61,21 +61,6 @@ def read_run_log(out_dir: Path, *, workers: int = 1, count: int = 6) -> dict:
         "record_count": len(records),
         "square_records": len(squares),
         "summary": summary,
-    }
-
-
-def summary_mode_log(out_dir: Path, *, workers: int = 1, count: int = 20) -> dict:
-    """Run with summary=True so large containers log counts."""
-    out_dir = Path(out_dir)
-    with FlowExecutor(
-        max_workers=workers, log=out_dir / "summary", summary=True, name="summary_demo"
-    ) as flow:
-        run = flow.run(flow.construct(flow.lazy_root(collect, list(range(count))), expand=True))
-    record = RunLog.filter(run.log, record="node", node="collect")[0]
-    return {
-        "log": str(run.log),
-        "status": run.status,
-        "summary_args": record["args"][0],
     }
 
 

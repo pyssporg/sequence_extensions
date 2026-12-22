@@ -64,7 +64,9 @@ class AttemptExecution:
 
     @staticmethod
     def run_body(ctx, node, state, args, kwargs, *, process_worker, before=None):
-        node._runtime_param_values = Params.runtime_args_map(node, args, kwargs)
+        node._runtime_param_value_ids = frozenset(
+            id(value) for value in Params.runtime_args_map(node, args, kwargs).values()
+        )
         try:
             with Context.frame_scope():
                 if ctx is not None:
@@ -158,7 +160,6 @@ class AttemptRecords:
         kwargs,
     ):
         policy, sources = NodePolicy.effective(node)
-        summary = bool(ctx.runlog is not None and getattr(ctx.runlog, "summary", False))
         return AttemptRecording.attempt_record(
             run_id=ctx.run_id,
             node=node.name,
@@ -178,7 +179,6 @@ class AttemptRecords:
             worker=worker,
             value=value,
             error=error,
-            summary=summary,
         )
 
     @staticmethod

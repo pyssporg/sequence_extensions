@@ -3,10 +3,9 @@
 One file per run, one JSON object per line.  ``run_start`` is written at
 entry; node records and ``run_end`` are buffered in memory and written after
 finalization (see ``session.py``); ``write`` remains thread-safe.  The log is
-the product: diffable, greppable, and language-neutral.  Large payloads are
-never inlined; by
-convention a node returns a :class:`~pathlib.Path` for anything bulky, and
-paths are logged as path plus content hash.
+the product: diffable, greppable, and language-neutral.  Containers are logged
+completely; by convention a node returns a :class:`~pathlib.Path` for anything
+bulky, and paths are logged as path plus content hash.
 
 Record kinds (all get ``seq`` and ``schema`` added on write):
 
@@ -193,9 +192,8 @@ class RunLog:
             return list(source)
         raise TypeError(f"expected a log path or a record list, got {type(source).__name__}")
 
-    def __init__(self, path, *, summary: bool = False, fixed_clock: bool = False):
+    def __init__(self, path, *, fixed_clock: bool = False):
         self.path = Path(path)
-        self.summary = bool(summary)
         self.fixed_clock = bool(fixed_clock)
         self._lock = threading.Lock()
         self._seq = 0

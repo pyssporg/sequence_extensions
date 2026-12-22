@@ -17,7 +17,7 @@ The flow maintainer deciding how a plan is exported, compared, or replaced uses 
 
 Both exports carry `flow-plan/3`, a graph document: schema marker, root input values, per-node entries (id, name, kind `node`/`gather`, path, instance, `auto_resolve`, policy, parameters), and edges; no executor setting. A parameter entry carries `name`, `type`, `required`, `default`, and optional `value`, `read_only`, and `reason`; a dependency-supplied parameter is read-only (`supplied by another step`). The inspection export omits per-node parameter `value` fields; `values=True` keeps them. Root input values remain in both exports so an inspection plan can be loaded and run later.
 
-Executor keywords carry the execution settings — `pool`, `max_workers`, `process_workers`, `log`, `summary`, `fixed_clock`, `name`. Precedence is an explicit value in code, then plan policy, then an `@node` keyword, then the built-in default.
+Executor keywords carry the execution settings — `pool`, `max_workers`, `process_workers`, `log`, `fixed_clock`, `name`. Precedence is an explicit value in code, then plan policy, then an `@node` keyword, then the built-in default.
 
 Plan and run comparison are external: plans and run logs are plain JSON, and `RunLog` ships no comparison member. `find(...)` selects a node by identity; `blocked_frontier` pairs stopped nodes with unresolved dependencies; `has_unresolved_nodes` is true while any node lacks a value; `dependents` returns a node's direct dependents by identity — the nodes whose arguments hold its value, the forward complement to `blocked_frontier`.
 

@@ -42,7 +42,6 @@ EXAMPLES = (
     "failure_example",
     "fixed_clock_logs",
     "read_run_log",
-    "summary_mode_log",
     "disabled_log",
     "process_workers",
     "shared_pool",
@@ -88,8 +87,6 @@ def _run(name: str, out_root: Path, workers: int | None, size: int | None) -> di
         return run_log.fixed_clock_logs(out, **worker_kwargs)
     if name == "read_run_log":
         return run_log.read_run_log(out, **worker_kwargs)
-    if name == "summary_mode_log":
-        return run_log.summary_mode_log(out, **worker_kwargs)
     if name == "disabled_log":
         return run_log.disabled_log(**worker_kwargs)
     if name == "process_workers":

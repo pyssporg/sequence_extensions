@@ -165,7 +165,7 @@ incomplete future inside a node body raises with guidance instead of deadlocking
 
 ```python
 FlowExecutor(*, pool=None, max_workers=16, process_workers=None,
-             log="runs", summary=False, fixed_clock=False, name=None)
+             log="runs", fixed_clock=False, name=None)
 ```
 
 | Keyword | Default | Meaning |
@@ -174,13 +174,12 @@ FlowExecutor(*, pool=None, max_workers=16, process_workers=None,
 | `max_workers` | `16` | worker count for the executor's default thread pool. |
 | `process_workers` | `None` | choose process-backed attempts (one child per attempt) with this count; mutually exclusive with `pool=`. |
 | `log` | `"runs"` | directory for `<run_id>.jsonl`; `None` or `""` disables. |
-| `summary` | `False` | log container counts instead of items. |
 | `fixed_clock` | `False` | byte-identical reference logs (pinned id/timing/worker/order). |
 | `name` | root node name | run name prefix and `run_start.node`. |
 
 The executor's public attributes mirror its keywords and stay readable on the
-instance: `pool`, `max_workers`, `process_workers`, `log`, `summary`,
-`fixed_clock`, and `name`.
+instance: `pool`, `max_workers`, `process_workers`, `log`, `fixed_clock`, and
+`name`.
 
 The executor is a context manager. It owns its default pool; a caller-supplied
 `pool=` is never settled by the executor. Graph evaluation goes through the
@@ -334,8 +333,7 @@ projection as the log rather than exact Python objects; the node record's
 `payload.path` is relative to the log directory and `payload.sha256` is the
 sidecar's hex digest.
 
-Writing (`RunLog(path, *, summary=False, fixed_clock=False)` exposes `path`,
-`summary`, and `fixed_clock`):
+Writing (`RunLog(path, *, fixed_clock=False)` exposes `path` and `fixed_clock`):
 
 - `RunLog.open()` — create the parent directory and open the file. A fixed-clock
   path is exclusive across threads and POSIX processes and fails if another run

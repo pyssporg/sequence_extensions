@@ -68,7 +68,7 @@ def test_dependency_error_for_node_walks_gathers_and_dedupes_dependents():
         graph = construct_node(flow, root)
         join_node = graph.find("join")
         boom_node = graph.find("boom")
-        pass_ = SimpleNamespace(futures={})
+        pass_ = SimpleNamespace()
         assert Finalize.dependency_error_for_node(join_node, pass_) is None
 
         with pytest.raises(ValueError, match="upstream"):

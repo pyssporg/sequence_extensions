@@ -126,7 +126,7 @@ class Finalize:
         for node in sorted(graph.nodes, key=lambda node: -len(node.path)):
             if node._kind == "gather":
                 continue
-            future = pass_.futures.get(node)
+            future = pass_.future_for(node)
             if future is None:
                 continue
             resolved = Finalize._resolved(pass_, node)
@@ -145,7 +145,7 @@ class Finalize:
                 Finalize.finalize_pending(node, pass_, resolved, group)
 
         root = graph._root
-        root_future = pass_.futures.get(root)
+        root_future = pass_.future_for(root)
         result_value = None
         error = None
         if root_future is not None:
@@ -211,7 +211,7 @@ class Finalize:
                     )
                 )
                 continue
-            future = pass_.futures.get(node)
+            future = pass_.future_for(node)
             resolved = Finalize._resolved(pass_, node) if future is not None else None
             if resolved is not None and resolved.status == "ok":
                 continue
@@ -266,7 +266,7 @@ class Finalize:
         for node in graph.nodes:
             if node is graph._root or node._kind == "gather":
                 continue
-            future = pass_.futures.get(node)
+            future = pass_.future_for(node)
             resolved = Finalize._resolved(pass_, node) if future is not None else None
             if resolved is not None:
                 if resolved.status == "cancelled":

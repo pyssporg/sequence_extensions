@@ -230,13 +230,6 @@ def test_read_run_log_example(tmp_path):
     assert Path(result["log"]).exists()
 
 
-def test_summary_mode_log_example(tmp_path):
-    result = run_log.summary_mode_log(tmp_path / "summary", workers=1)
-    assert result["status"] == "ok"
-    assert result["summary_args"] == {"type": "list", "len": 20}
-    assert Path(result["log"]).exists()
-
-
 def test_disabled_log_example():
     result = run_log.disabled_log(workers=1)
     assert result["log"] is None

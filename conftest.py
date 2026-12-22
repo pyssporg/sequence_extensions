@@ -9,7 +9,6 @@ from markers import LEVEL_MARKERS, level_for
 def default_options():
     return {
         "max_workers": 16,
-        "summary": False,
         "fixed_clock": False,
         "retries": 0,
         "retry_delay_seconds": 0.0,

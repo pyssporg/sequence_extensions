@@ -56,6 +56,7 @@ def test_flow_nodes_do_not_store_layout():
 
 def test_pass_does_not_cache_node_call_args():
     pass_ = Pass(SimpleNamespace(), None, mode="run")
+    assert not hasattr(pass_, "futures")
     assert not hasattr(pass_, "node_call_args")
 
 
@@ -63,7 +64,7 @@ def test_pass_fallback_projects_raw_future_arguments(monkeypatch):
     future = RecursiveFuture(lambda x, y, *, scale=1: (x, y, scale), 2, 3, scale=4)
     node_state = _NodeState(_future=future, _future_process=False)
     pass_ = Pass(SimpleNamespace(), None, mode="run")
-    pass_.futures[node_state] = future
+    assert pass_.future_for(node_state) is future
     captured = {}
 
     def capture(_ctx, _node, **kwargs):

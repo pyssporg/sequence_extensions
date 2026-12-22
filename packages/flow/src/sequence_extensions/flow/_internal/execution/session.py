@@ -160,7 +160,6 @@ class RunSession(OperationSession):
         self.runlog = (
             RunLog(
                 Path(executor.log) / f"{self.run_id}.jsonl",
-                summary=bool(executor.summary),
                 fixed_clock=bool(executor.fixed_clock),
             )
             if executor.log is not None
@@ -190,7 +189,6 @@ class RunSession(OperationSession):
         ctx = self.ctx
         runlog = self.runlog
         cancel = self.cancel
-        summary = bool(self.executor.summary)
         started_clock = time.perf_counter()
         started = Records.utcnow()
         watcher_stop = threading.Event()
@@ -216,7 +214,6 @@ class RunSession(OperationSession):
                 version=PACKAGE_VERSION,
                 args=graph._root._call_args,
                 kwargs=graph._root._call_kwargs,
-                summary=summary,
             )
             if runlog is not None:
                 runlog.open()
@@ -277,7 +274,6 @@ class RunSession(OperationSession):
                 failed_nodes=failed_nodes,
                 result=result_value,
                 error=error,
-                summary=summary,
             )
             if runlog is not None:
                 try:

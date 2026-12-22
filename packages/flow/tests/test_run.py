@@ -65,7 +65,7 @@ def test_run_id_name_default_log_and_disabled_log(monkeypatch, tmp_path):
         FlowExecutor(log=123)
 
 
-def test_run_args_summary_and_concurrency(tmp_path):
+def test_run_args_and_large_result_stay_complete(tmp_path):
     case = tmp_path / "case.csv"
     case.write_text("value\n10\n")
 
@@ -84,9 +84,11 @@ def test_run_args_summary_and_concurrency(tmp_path):
     def bulky():
         return list(range(50))
 
-    with FlowExecutor(log=tmp_path / "sum", summary=True) as flow:
+    with FlowExecutor(log=tmp_path / "complete") as flow:
         flow.run(construct_node(flow, bulky))
-    assert _read_log(tmp_path / "sum")[-1]["result"] == {"type": "list", "len": 50}
+    records = _read_log(tmp_path / "complete")
+    assert records[-1]["result"] == list(range(50))
+    assert _node_records(records)[0]["result"] == list(range(50))
 
 
 def test_run_awaits_gathered_children(tmp_path):

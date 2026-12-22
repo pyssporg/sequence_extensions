@@ -17,8 +17,7 @@ from .outcome import ChildFailure, ChildResult
 
 
 class RecordBuffer:
-    def __init__(self, summary: bool):
-        self.summary = bool(summary)
+    def __init__(self):
         self.records: list[dict] = []
 
     def write(self, record: dict) -> None:
@@ -63,7 +62,7 @@ class ProcessChild:
         args = tuple(ChildResult.unwrap(arg) for arg in args)
         kwargs = {key: ChildResult.unwrap(value) for key, value in kwargs.items()}
         path = tuple(header["path"])
-        sink = RecordBuffer(header.get("summary", False))
+        sink = RecordBuffer()
         ctx = FlowContext(
             run_id=header["run_id"],
             node_name=header.get("run_name"),
@@ -104,7 +103,6 @@ class ProcessChild:
                 worker=threading.current_thread().name,
                 value=record_value,
                 error=record_error,
-                summary=header.get("summary", False),
             )
 
         try:

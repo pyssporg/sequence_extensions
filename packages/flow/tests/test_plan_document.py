@@ -271,6 +271,43 @@ def test_override_root_params_and_unknown_keys(tmp_path):
         assert flow.run(graph).result == 2
 
 
+def test_forwarded_parameter_identity_tracks_override_reset_and_invalidation():
+    forwarded = object()
+    other = object()
+    replacement = object()
+    use_forwarded = True
+
+    @node
+    def leaf(value):
+        return value
+
+    @node
+    def root(value):
+        return leaf(value if use_forwarded else forwarded)
+
+    with FlowExecutor(log=None) as flow:
+        graph = construct_node(flow, root, forwarded)
+        assert graph.find("leaf")._spec("value").settable is True
+
+        use_forwarded = False
+        flow.override(graph, None, params={"value": other})
+        assert flow.run(graph).result is forwarded
+        leaf_node = graph.find("leaf")
+        assert leaf_node._spec("value").read_only is True
+        with pytest.raises(ValueError, match="read-only"):
+            flow.override(graph, leaf_node, params={"value": replacement})
+
+        use_forwarded = True
+        flow.reset_overrides(graph, None)
+        assert flow.run(graph).result is forwarded
+        leaf_node = graph.find("leaf")
+        assert leaf_node._spec("value").settable is True
+        flow.override(graph, leaf_node, params={"value": replacement})
+        assert flow.run(graph).result is replacement
+        flow.reset_overrides(graph, leaf_node)
+        assert flow.run(graph).result is forwarded
+
+
 def test_plan_loaded_policy_and_override_precedence(tmp_path):
     @node(retries=0)
     def flaky():

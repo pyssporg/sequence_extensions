@@ -13,7 +13,6 @@ def test_executor_defaults():
     assert flow.max_workers == 16
     assert flow.process_workers is None
     assert flow.log == "runs"
-    assert flow.summary is False
     assert flow.fixed_clock is False
     assert flow.name is None
 
@@ -25,8 +24,6 @@ def test_executor_validation():
         FlowExecutor(process_workers=0)
     with pytest.raises(ValueError, match="log"):
         FlowExecutor(log=123)
-    with pytest.raises(ValueError, match="summary"):
-        FlowExecutor(summary="yes")
     with pytest.raises(ValueError, match="fixed_clock"):
         FlowExecutor(fixed_clock=1)
     with pytest.raises(ValueError, match="name"):

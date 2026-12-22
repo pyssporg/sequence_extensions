@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import gc
+import weakref
+from types import SimpleNamespace
+
 from packages.flow.tests._support import construct_node
 from sequence_extensions.flow import FlowExecutor, RunLog, gather, node
 from sequence_extensions.flow._internal.config.context import Context
-from sequence_extensions.flow._internal.execution.attempt import AttemptExecution
+from sequence_extensions.flow._internal.execution.attempt import AttemptExecution, AttemptState
 from sequence_extensions.flow._internal.occurrences import occurrence_of
 from sequence_extensions.futures import RecursiveFuture
 
@@ -20,6 +24,29 @@ def _process_root():
     return _process_leaf()
 
 
+def test_runtime_parameter_identities_do_not_retain_payload():
+    class Payload:
+        pass
+
+    payload = Payload()
+    payload_ref = weakref.ref(payload)
+    payload_id = id(payload)
+
+    @node
+    def leaf(value):
+        return None
+
+    node_state = SimpleNamespace(path=("leaf",), _function=leaf)
+    state = AttemptState(1, (payload,), {})
+    AttemptExecution.run_body(
+        None, node_state, state, (payload,), {}, process_worker=False
+    )
+    del payload, state
+    gc.collect()
+    assert payload_ref() is None
+    assert node_state._runtime_param_value_ids == {payload_id}
+
+
 def test_each_occurrence_owns_reused_persistent_future_and_identity():
     seen = []
 
@@ -27,7 +54,7 @@ def test_each_occurrence_owns_reused_persistent_future_and_identity():
     def leaf(x):
         ctx = Context.current_context()
         current = Context.current_node()
-        seen.append(ctx.pass_obj.futures[current] is current._future)
+        seen.append(ctx.pass_obj.future_for(current) is current._future)
         return x * 2
 
     @node

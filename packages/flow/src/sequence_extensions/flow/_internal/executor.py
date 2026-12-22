@@ -36,7 +36,6 @@ class FlowExecutor:
         max_workers=DEFAULT_MAX_WORKERS,
         process_workers=None,
         log=DEFAULT_LOG_DIR,
-        summary=False,
         fixed_clock=False,
         name=None,
     ):
@@ -52,7 +51,6 @@ class FlowExecutor:
             log = None
         if log is not None and not isinstance(log, (str, Path)):
             raise ValueError(f"log must be a directory path, None, or '', got {log!r}")
-        OptionChecks.check_bool(summary, "summary")
         OptionChecks.check_bool(fixed_clock, "fixed_clock")
         if name is not None:
             OptionChecks.check_str(name, "name")
@@ -60,7 +58,6 @@ class FlowExecutor:
         self.max_workers = max_workers
         self.process_workers = process_workers
         self.log = log
-        self.summary = summary
         self.fixed_clock = fixed_clock
         self.name = name
         self._owned_pool = None
@@ -190,8 +187,9 @@ class FlowExecutor:
         if decoded is not None:
             PlanBinding.prepare_plan(graph, nf, decoded, root._specs)
         NodeFuture.sync(root, force=True)
-        root._runtime_param_values = NodeResolver.runtime_args_map(
-            root, root_args, root_kwargs
+        root._runtime_param_value_ids = frozenset(
+            id(value)
+            for value in NodeResolver.runtime_args_map(root, root_args, root_kwargs).values()
         )
         if root.auto_resolve or expand:
             return self._expand_construct_root(

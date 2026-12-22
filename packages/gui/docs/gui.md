@@ -80,7 +80,7 @@ override semantics are owned by
 [how overrides reach the engine](/packages/gui/docs/breakdown/02-architecture/how-overrides-reach-the-engine.md)
 and [override an input for one node occurrence](/packages/flow/docs/breakdown/01-product/use-cases/planning/override-an-input-for-one-node-occurrence.md).
 
-Executor settings (`max_workers`, `summary`, `fixed_clock`, ...) belong to the
+Executor settings (`max_workers`, `fixed_clock`, ...) belong to the
 `FlowExecutor` in host code, not to the document; the log directory stays per
 run and is not part of the document either. Flow selection is external: the
 node list chooses the root node and is never written into the plan.

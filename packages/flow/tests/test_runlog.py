@@ -16,7 +16,6 @@ from sequence_extensions.flow._internal.recording.runlog import (
     RunLog,
     jsonable,
 )
-from sequence_extensions.flow._internal.recording.serialize import SUMMARY_CONTAINER_LIMIT
 
 
 # ---------------------------------------------------------------- #
@@ -96,30 +95,12 @@ def test_jsonable_non_string_dict_keys_become_strings():
     assert jsonable({1: "a"}) == {"1": "a"}
 
 
-# ---------------------------------------------------------------- #
-# jsonable: summary mode
-# ---------------------------------------------------------------- #
-def test_summary_long_list_becomes_count():
-    items = list(range(SUMMARY_CONTAINER_LIMIT + 1))
-    out = jsonable(items, summary=True)
-    assert out == {"type": "list", "len": len(items)}
-
-
-def test_summary_short_list_kept():
-    out = jsonable([1, 2], summary=True)
-    assert out == [1, 2]
-
-
-def test_summary_long_dict_becomes_count():
-    items = {f"k{i}": i for i in range(SUMMARY_CONTAINER_LIMIT + 1)}
-    assert jsonable(items, summary=True) == {"type": "dict", "len": len(items)}
-
-
-def test_summary_does_not_change_scalars_or_paths(tmp_path):
-    f = tmp_path / "f.bin"
-    f.write_bytes(b"z")
-    out = jsonable(f, summary=True)
-    assert out["sha256"] == hashlib.sha256(b"z").hexdigest()
+def test_jsonable_large_containers_stay_complete():
+    items = list(range(20))
+    mapping = {f"k{i}": i for i in items}
+    assert jsonable(items) == items
+    assert jsonable(mapping) == mapping
+    assert jsonable(set(items)) == items
 
 
 # ---------------------------------------------------------------- #

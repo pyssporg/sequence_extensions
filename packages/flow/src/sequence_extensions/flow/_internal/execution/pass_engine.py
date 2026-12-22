@@ -34,7 +34,6 @@ class Pass:
         self.graph = graph
         self.mode = mode
         ctx.pass_obj = self
-        self.futures = {}
         self.states = {}
         self.groups = {}
         self.dispatch_errors = {}
@@ -56,7 +55,6 @@ class Pass:
                 NodeFuture.sync(node, self.ctx, force=force)
             future = node._future
             node._active_pass = self
-            self.futures[node] = future
             return future
 
     def prepare_nodes(self, nodes, *, clear=False):
@@ -69,7 +67,7 @@ class Pass:
 
     def future_for(self, node):
         with self._lock:
-            return self.futures.get(node, node._future if node is not None else None)
+            return node._future if node is not None else None
 
     def run_node_body(self, node, args, kwargs):
         args, kwargs = AttemptExecution.unwrap_args(args, kwargs)

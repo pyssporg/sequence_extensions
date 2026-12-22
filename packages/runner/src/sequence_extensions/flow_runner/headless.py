@@ -338,8 +338,8 @@ class PlanRunner:
         exception escapes.
 
         ``executor_options`` are :class:`FlowExecutor` keywords (``max_workers``,
-        ``process_workers``, ``summary``, ``fixed_clock``, ``name``); ``log`` sets
-        the run-log directory when given, and a plan document never carries them.
+        ``process_workers``, ``fixed_clock``, ``name``); ``log`` sets the run-log
+        directory when given, and a plan document never carries them.
         """
         with PlanRunner.chdir(cwd):
             selected, node = PlanRunner.load_selected(source, flow_name)

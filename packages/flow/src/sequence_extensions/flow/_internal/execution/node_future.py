@@ -53,7 +53,6 @@ class NodeFuture:
             "node_fn": node._function,
             "run_id": "",
             "run_name": None,
-            "summary": False,
             "name": node.name,
             "path": list(node.path),
             "instance": node.instance,
@@ -74,7 +73,6 @@ class NodeFuture:
         if ctx is not None:
             header["run_id"] = ctx.run_id
             header["run_name"] = ctx.node_name
-            header["summary"] = bool(ctx.runlog is not None and ctx.runlog.summary)
         header["name"] = node.name
         header["path"] = list(node.path)
         header["instance"] = node.instance

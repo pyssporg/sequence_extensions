@@ -30,7 +30,7 @@ runtime validation come from futures `AttemptPolicy`; the flow policy rule table
 mutations sync the occurrence's persistent future through futures `override_policy`/`reset_policy` and `override`/`reset_input`/`override_arguments`/`reset_arguments`.
 
 There is no global configuration and no run-options object: executor keywords are `pool`, `max_workers`,
-`process_workers`, `log`, `summary`, `fixed_clock`, and `name`. Option values never enter records; `fixed_clock`
+`process_workers`, `log`, `fixed_clock`, and `name`. Option values never enter records; `fixed_clock`
 shapes the log.
 
 This node owns the layer's policy semantics and executor option surface, and excludes the futures library, which

@@ -7,7 +7,7 @@ import pickle
 import pytest
 
 from sequence_extensions.flow import node
-from sequence_extensions.flow._internal.execution import pickle as transport
+from sequence_extensions.flow._internal.execution import node as transport
 
 
 def test_register_alias_returns_none_when_function_module_is_absent():

@@ -51,11 +51,11 @@ class Records:
         return {"type": type(error).__qualname__, "message": str(error)}
 
     @staticmethod
-    def arguments_fields(args, kwargs, *, summary: bool) -> dict:
+    def arguments_fields(args, kwargs) -> dict:
         """The ``args`` / ``kwargs`` fields, converted under the log policy."""
         return {
-            "args": [Serialize.jsonable(a, summary=summary) for a in args],
-            "kwargs": {k: Serialize.jsonable(v, summary=summary) for k, v in kwargs.items()},
+            "args": [Serialize.jsonable(a) for a in args],
+            "kwargs": {k: Serialize.jsonable(v) for k, v in kwargs.items()},
         }
 
     @staticmethod
@@ -113,7 +113,7 @@ class Records:
         }
 
     @staticmethod
-    def run_start_record(*, run_id, node, attempt, started, version, args, kwargs, summary) -> dict:
+    def run_start_record(*, run_id, node, attempt, started, version, args, kwargs) -> dict:
         """The ``run_start`` bookend record."""
         return {
             "record": "run_start",
@@ -122,7 +122,7 @@ class Records:
             "attempt": attempt,
             "started": started,
             "version": version,
-            **Records.arguments_fields(args, kwargs, summary=summary),
+            **Records.arguments_fields(args, kwargs),
         }
 
     @staticmethod
@@ -135,7 +135,6 @@ class Records:
         failed_nodes=(),
         result=None,
         error=None,
-        summary=False,
     ) -> dict:
         """The ``run_end`` bookend record for an ok, error, or cancelled run."""
         record = {
@@ -148,7 +147,7 @@ class Records:
         if failed_nodes:
             record["failed_nodes"] = [list(path) for path in failed_nodes]
         if status == "ok":
-            record["result"] = Serialize.jsonable(result, summary=summary)
+            record["result"] = Serialize.jsonable(result)
         elif error is not None:
             record["error"] = Records.error_field(error)
         return record
@@ -173,7 +172,6 @@ class Records:
         policy=None,
         value=None,
         error=None,
-        summary=False,
     ) -> dict:
         """One executed attempt: ``status`` is ``ok``, ``error``, or ``timeout``.
 
@@ -192,14 +190,14 @@ class Records:
             "status": status,
             "dependencies": Records.dependency_fields(dependencies),
             "policy": policy,
-            **Records.arguments_fields(args, kwargs, summary=summary),
+            **Records.arguments_fields(args, kwargs),
             "start": started,
             "end": ended,
             "duration_ms": duration_ms,
             "worker": worker,
         }
         if status == "ok":
-            record["result"] = Serialize.jsonable(value, summary=summary)
+            record["result"] = Serialize.jsonable(value)
         elif error is not None:
             record["error"] = Records.error_field(error)
         return record

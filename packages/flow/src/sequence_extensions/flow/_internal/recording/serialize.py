@@ -19,9 +19,6 @@ from typing import Any
 
 from sequence_extensions.futures import RecursiveFuture
 
-#: Containers longer than this are replaced by a count in summary mode.
-SUMMARY_CONTAINER_LIMIT = 8
-
 #: Recursion guard for ``jsonable``.  A deeper container is described by a
 #: marker instead of exhausting the stack.
 MAX_JSON_DEPTH = 200
@@ -53,7 +50,7 @@ class Serialize:
         return digest.hexdigest()
 
     @staticmethod
-    def stable_set_items(value, *, summary: bool) -> list:
+    def stable_set_items(value) -> list:
         """Deterministic order for a set's JSONable items.
 
         Homogeneous, orderable sets keep their natural sorted order.  Mixed or
@@ -62,9 +59,9 @@ class Serialize:
         independent).
         """
         try:
-            return [Serialize.jsonable(item, summary=summary) for item in sorted(value)]
+            return [Serialize.jsonable(item) for item in sorted(value)]
         except TypeError:
-            items = [Serialize.jsonable(item, summary=summary) for item in value]
+            items = [Serialize.jsonable(item) for item in value]
             items.sort(key=lambda item: (type(item).__name__, Serialize.canon(item)))
             return items
 
@@ -90,7 +87,7 @@ class Serialize:
         return candidate
 
     @staticmethod
-    def jsonable(value: Any, *, summary: bool = False, seen=None, _depth: int = 0) -> Any:
+    def jsonable(value: Any, *, seen=None, _depth: int = 0) -> Any:
         """Convert a value to a JSON-serializable structure.
 
         * primitives pass through unchanged; non-finite floats become
@@ -107,10 +104,6 @@ class Serialize:
           "depth_exceeded": true}``
         * anything else JSON does not know -> ``str(value)`` (an unprintable
           object is described, never allowed to break the log)
-
-        In ``summary`` mode, containers longer than
-        ``SUMMARY_CONTAINER_LIMIT`` items are replaced by
-        ``{"type": ..., "len": ...}`` — item counts, not items.
         """
         if value is None or isinstance(value, (str, int, bool)):
             return value
@@ -137,22 +130,16 @@ class Serialize:
             seen.add(marker)
             try:
                 if isinstance(value, (list, tuple)):
-                    if summary and len(value) > SUMMARY_CONTAINER_LIMIT:
-                        return {"type": type(value).__name__, "len": len(value)}
                     return [
-                        Serialize.jsonable(item, summary=summary, seen=seen, _depth=_depth + 1)
+                        Serialize.jsonable(item, seen=seen, _depth=_depth + 1)
                         for item in value
                     ]
                 if isinstance(value, (set, frozenset)):
-                    if summary and len(value) > SUMMARY_CONTAINER_LIMIT:
-                        return {"type": type(value).__name__, "len": len(value)}
-                    return Serialize.stable_set_items(value, summary=summary)
-                if summary and len(value) > SUMMARY_CONTAINER_LIMIT:
-                    return {"type": "dict", "len": len(value)}
+                    return Serialize.stable_set_items(value)
                 out = {}
                 for key, item in value.items():
                     out[Serialize.dict_key(key, out)] = Serialize.jsonable(
-                        item, summary=summary, seen=seen, _depth=_depth + 1
+                        item, seen=seen, _depth=_depth + 1
                     )
                 return out
             finally:

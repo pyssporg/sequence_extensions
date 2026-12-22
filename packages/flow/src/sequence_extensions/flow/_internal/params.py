@@ -69,7 +69,7 @@ class Params:
         node = Context.current_node()
         if node is None:
             return set()
-        return {id(value) for value in getattr(node, "_runtime_param_values", {}).values()}
+        return set(getattr(node, "_runtime_param_value_ids", ()))
 
     @staticmethod
     def build_param_specs(nf, args, kwargs):

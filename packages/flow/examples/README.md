@@ -64,7 +64,6 @@ needs a network, simulator, or service.
 7. **`run_log.py` — reading the executed truth.** `fixed_clock_logs()` runs the
    same flow twice with `fixed_clock=True` and checks byte-identical logs;
    `read_run_log()` shows `RunLog.records`, `filter`, and `summarize`;
-   `summary_mode_log()` shows `summary=True` container counts;
    `disabled_log()` shows `log=None`.
 8. **`process_nodes.py` — process-backed attempts.**
    `process_workers_example()` uses `FlowExecutor(process_workers=N)` and

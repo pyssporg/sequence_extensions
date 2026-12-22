@@ -246,7 +246,7 @@ def test_skipped_node_has_no_policy_or_payload(tmp_path):
     assert not any("downstream" in sidecar.name for sidecar in sidecars)
 
 
-def test_summary_sidecar_uses_projected_log_values(tmp_path):
+def test_sidecar_uses_complete_log_values(tmp_path):
     @node(save_payloads=True)
     def bulky(items):
         return list(range(20))
@@ -255,16 +255,16 @@ def test_summary_sidecar_uses_projected_log_values(tmp_path):
     def root():
         return bulky(list(range(20)))
 
-    with FlowExecutor(log=tmp_path, summary=True) as flow:
+    with FlowExecutor(log=tmp_path) as flow:
         run = flow.run(construct_node(flow, root))
     record = next(record for record in _node_records(run.log) if record["node"] == "bulky")
-    assert record["args"] == [{"type": "list", "len": 20}]
-    assert record["result"] == {"type": "list", "len": 20}
+    assert record["args"] == [list(range(20))]
+    assert record["result"] == list(range(20))
     payload = json.loads(_sidecar(run.log, record).read_text(encoding="utf-8"))
     assert payload == {
-        "args": [{"type": "list", "len": 20}],
+        "args": [list(range(20))],
         "kwargs": {},
-        "result": {"type": "list", "len": 20},
+        "result": list(range(20)),
     }
 
 

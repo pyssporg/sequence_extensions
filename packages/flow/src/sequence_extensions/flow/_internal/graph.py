@@ -135,7 +135,7 @@ class FlowNode:
         self._override_policy = {}
         self._parent_attempt = None
         self._construct_return_refs = ()
-        self._runtime_param_values = {}
+        self._runtime_param_value_ids = frozenset()
         self._gather_template = None
         self._gather_deps = []
         self._future = None

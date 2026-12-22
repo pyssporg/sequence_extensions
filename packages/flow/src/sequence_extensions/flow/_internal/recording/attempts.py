@@ -29,7 +29,6 @@ class AttemptRecording:
         worker,
         value=None,
         error=None,
-        summary=False,
     ):
         return Records.node_record(
             run_id=run_id,
@@ -55,5 +54,4 @@ class AttemptRecording:
             worker=worker,
             value=value,
             error=error,
-            summary=summary,
         )
