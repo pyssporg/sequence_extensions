@@ -212,9 +212,9 @@ and occurrence parameters, and `buildGraphView` reads `edges` plus `returned`.
 `applyPlan` preserves `state.selectedKey` when that occurrence still exists and
 falls back to the real root otherwise. Root and child occurrences share
 parameter, policy, `auto_resolve`, stale-traversal, and run-log behavior.
-Explicit **Resolve node** or left-button double-click targets that identity
-without preliminary auto expansion, updates the same enlarged plan, and replaces
-`state.inspection` with root-inclusive snapshots. The overlay derives provisional
+Left-button double-click or Enter on a focused root or child targets that
+identity without preliminary auto expansion, updates the same enlarged plan, and
+replaces `state.inspection` with root-inclusive snapshots. The overlay derives provisional
 resolved, unresolved, resolving, and stale states outside `flow-plan/4`.
 Transitive downstream edits invalidate resolved values while unrelated and
 upstream values stay current. Run records map only by exact `node`/`path`/

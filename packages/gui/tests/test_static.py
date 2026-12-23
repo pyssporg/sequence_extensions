@@ -409,28 +409,39 @@ check(errors === 0, "stale explicit import displayed an error");
     assert proc.returncode == 0, f"artifact generation test failed:\n{proc.stderr}"
 
 
-def test_resolve_ui_controls_and_target_identity(tmp_path: Path) -> None:
+def test_resolve_double_click_and_target_identity(tmp_path: Path) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
     html = read("index.html")
     source = read("app.js")
 
-    assert 'id="resolve-node"' in html
-    assert 'id="resolve-node" class="small" disabled' in html
-    assert "Resolve node" in html
-    assert 'resolveNode: $("resolve-node")' in source
+    assert 'id="resolve-node"' not in html
+    assert "Resolve node" not in html
+    assert "Double-click a node to resolve it." in html
+    assert 'resolveNode: $("resolve-node")' not in source
     assert "state.resolving = false" in source
     assert "function selectedPlanNode" in source
-    assert "function syncResolveButton" in source
+    assert "function syncResolveButton" not in source
     assert "function resolveNodeByKey" in source
     assert "function resolveSelectedNode" in source
     assert "function handleResolveResult" in source
     assert "onResolve: resolveNodeByKey" in source
-    assert 'ui.resolveNode.addEventListener("click", resolveSelectedNode)' in source
+    assert 'ui.resolveNode.addEventListener("click", resolveSelectedNode)' not in source
     graph_source = read("graph.js")
-    assert 'group.addEventListener("dblclick"' in graph_source
-    assert "options.onResolve(key)" in graph_source
+    assert 'svg.addEventListener("dblclick"' in graph_source
+    assert 'group.addEventListener("dblclick"' not in graph_source
+    assert 'group.addEventListener("keydown"' in graph_source
+    assert 'event.key === "Enter" && typeof options.onResolve === "function"' in graph_source
+    assert (
+        'if (key !== null && typeof options.onResolve === "function") options.onResolve(key);'
+        in graph_source
+    )
+    assert "!isRoot && typeof options.onResolve" not in graph_source
+    assert (
+        "root. Select to edit flow parameters; double-click or press Enter to resolve."
+        in graph_source
+    )
     assert "function buildAutoResolveToggle" in source
     toggle = function_body(source, "buildAutoResolveToggle")
     assert 'input.type = "checkbox"' in toggle
@@ -446,7 +457,6 @@ def test_resolve_ui_controls_and_target_identity(tmp_path: Path) -> None:
     assert re.search(r"\binstance:\s*node\.instance\s*\?\?\s*1", resolve)
     assert "syncControls()" in function_body(source, "clearPlan")
     assert "clearPlan()" in function_body(source, "resetForRoot")
-    assert "syncResolveButton()" in function_body(source, "renderNodeEditor")
     assert "syncControls()" in function_body(source, "renderCurrentPlan")
 
     plan_uri = (STATIC / "plan.js").as_uri()
@@ -519,6 +529,200 @@ check(received && received.ok === true, "resolve result not handled");
     )
     proc = subprocess.run([node, str(script)], capture_output=True, text=True)
     assert proc.returncode == 0, f"resolve target identity test failed:\n{proc.stderr}"
+
+
+def test_graph_double_click_event_dispatch_and_pointer_capture(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    (tmp_path / "plan.js").write_text(read("plan.js"), encoding="utf-8")
+    module = tmp_path / "graph.mjs"
+    module.write_text(read("graph.js"), encoding="utf-8")
+    script = tmp_path / "graph_events.mjs"
+    script.write_text(
+        f"import {{ renderGraph }} from {module.as_uri()!r};\n"
+        f"import {{ nodeKey }} from {(tmp_path / 'plan.js').as_uri()!r};\n"
+        r"""
+function check(value, message) {
+  if (!value) throw new Error(message);
+}
+
+class FakeElement {
+  constructor(name) {
+    this.name = name;
+    this.attributes = new Map();
+    this.children = [];
+    this.parentNode = null;
+    this.listeners = new Map();
+    this.classes = new Set();
+    this.textContent = "";
+    this.classList = {
+      add: (...names) => names.forEach((name) => this.classes.add(name)),
+      remove: (...names) => names.forEach((name) => this.classes.delete(name)),
+    };
+  }
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value));
+    if (name === "class") this.classes = new Set(String(value).split(/\s+/).filter(Boolean));
+  }
+  getAttribute(name) {
+    return this.attributes.has(name) ? this.attributes.get(name) : null;
+  }
+  append(child) {
+    child.parentNode = this;
+    this.children.push(child);
+  }
+  removeChild(child) {
+    this.children.splice(this.children.indexOf(child), 1);
+    child.parentNode = null;
+    return child;
+  }
+  get firstChild() {
+    return this.children[0] ?? null;
+  }
+  addEventListener(type, listener) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(listener);
+  }
+  removeEventListener(type, listener) {
+    const listeners = this.listeners.get(type) ?? [];
+    this.listeners.set(type, listeners.filter((entry) => entry !== listener));
+  }
+  closest(selector) {
+    check(selector === ".graph-node", "unexpected selector");
+    for (let current = this; current; current = current.parentNode) {
+      if (current.classes.has("graph-node")) return current;
+    }
+    return null;
+  }
+  getBoundingClientRect() {
+    return { width: 900, height: 600, left: 0, top: 0 };
+  }
+  setPointerCapture(pointerId) {
+    this.capturedPointer = pointerId;
+  }
+  releasePointerCapture(pointerId) {
+    if (this.capturedPointer === pointerId) this.capturedPointer = null;
+  }
+}
+
+globalThis.document = {
+  createElementNS(namespace, name) {
+    return new FakeElement(name);
+  },
+};
+const svg = new FakeElement("svg");
+function dispatch(target, type, init = {}) {
+  const event = {
+    type,
+    target,
+    bubbles: true,
+    button: 0,
+    pointerId: 7,
+    clientX: 0,
+    clientY: 0,
+    ...init,
+    defaultPrevented: false,
+  };
+  event.preventDefault = () => { event.defaultPrevented = true; };
+  for (let current = target; current; current = current.parentNode) {
+    for (const listener of [...(current.listeners.get(type) ?? [])]) listener(event);
+    if (!event.bubbles) break;
+  }
+  return event;
+}
+function pointer(target, type, init = {}) {
+  const pointerId = init.pointerId ?? 7;
+  const captured = type !== "pointerdown" && svg.capturedPointer === pointerId;
+  return dispatch(captured ? svg : target, type, init);
+}
+function click(group) {
+  pointer(group, "pointerdown");
+  return pointer(group, "pointerup");
+}
+function doubleClick(group, retargeted = true) {
+  click(group);
+  const secondPointerUp = click(group);
+  return dispatch(retargeted ? secondPointerUp.target : group, "dblclick");
+}
+function graphGroup(id) {
+  const pending = [svg];
+  while (pending.length) {
+    const current = pending.shift();
+    if (current.getAttribute("data-node-id") === String(id)) return current;
+    pending.push(...current.children);
+  }
+  throw new Error(`missing graph node ${id}`);
+}
+
+const plan = {
+  root: { id: 0, name: "root", path: ["root"], instance: 1 },
+  parameters: [],
+  nodes: [{ id: 1, name: "child", path: ["root", "child"], instance: 1 }],
+  edges: [],
+  returned: [],
+  overrides: [],
+};
+const selected = [];
+const resolved = [];
+renderGraph(svg, plan, {
+  onSelect: (key) => selected.push(key),
+  onResolve: (key) => resolved.push(key),
+});
+const root = graphGroup(0);
+const child = graphGroup(1);
+const rootKey = root.getAttribute("data-node-key");
+const childKey = child.getAttribute("data-node-key");
+check(rootKey === nodeKey(plan.root), "root occurrence key changed");
+check(childKey === nodeKey(plan.nodes[0]), "child occurrence key changed");
+
+click(child);
+check(selected.length === 1 && selected[0] === childKey, "single click did not select child");
+check(resolved.length === 0, "single click resolved a node");
+
+let doubleClickEvent = doubleClick(root);
+check(doubleClickEvent.target === svg, "root dblclick was not retargeted to capturing SVG");
+check(resolved.length === 1 && resolved[0] === rootKey,
+  "retargeted root dblclick did not resolve once");
+check(doubleClickEvent.defaultPrevented, "root dblclick default was not prevented");
+
+doubleClickEvent = doubleClick(child);
+check(doubleClickEvent.target === svg, "child dblclick was not retargeted to capturing SVG");
+check(resolved.length === 2 && resolved[1] === childKey,
+  "retargeted child dblclick did not resolve once");
+
+doubleClick(child, false);
+check(resolved.length === 3 && resolved[2] === childKey,
+  "bubbled child dblclick resolved zero or multiple times");
+dispatch(child, "dblclick", { button: 1 });
+check(resolved.length === 3, "non-left dblclick resolved a node");
+
+dispatch(child, "keydown", { key: "Enter" });
+check(resolved.length === 4 && resolved[3] === childKey, "Enter resolution changed");
+const selectedBeforeSpace = selected.length;
+dispatch(root, "keydown", { key: " " });
+check(selected.length === selectedBeforeSpace + 1 && selected.at(-1) === rootKey,
+  "Space selection changed");
+check(resolved.length === 4, "Space resolved a node");
+
+const selectedBeforeDrag = selected.length;
+pointer(child, "pointerdown");
+pointer(child, "pointermove", { clientX: 20 });
+const dragPointerUp = pointer(child, "pointerup");
+dispatch(dragPointerUp.target, "dblclick");
+check(selected.length === selectedBeforeDrag, "drag selected a node");
+check(resolved.length === 4, "drag resolved a node");
+
+doubleClick(root);
+const resolvedBeforeBlank = resolved.length;
+click(svg);
+dispatch(svg, "dblclick");
+check(resolved.length === resolvedBeforeBlank, "blank dblclick reused stale node");
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, f"graph event dispatch test failed:\n{proc.stderr}"
 
 
 def test_resolve_merges_snapshots_and_preserves_selection(tmp_path: Path) -> None:
@@ -868,7 +1072,6 @@ def test_synchronized_plan_controller_and_request_races(tmp_path: Path) -> None:
     for name, args in (
         ("selectedPlanNode", ""),
         ("planHasKey", "plan, key"),
-        ("syncResolveButton", ""),
         ("runActive", ""),
         ("syncControls", ""),
         ("buildPayload", "document = undefined"),
@@ -920,7 +1123,7 @@ const state = {
 const ui = {
   planStatus: { textContent: "select a flow" },
   execute: { disabled: true },
-  exportPlan: { disabled: true }, resolveNode: { disabled: true, textContent: "" },
+  exportPlan: { disabled: true },
   cancel: {
     disabled: false,
     classList: {
@@ -1120,7 +1323,6 @@ check(ui.execute.disabled === false && ui.exportPlan.disabled === false,
   "current sync did not re-enable controls");
 
 selectNode(nodeKey(child));
-check(ui.resolveNode.disabled === false, "current graph node cannot be resolved");
 const oldNodes = state.plan.nodes;
 state.plan.parameters[0].value = 5;
 scheduleEvaluate();

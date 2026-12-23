@@ -52,7 +52,6 @@ const ui = {
   execute: $("execute"),
   cancel: $("cancel"),
   selectedNode: $("selected-node"),
-  resolveNode: $("resolve-node"),
   nodeEditor: $("node-editor"),
   jobStatus: $("job-status"),
   runHistory: $("run-history"),
@@ -665,22 +664,12 @@ function planHasKey(plan, key) {
   return planOccurrences(plan).some((node) => nodeKey(node) === key);
 }
 
-function syncResolveButton() {
-  const node = selectedPlanNode();
-  const enabled = Boolean(
-    state.plan && !state.draft && !state.planning && !state.resolving && node,
-  );
-  ui.resolveNode.disabled = !enabled;
-  ui.resolveNode.textContent = state.resolving ? "Resolving…" : "Resolve node";
-}
-
 function syncControls() {
   const hasPlan = Boolean(state.plan);
   const busy = state.planning || state.resolving;
   const active = runActive();
   ui.execute.disabled = !hasPlan || state.draft || busy || active;
   ui.exportPlan.disabled = !hasPlan || state.draft || busy;
-  syncResolveButton();
 }
 
 function renderGraphOnly() {
@@ -1328,7 +1317,6 @@ function buildAutoResolveToggle(node) {
 
 function renderNodeEditor() {
   ui.nodeEditor.replaceChildren();
-  syncResolveButton();
   if (!state.plan) {
     if (!state.rootInputs) {
       ui.selectedNode.textContent = "none";
@@ -1910,7 +1898,6 @@ ui.projectRoot.addEventListener("keydown", (event) => {
     switchRoot();
   }
 });
-ui.resolveNode.addEventListener("click", resolveSelectedNode);
 ui.execute.addEventListener("click", execute);
 ui.cancel.addEventListener("click", cancelRun);
 ui.fitGraph.addEventListener("click", () => fitGraph(ui.graph));

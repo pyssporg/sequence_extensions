@@ -39,12 +39,12 @@ Discovery imports the module and lists its node cards, including each docstring
 summary, remaining description, and signature. Selecting a card uses discovery
 parameters only until the first valid v4 plan returns. An `auto_resolve=false`
 root starts root-only with zero child node bodies. Enable root `auto_resolve` or
-explicitly Resolve the real root to expand exploration. Complete v4
-structure remains visible while root edits and imports synchronize.
+double-click the real root to expand exploration. Complete v4 structure remains
+visible while root edits and imports synchronize.
 
 The sample's root `simulations` parameter controls its branch count. Root-input
 edits debounce into one latest-value synchronization and leave the current graph
-inspectable. **Execute**, **Export plan**, and **Resolve node** wait for current
+inspectable. **Execute**, **Export plan**, and resolution wait for current
 successful synchronization. Required root inputs name the missing values and
 pause synchronization until the user supplies them. Use **Export plan** after
 synchronization to download the current document as `plan.json`. An unmodified
@@ -67,10 +67,10 @@ still select flows when clicked in the project tree; the text API remains
 read-only.
 
 The sample also contains the `inspect_pipeline` flow for selective resolution.
-Select `inspect_pipeline` and explicitly Resolve its real root to expose
-`expand_branches`. Select `expand_branches` and press **Resolve node** (or double-click it
-with the left button) to expand the branch graph. Select a child node and resolve
-it to update the same graph with its provisional resolved value. Editing an
+Select `inspect_pipeline` and double-click its real root to expose
+`expand_branches`. Double-click `expand_branches` with the left button to expand
+the branch graph. Double-click a child node to update the same graph with its
+provisional resolved value. Editing an
 occurrence marks it and every transitive downstream resolution stale while
 preserving unrelated and upstream resolved values. Resolve can execute the
 selected node and its dependencies and can write artifacts, but writes no run
@@ -115,14 +115,14 @@ Per-node policy edits upsert partial policy in exact-identity `overrides`
 entries; cached `plan.nodes[].policy` changes only the view. The complete
 document passes through `lazy_root(..., plan=...)` and `construct(handle,
 plan=...)`, and current code decides code-wins during synchronization. The
-**Resolve node** button (`#resolve-node`) is enabled for a selected non-root
-plan node once a complete plan has been built, and double-clicking a graph node
-with the left button resolves it directly; both post the selected target identity
-`{name, path, instance}` to `/api/resolve`, expand the node's inner work, update
-the same plan view, preserve the active occurrence when it still exists, and
-show provisional resolved, unresolved, resolving, or stale details through a
+Once a complete plan has been built, double-clicking any root or child graph
+node with the left button resolves it directly. Pressing Enter on a focused node
+does the same; Space selects it without resolving. These gestures post the target
+identity `{name, path, instance}` to `/api/resolve`, expand the node's inner work,
+update the same plan view, preserve the active occurrence when it still exists,
+and show provisional resolved, unresolved, resolving, or stale details through a
 separate inspection overlay. The node editor's `auto_resolve` checkbox upserts
-that exact occurrence in `overrides`; planning and **Resolve** apply the flag
+that exact occurrence in `overrides`; planning and resolution apply the flag
 after current-code synchronization. Resolution is not side-effect-free: it can execute dependencies and
 node work and can write artifacts, but writes no run log. Only **Execute** writes
 one. The

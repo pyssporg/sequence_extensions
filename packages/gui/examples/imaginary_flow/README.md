@@ -61,7 +61,7 @@ unambiguous. GUI job metadata and run logs live separately under
    exposes `prepare_data`, two `simulate` → `postprocess` branches, and `gather`.
    The flag is an authoritative root override in `overrides`; cached structure is
    only saved exploration. Alternatively, enable that override on the fresh root
-   or explicitly Resolve it.
+   or double-click it.
 3. Select the root to edit root inputs. Set `out_dir` to `_out_demo`. Change
    `simulations` to rebuild the graph with that many branches; wait for the
    debounced synchronization. Set it back to `2` for the default result.
@@ -113,20 +113,20 @@ counter. Import `plan.json` or disable the checkbox to restore normal execution.
 ## Guided journey 2: selective inspection
 
 1. Select `inspect_pipeline`. Set root `out_dir` to a fresh `_out_inspection` and
-   wait for synchronization. The plan starts root-only. Select the real root and
-   click **Resolve node** to expose `expand_branches` without preliminary auto
-   expansion. Composite Resolve leaves returned work pending; a later leaf
-   Resolve executes only its required tasks.
-2. Select `expand_branches` and click **Resolve node** (or double-click it). The
-   same plan expands to seven nodes: the expander, `prepare_data`, two `simulate`,
-   two `postprocess`, and `gather`. The inspection overlay distinguishes
-   provisional resolved, unresolved, resolving, and stale occurrences without
-    adding those values to `flow-plan/4`. This expansion executes none of those
-   implementation stages, creates no `out_dir`, and writes no run log.
+   wait for synchronization. The plan starts root-only. Double-click the real
+   root to expose `expand_branches` without preliminary auto expansion. Composite
+   Resolve leaves returned work pending; a later leaf Resolve executes only its
+   required tasks.
+2. Double-click `expand_branches`. The same plan expands to seven nodes: the
+   expander, `prepare_data`, two `simulate`, two `postprocess`, and `gather`. The
+   inspection overlay distinguishes provisional resolved, unresolved, resolving,
+   and stale occurrences without adding those values to `flow-plan/4`. This
+   expansion executes none of those implementation stages, creates no `out_dir`,
+   and writes no run log.
 3. Select `simulate #1`, set `gain` to `0.5`, leave `force_failure` disabled, and
-   click **Resolve node**. Resolution first executes its `prepare_data`
-   dependency, then only this simulation occurrence. The editor shows a
-   provisional path ending in `simulation_0/simulation.json`.
+   double-click it. Resolution first executes its `prepare_data` dependency, then
+   only this simulation occurrence. The editor shows a provisional path ending
+   in `simulation_0/simulation.json`.
 4. Inspect the filesystem: `_out_inspection/prepared.json` and
    `_out_inspection/simulation_0/simulation.json` exist, and the model's `gain`
    is `0.5`. `simulation_1` does not exist. No `report.json` exists because no

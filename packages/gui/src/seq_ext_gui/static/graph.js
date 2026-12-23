@@ -263,8 +263,8 @@ export function renderGraph(svg, plan, options = {}) {
       tabindex: "0",
       role: "button",
       "aria-label": isRoot
-        ? `${name}, instance ${instance}, root. Select to edit flow parameters.`
-        : `${name}, instance ${instance}, ${kind}. Select to edit parameters; double-click to resolve.`,
+        ? `${name}, instance ${instance}, root. Select to edit flow parameters; double-click or press Enter to resolve.`
+        : `${name}, instance ${instance}, ${kind}. Select to edit parameters; double-click or press Enter to resolve.`,
     });
     group.append(el("rect", { class: "node-box", width: NODE_W, height: NODE_H, rx: 8, ry: 8 }));
 
@@ -301,12 +301,11 @@ export function renderGraph(svg, plan, options = {}) {
     group.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      if (typeof options.onSelect === "function") options.onSelect(key);
-    });
-
-    group.addEventListener("dblclick", (event) => {
-      event.preventDefault();
-      if (!isRoot && typeof options.onResolve === "function") options.onResolve(key);
+      if (event.key === "Enter" && typeof options.onResolve === "function") {
+        options.onResolve(key);
+      } else if (typeof options.onSelect === "function") {
+        options.onSelect(key);
+      }
     });
 
     viewport.append(group);
@@ -330,8 +329,10 @@ export function renderGraph(svg, plan, options = {}) {
   fit();
 
   let drag = null;
+  let clickedNode = null;
   const onPointerDown = (event) => {
     if (event.button !== 0) return;
+    clickedNode = null;
     const pressNode = event.target?.closest?.(".graph-node") ?? null;
     drag = {
       pointerId: event.pointerId,
@@ -368,6 +369,7 @@ export function renderGraph(svg, plan, options = {}) {
     }
     drag = null;
     svg.classList.remove("panning");
+    clickedNode = !moved ? pressNode : null;
     // Select on pointerup rather than click: pointer capture can retarget click,
     // and this keeps a real pan from selecting the node it started on.
     if (!moved && pressNode && typeof options.onSelect === "function") {
@@ -378,6 +380,16 @@ export function renderGraph(svg, plan, options = {}) {
   const onPointerCancel = () => {
     drag = null;
     svg.classList.remove("panning");
+  };
+  const onDblClick = (event) => {
+    if (event.button !== 0) return;
+    // Pointer capture can retarget dblclick to the SVG instead of the node.
+    const targetNode = event.target?.closest?.(".graph-node") ?? null;
+    const node = targetNode ?? clickedNode;
+    if (!node || node !== clickedNode) return;
+    event.preventDefault();
+    const key = node.getAttribute("data-node-key");
+    if (key !== null && typeof options.onResolve === "function") options.onResolve(key);
   };
   const onWheel = (event) => {
     event.preventDefault();
@@ -395,6 +407,7 @@ export function renderGraph(svg, plan, options = {}) {
   svg.addEventListener("pointermove", onPointerMove);
   svg.addEventListener("pointerup", onPointerUp);
   svg.addEventListener("pointercancel", onPointerCancel);
+  svg.addEventListener("dblclick", onDblClick);
   svg.addEventListener("wheel", onWheel, { passive: false });
 
   state.dispose = () => {
@@ -402,6 +415,7 @@ export function renderGraph(svg, plan, options = {}) {
     svg.removeEventListener("pointermove", onPointerMove);
     svg.removeEventListener("pointerup", onPointerUp);
     svg.removeEventListener("pointercancel", onPointerCancel);
+    svg.removeEventListener("dblclick", onDblClick);
     svg.removeEventListener("wheel", onWheel);
   };
 }

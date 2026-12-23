@@ -25,17 +25,17 @@ Pick `flows.py` to import the module and discover its node cards. Selecting
 `pipeline` starts from transient discovery inputs and restores a real v4 root
 through `/api/evaluate`. An `auto_resolve=false` root starts root-only with zero
 child bodies, artifacts, provisional values, or run log. Enable root
-`auto_resolve` or explicitly Resolve the real root to expand exploration.
+`auto_resolve` or double-click the real root to expand exploration.
 Importing `plan.json` selects its real root and automatically synchronizes its
 values. Strict display restore stays saved and unvalidated; synchronized results
 are marked `plan_synchronized`. Root-input edits update authoritative parameters;
 other parameter, policy, and `auto_resolve` edits upsert exact-identity overrides
 while cached `read_only`, `reason`, and effective values remain display-only.
-**Execute**, **Export plan**, and **Resolve node** wait for current
-synchronization. Selecting an existing graph occurrence only selects it. The
-sample also ships `inspect_pipeline`: select its card and explicitly Resolve
-its real root to explore `expand_branches`, then select **Resolve node** or
-double-click an occurrence to update the same plan and inspection overlay.
+**Execute**, **Export plan**, and resolution wait for current synchronization.
+Selecting an existing graph occurrence only selects it. The sample also ships
+`inspect_pipeline`: select its card and double-click its real root to explore
+`expand_branches`, then double-click an occurrence to update the same plan and
+inspection overlay.
 Resolution can execute dependencies and write artifacts, but writes no run log.
 The editor shows provisional resolved, unresolved, resolving, and stale states
 outside `flow-plan/4`. Execute completion applies the post-execution plan and
