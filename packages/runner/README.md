@@ -1,11 +1,6 @@
 # flow_runner — headless API and CLI
 
-The headless way to drive the [flow engine](../flow/README.md) from outside
-Python: run a `flow-plan/3` plan against a module and return a `HeadlessRun`,
-resolve a selected node occurrence or the `auto_resolve` frontier into a
-`HeadlessInspection` without a run log, list a module's nodes, or embed the
-headless API in a host program. It consumes
-the `flow-plan/3` document and does not re-implement the engine.
+The headless way to drive the [flow engine](../flow/README.md): restore and freshly execute a `flow-plan/4` override-and-exploration plan into a `HeadlessRun`, resolve a selected occurrence or the `auto_resolve` frontier into a `HeadlessInspection` without a run log, list a module's nodes, or embed the API in a host program. Older plan markers fail explicitly. The runner does not re-implement the engine.
 
 - Import path: `sequence_extensions.flow_runner`; entry point `flow-runner`.
 - Code: [`src/sequence_extensions/flow_runner/`](src/sequence_extensions/flow_runner/).
@@ -37,17 +32,17 @@ The same example also demonstrates the headless API from the workspace root:
 `examples/cli.py` parses arguments, defaults paths under the gitignored `_out/`
 beside the example, prints the summary, and dispatches to the small functions
 in `examples/flow_runner/headless_demo.py`, which take explicit project, plan,
-and log paths and return plain dictionaries. The run loads the module, selects
-`campaign`, gates `plan.json`, runs `plan_only` and a real run, and projects
-`HeadlessRun.to_dict()`. Use `--project-dir`, `--plan`, and `--log-dir` to
-override the defaults. Expected output and the scratch layout are in
+and log paths and return plain dictionaries. The example restores unvalidated
+saved exploration with `expand_auto=False`, then synchronizes current code for a
+separate fresh Execute call. The returned plan is the synchronized
+post-execution view, projected with `HeadlessRun.to_dict()`. Use `--project-dir`, `--plan`, and `--log-dir` to
+override the defaults. Expected output and scratch layout are in
 [`examples/README.md`](examples/README.md).
 
 ## Boundaries
 
-`flow-plan/3` is the one document that crosses the runner's border: the runner
-reads it, checks its schema, and runs it. Its shape is owned by the engine in
-[flow-plan/3 is the graph contract](/packages/flow/docs/breakdown/02-architecture/flow-plan-3-is-the-wire-contract.md).
+`flow-plan/4` is the only document crossing the runner's border. Its shape and current-only behavior are owned by the engine in
+[flow-plan/4 is the graph contract](/packages/flow/docs/breakdown/02-architecture/flow-plan-4-is-the-wire-contract.md).
 
 ## Breakdown
 

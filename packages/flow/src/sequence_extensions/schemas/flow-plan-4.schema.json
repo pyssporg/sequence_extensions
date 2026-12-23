@@ -1,0 +1,333 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/pyssporg/sequence_extensions/schemas/flow-plan-4.schema.json",
+  "title": "sequence_extensions flow-plan/4",
+  "description": "Override-and-exploration document with cached display data; contains no outcomes or run metadata.",
+  "type": "object",
+  "required": [
+    "schema",
+    "root",
+    "parameters",
+    "overrides",
+    "nodes",
+    "edges",
+    "returned"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "flow-plan/4"
+    },
+    "root": {
+      "$ref": "#/$defs/root"
+    },
+    "parameters": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/param"
+      }
+    },
+    "overrides": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/override"
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/edge"
+      }
+    },
+    "returned": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/returned"
+      }
+    }
+  },
+  "$defs": {
+    "param": {
+      "type": "object",
+      "description": "One losslessly encoded root or cached occurrence parameter.",
+      "required": [
+        "name",
+        "type",
+        "required",
+        "read_only"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "read_only": {
+          "type": "boolean"
+        },
+        "default": {},
+        "value": {},
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "override_param": {
+      "type": "object",
+      "required": [
+        "name",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {}
+      }
+    },
+    "override": {
+      "type": "object",
+      "description": "Authoritative explicit override for one exact occurrence identity.",
+      "required": [
+        "name",
+        "path",
+        "instance"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "instance": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/override_param"
+          }
+        },
+        "policy": {
+          "$ref": "#/$defs/override_policy"
+        },
+        "auto_resolve": {
+          "type": "boolean"
+        }
+      }
+    },
+    "root": {
+      "type": "object",
+      "description": "The real root occurrence; root inputs live in parameters.",
+      "required": [
+        "id",
+        "name",
+        "path",
+        "instance",
+        "auto_resolve",
+        "policy"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": 0
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "instance": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "auto_resolve": {
+          "type": "boolean"
+        },
+        "policy": {
+          "$ref": "#/$defs/policy"
+        }
+      }
+    },
+    "node": {
+      "type": "object",
+      "description": "One cached non-root node or gather occurrence.",
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "path",
+        "instance",
+        "auto_resolve",
+        "policy",
+        "params"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "node",
+            "gather"
+          ]
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "instance": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "auto_resolve": {
+          "type": "boolean"
+        },
+        "policy": {
+          "$ref": "#/$defs/policy"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/param"
+          }
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "description": "Cached effective retry/backoff/timeout/payload policy for one node.",
+      "required": [
+        "retries",
+        "retry_delay_seconds",
+        "timeout"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "retries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retry_delay_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "timeout": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "save_payloads": {
+          "type": "boolean"
+        }
+      }
+    },
+    "override_policy": {
+      "type": "object",
+      "description": "Partial authoritative policy override.",
+      "additionalProperties": false,
+      "properties": {
+        "retries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retry_delay_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "timeout": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "save_payloads": {
+          "type": "boolean"
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "description": "Cached ordered argument or gather dependency; duplicates are meaningful.",
+      "required": [
+        "from",
+        "to",
+        "param"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "to": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "param": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "returned": {
+      "type": "object",
+      "description": "Authoritative explored composer and its known returned occurrence.",
+      "required": [
+        "from",
+        "to"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "to": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

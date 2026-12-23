@@ -12,6 +12,7 @@ from sequence_extensions.futures import RecursiveFuture
 
 from ..config.context import FlowContext
 from ..graph import GraphNodes
+from ..planning.resolution import NodeResolver
 from ..recording.records import Records
 from ..recording.runlog import RunLog
 from ..run import Run
@@ -74,6 +75,25 @@ class ResolveSession(OperationSession):
             target = self.graph.lookup_target_node(node)
             if not self._complete(target):
                 self._evaluate(target, set())
+            return self._snapshot()
+        if self.graph._plan_synchronized:
+            while True:
+                candidates = [
+                    candidate
+                    for candidate in self.graph.nodes
+                    if candidate.auto_resolve and not candidate._structural_expanded
+                ]
+                candidate = next(
+                    (
+                        item
+                        for item in candidates
+                        if all(self._complete(dep) for dep in item.argument_deps())
+                    ),
+                    None,
+                )
+                if candidate is None:
+                    break
+                self._evaluate(candidate, set())
             return self._snapshot()
         attempted = set()
         while True:
@@ -246,9 +266,9 @@ class RunSession(OperationSession):
                 finally:
                     with self._lifecycle_lock:
                         self._run_finished = True
-            result_value, error = Finalize.finalize_run(
-                graph, pass_, run_failed=run_failed
-            )
+            if eval_error is None and not ctx.cancelled.is_set():
+                eval_error = NodeResolver.unconsumed_override_error(graph)
+            result_value, error = Finalize.finalize_run(graph, pass_, run_failed=run_failed)
             if error is None and eval_error is not None and not ctx.cancelled.is_set():
                 error = normalise_exception(eval_error)
             if error is None and not ctx.cancelled.is_set():
@@ -297,10 +317,7 @@ class RunSession(OperationSession):
             )
             raw_records = [start_record, *ordered, end_record]
             graph.set_records(
-                [
-                    RunLog.stamp_record(index, record)
-                    for index, record in enumerate(raw_records, 1)
-                ]
+                [RunLog.stamp_record(index, record) for index, record in enumerate(raw_records, 1)]
             )
             if status == "error":
                 try:

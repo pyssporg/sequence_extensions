@@ -17,8 +17,7 @@ from .execution.node_future import NodeFuture
 from .execution.session import OperationSession, ResolveSession, RunSession
 from .graph import FlowGraph
 from .occurrences import occurrence_of
-from .params import Params
-from .planning.binding import PlanBinding
+from .planning.binding import StructuralBinding
 from .planning.document import PlanDocument
 from .planning.resolution import NodeResolver, PlanError
 from .run import Run, RunStatus
@@ -120,9 +119,14 @@ class FlowExecutor:
         except Exception:
             pass
         else:
+            from .execution.gather import Gather
+
+            root._structural_expanded = True
             returned = occurrence_of(result)
-            if returned is not None:
-                root._construct_return_refs = (returned,)
+            root._construct_return_refs = (returned,) if returned is not None else ()
+            root._structural_unsupported_return = returned is None and Gather.contains_dependency(
+                result
+            )
         FlowExecutor._validate_graph(graph)
         return graph
 
@@ -140,11 +144,8 @@ class FlowExecutor:
         if plan is not None:
             if args or kwargs:
                 raise ValueError("lazy_root() with plan= gets its root inputs from the plan")
-            document = PlanDocument.validate_plan_document(
-                PlanDocument.load_plan_document(plan)
-            )
-            decoded = PlanDocument.decode_plan(document)
-            args, kwargs = PlanBinding.root_inputs_from_plan(node, decoded)
+            document = PlanDocument.load_plan_document(plan)
+            PlanDocument.decode_plan(document)
         handle = node(*args, **kwargs)
         if occurrence_of(handle) is None:
             raise TypeError(f"node call from {node!r} did not return a lazy node handle")
@@ -171,30 +172,20 @@ class FlowExecutor:
         if nf is None or not getattr(nf, "is_node_function", False):
             raise TypeError(f"FlowNode root {node!r} has no @node function")
         if plan is not None:
-            document = PlanDocument.validate_plan_document(
-                PlanDocument.load_plan_document(plan)
-            )
+            document = PlanDocument.load_plan_document(plan)
             decoded = PlanDocument.decode_plan(document)
-            root_args, root_kwargs = PlanBinding.root_inputs_from_plan(nf, decoded)
-            root._specs = Params.build_root_specs(nf, root_args, root_kwargs)
-            root._call_args = tuple(root_args)
-            root._call_kwargs = dict(root_kwargs)
-        else:
-            decoded = None
-            root_args, root_kwargs = root._call_args, root._call_kwargs
+            graph = FlowGraph(root)
+            root.graph = graph
+            StructuralBinding.restore(graph, root, decoded, document)
+            if expand:
+                self.resolve(graph)
+            return graph
+        root_args, root_kwargs = root._call_args, root._call_kwargs
         graph = FlowGraph(root)
         root.graph = graph
-        if decoded is not None:
-            PlanBinding.prepare_plan(graph, nf, decoded, root._specs)
         NodeFuture.sync(root, force=True)
-        root._runtime_param_value_ids = frozenset(
-            id(value)
-            for value in NodeResolver.runtime_args_map(root, root_args, root_kwargs).values()
-        )
-        if root.auto_resolve or expand:
-            return self._expand_construct_root(
-                graph, root, nf, root_args, root_kwargs
-            )
+        if expand and root.auto_resolve:
+            return self._expand_construct_root(graph, root, nf, root_args, root_kwargs)
         FlowExecutor._validate_graph(graph)
         return graph
 
@@ -208,6 +199,12 @@ class FlowExecutor:
     def resolve(self, graph, node=None):
         if not isinstance(graph, FlowGraph):
             raise TypeError(f"resolve() expects a FlowGraph, got {graph!r}")
+        if graph._decoded_document is not None:
+            session, target, replayed = StructuralBinding.synchronize(self, graph, node)
+            if session is not None:
+                if not replayed:
+                    session._evaluate(target, set())
+                return session._snapshot()
         FlowExecutor._validate_graph(graph)
         return ResolveSession(self, graph).resolve(node)
 
@@ -216,6 +213,7 @@ class FlowExecutor:
             raise TypeError(f"enable_auto_resolve() expects a FlowGraph, got {graph!r}")
         target = graph.lookup_target_node(node)
         target.auto_resolve = True
+        StructuralBinding.record_override(graph, target, auto_resolve=True)
         return target
 
     # ------------------------------------------------------------ #
@@ -225,27 +223,36 @@ class FlowExecutor:
         if not isinstance(graph, FlowGraph):
             raise TypeError(f"override() expects a FlowGraph, got {graph!r}")
         target = graph.lookup_target_node(node)
-        return NodeResolver.override(
-            graph,
-            target,
-            params=params,
-            policy=policy,
-            auto_resolve=auto_resolve,
+        if graph._decoded_document is None:
+            NodeResolver.override(
+                graph,
+                target,
+                params=params,
+                policy=policy,
+                auto_resolve=auto_resolve,
+            )
+        StructuralBinding.record_override(
+            graph, target, params=params, policy=policy, auto_resolve=auto_resolve
         )
+        return target
 
     def reset_overrides(self, graph, node):
         if not isinstance(graph, FlowGraph):
             raise TypeError(f"reset_overrides() expects a FlowGraph, got {graph!r}")
         target = graph.lookup_target_node(node)
-        return NodeResolver.reset_overrides(graph, target)
+        if graph._decoded_document is None:
+            NodeResolver.reset_overrides(graph, target)
+        StructuralBinding.reset_override(graph, target)
+        return target
 
     # ------------------------------------------------------------ #
     # export_plan
     # ------------------------------------------------------------ #
-    def export_plan(self, graph, path=None, *, values=False):
+    def export_plan(self, graph, path=None):
+        """Export the current override/exploration document."""
         if not isinstance(graph, FlowGraph):
             raise TypeError(f"export_plan() expects a FlowGraph, got {graph!r}")
-        document = PlanDocument.build_plan_document(graph, values=values)
+        document = StructuralBinding.export_document(graph)
         if path is not None:
             PlanDocument.write_plan_document(document, path)
         return document
@@ -258,6 +265,8 @@ class FlowExecutor:
             raise TypeError(f"run() expects a FlowGraph, got {graph!r}")
         if cancel is not None and not isinstance(cancel, threading.Event):
             raise ValueError(f"cancel must be a threading.Event or None, got {cancel!r}")
+        if graph._decoded_document is not None:
+            StructuralBinding.synchronize(self, graph, execute=True)
         FlowExecutor._validate_graph(graph)
         if Context.current_context() is not None:
             raise RuntimeError("run() is a top-level operation")
@@ -267,5 +276,11 @@ class FlowExecutor:
             raise RuntimeError("run() is already active for this graph")
         try:
             return RunSession(self, graph, cancel=cancel).run()
+        except BaseException as exc:
+            try:
+                exc.plan = self.export_plan(graph)
+            except BaseException:
+                pass
+            raise
         finally:
             graph._run_lock.release()

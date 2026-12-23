@@ -1,6 +1,6 @@
 """``flow-runner``: plan-file runs, node selection, and exit codes.
 
-Covers the console-script entry (``main``): loading a ``flow-plan/3`` JSON
+Covers the console-script entry (``main``): loading a ``flow-plan/4`` JSON
 document, discovering nodes via the ``__node__`` marker, ``--flow`` and
 auto-selection, ``--log``, stdin, and the exit-code contract — 0 ok,
 1 run failure, 2 usage/config error.  The ``python -m`` form gets one
@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from sequence_extensions.flow_runner import find_nodes, main
+from sequence_extensions.flow_runner import find_nodes, main, run_flow
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -34,30 +34,28 @@ def param(name, value, *, type="", required=False, default=None):
         "name": name,
         "type": type,
         "required": required,
+        "read_only": False,
         "default": default,
         "value": value,
     }
 
 
-def node_entry(name, params=()):
-    return {
-        "id": 0,
-        "name": name,
-        "kind": "node",
-        "path": [name],
-        "instance": 1,
-        "auto_resolve": False,
-        "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None},
-        "params": list(params),
-    }
-
-
-def make_plan(*, parameters=(), nodes=(), edges=(), schema="flow-plan/3"):
+def make_plan(*, parameters=(), nodes=(), edges=(), schema="flow-plan/4", root="echo"):
     return {
         "schema": schema,
+        "root": {
+            "id": 0,
+            "name": root,
+            "path": [root],
+            "instance": 1,
+            "auto_resolve": False,
+            "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None},
+        },
         "parameters": list(parameters),
+        "overrides": [],
         "nodes": list(nodes),
         "edges": list(edges),
+        "returned": [],
     }
 
 
@@ -75,18 +73,13 @@ def echo_plan(tmp_path, *, value=21, factor=2):
                 param("value", value, type="int", required=True),
                 param("factor", factor, type="int", default=1),
             ],
-            nodes=[
-                node_entry(
-                    "echo",
-                    [param("value", value, type="int"), param("factor", factor)],
-                )
-            ],
+            nodes=[],
         ),
     )
 
 
 def failing_plan(tmp_path):
-    return write_plan(tmp_path, make_plan(nodes=[node_entry("failing")]))
+    return write_plan(tmp_path, make_plan(root="failing"))
 
 
 def run_plan(plan, flow, *, log=None, module="runner.flows"):
@@ -127,7 +120,7 @@ def test_auto_selects_the_only_node(tmp_path, capsys):
         "from sequence_extensions.flow import node\n@node\ndef solo():\n    return 7\n",
         encoding="utf-8",
     )
-    plan = write_plan(tmp_path, make_plan())
+    plan = write_plan(tmp_path, make_plan(root="solo"))
     sys.path.insert(0, str(tmp_path))
     try:
         assert main([str(plan), "--module", "singleflow", "--log", str(tmp_path / "logs")]) == 0
@@ -139,12 +132,34 @@ def test_auto_selects_the_only_node(tmp_path, capsys):
     assert "result: 7" in out
 
 
+def test_v4_plan_selects_document_root_and_rejects_mismatch(tmp_path, capsys):
+    document = run_flow(
+        "runner.flows",
+        flow_name="echo",
+        root_inputs={"value": 21, "factor": 2},
+        plan_only=True,
+        expand_auto=False,
+    ).plan
+    plan = write_plan(tmp_path, document)
+
+    assert run_plan(plan, None, log=tmp_path / "logs") == 0
+    assert "flow echo: ok" in capsys.readouterr().out
+
+    mismatch_logs = tmp_path / "mismatch-logs"
+    assert run_plan(plan, "double", log=mismatch_logs) == 2
+    assert "does not match document root 'echo'" in capsys.readouterr().err
+    assert not mismatch_logs.exists()
+
+
 def test_flow_flag_overrides_selection(tmp_path, capsys):
     plan = write_plan(
         tmp_path,
         make_plan(
-            parameters=[param("values", [1, 2], type="list", required=True)],
-            nodes=[node_entry("double", [param("values", [1, 2], type="list")])],
+            parameters=[
+                param("values", {"$flow": "list", "items": [1, 2]}, type="list", required=True)
+            ],
+            nodes=[],
+            root="double",
         ),
     )
     assert main([str(plan), "--module", "runner.flows", "--flow", "double"]) == 0
@@ -183,20 +198,14 @@ def test_failing_flow_exits_one(tmp_path, capsys):
 
 
 def test_node_policy_from_the_plan(tmp_path, capsys):
-    document = make_plan(
-        parameters=[param("value", 3, type="int", required=True)],
-        nodes=[
-            {
-                "id": 0,
-                "name": "echo",
-                "kind": "node",
-                "path": ["echo"],
-                "instance": 1,
-                "auto_resolve": False,
-                "policy": {"retries": 2, "retry_delay_seconds": 0.0, "timeout": 5.0},
-                "params": [param("value", 3, type="int")],
-            }
-        ],
+    document = make_plan(parameters=[param("value", 3, type="int", required=True)])
+    document["overrides"].append(
+        {
+            "name": "echo",
+            "path": ["echo"],
+            "instance": 1,
+            "policy": {"retries": 2, "retry_delay_seconds": 0.0, "timeout": 5.0},
+        }
     )
     plan = write_plan(tmp_path, document)
     assert run_plan(plan, "echo", log=tmp_path) == 0
@@ -221,7 +230,7 @@ def test_invalid_json(tmp_path, capsys):
 def test_wrong_schema(tmp_path, capsys):
     plan = write_plan(tmp_path, make_plan(schema="flow-plan/1"))
     assert main([str(plan), "--module", "runner.flows"]) == 2
-    assert "expected schema 'flow-plan/3'" in capsys.readouterr().err
+    assert "unsupported plan schema 'flow-plan/1'" in capsys.readouterr().err
 
 
 def test_missing_plan_argument(tmp_path, capsys):
@@ -237,30 +246,27 @@ def test_module_not_importable(tmp_path, capsys):
 
 def test_no_flow_selected(tmp_path, capsys):
     plan = echo_plan(tmp_path)
-    assert main([str(plan), "--module", "runner.flows"]) == 2
-    err = capsys.readouterr().err
-    assert "no flow selected" in err
-    assert "echo" in err and "double" in err
+    assert main([str(plan), "--module", "runner.flows"]) == 0
+    assert "flow echo: ok" in capsys.readouterr().out
 
 
 def test_unknown_flow_lists_alternatives(tmp_path, capsys):
     plan = echo_plan(tmp_path)
     assert main([str(plan), "--module", "runner.flows", "--flow", "nope"]) == 2
     err = capsys.readouterr().err
-    assert "no flow 'nope'" in err
-    assert "echo" in err and "double" in err
+    assert "does not match document root 'echo'" in err
 
 
 def test_missing_required_input(tmp_path, capsys):
     plan = write_plan(
         tmp_path,
         make_plan(
-            parameters=[{"name": "value", "type": "int", "required": True, "default": None}],
+            parameters=[{"name": "value", "type": "int", "required": True, "read_only": False}],
             nodes=[],
         ),
     )
     assert main([str(plan), "--module", "runner.flows", "--flow", "echo"]) == 2
-    assert "missing required root parameter" in capsys.readouterr().err
+    assert "missing ['value'] in parameters[0]" in capsys.readouterr().err
 
 
 # --------------------------------------------------------------- #
@@ -312,31 +318,17 @@ def _write_runner_module(tmp_path):
 
 def _write_runner_plan(tmp_path, flow, values=None):
     parameters = [
-        {"name": name, "type": "", "required": False, "default": None, "value": value}
+        {
+            "name": name,
+            "type": "",
+            "required": False,
+            "read_only": False,
+            "default": None,
+            "value": value,
+        }
         for name, value in (values or {}).items()
     ]
-    nodes = (
-        [
-            {
-                "id": 0,
-                "name": flow,
-                "kind": "node",
-                "path": [flow],
-                "instance": 1,
-                "auto_resolve": False,
-                "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None},
-                "params": parameters,
-            }
-        ]
-        if parameters
-        else []
-    )
-    document = {
-        "schema": "flow-plan/3",
-        "parameters": parameters,
-        "nodes": nodes,
-        "edges": [],
-    }
+    document = make_plan(parameters=parameters, root=flow)
     plan = tmp_path / "plan.json"
     plan.write_text(json.dumps(document), encoding="utf-8")
     return plan
@@ -430,7 +422,7 @@ def test_value_error_inside_a_run_reports_the_run_and_exits_one(tmp_path, capsys
         "    raise ValueError('bad input')\n",
         encoding="utf-8",
     )
-    plan = write_plan(tmp_path, make_plan())
+    plan = write_plan(tmp_path, make_plan(root="bad_value"))
     sys.path.insert(0, str(tmp_path))
     try:
         assert main([str(plan), "--module", "valuemod", "--flow", "bad_value"]) == 1

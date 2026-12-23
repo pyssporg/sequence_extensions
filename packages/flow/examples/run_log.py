@@ -25,11 +25,11 @@ def fixed_clock_logs(out_dir: Path, *, workers: int = 1, count: int = 6) -> dict
     with FlowExecutor(
         max_workers=workers, log=out_dir / "first", fixed_clock=True, name="log_demo"
     ) as flow:
-        first = flow.run(flow.construct(flow.lazy_root(collect, values), expand=True))
+        first = flow.run(flow.construct(flow.lazy_root(collect, values)))
     with FlowExecutor(
         max_workers=workers, log=out_dir / "second", fixed_clock=True, name="log_demo"
     ) as flow:
-        second = flow.run(flow.construct(flow.lazy_root(collect, values), expand=True))
+        second = flow.run(flow.construct(flow.lazy_root(collect, values)))
     first_records = RunLog.records(first.log)
     second_records = RunLog.records(second.log)
     return {
@@ -48,7 +48,7 @@ def read_run_log(out_dir: Path, *, workers: int = 1, count: int = 6) -> dict:
     with FlowExecutor(
         max_workers=workers, log=out_dir / "runs", fixed_clock=True, name="log_demo"
     ) as flow:
-        run = flow.run(flow.construct(flow.lazy_root(collect, list(range(count))), expand=True))
+        run = flow.run(flow.construct(flow.lazy_root(collect, list(range(count)))))
     records = RunLog.records(run.log)
     ok_records = RunLog.filter(records, record="node", status="ok")
     squares = RunLog.filter(run.log, node="square")
@@ -67,5 +67,5 @@ def read_run_log(out_dir: Path, *, workers: int = 1, count: int = 6) -> dict:
 def disabled_log(*, workers: int = 1, count: int = 2) -> dict:
     """Run with log=None so no file is written."""
     with FlowExecutor(max_workers=workers, log=None, name="quiet") as flow:
-        run = flow.run(flow.construct(flow.lazy_root(collect, list(range(count))), expand=True))
+        run = flow.run(flow.construct(flow.lazy_root(collect, list(range(count)))))
     return {"log": run.log, "result": run.result, "status": run.status}

@@ -248,9 +248,14 @@ def test_node_policy_records_values_and_sources(tmp_path):
     with FlowExecutor(log=tmp_path / "plan") as flow:
         graph = construct_node(flow, root)
         plan = flow.export_plan(graph)
-        for entry in plan["nodes"]:
-            if entry["name"] == "plain":
-                entry["policy"]["timeout"] = 1.0
+        plan["overrides"].append(
+            {
+                "name": "plain",
+                "path": ["root", "plain"],
+                "instance": 1,
+                "policy": {"timeout": 1.0},
+            }
+        )
         loaded = construct_node(flow, root, plan=plan)
         flow.run(loaded)
     rec = next(r for r in _node_records(_read_log(tmp_path / "plan")) if r["node"] == "plain")

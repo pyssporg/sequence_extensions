@@ -34,7 +34,7 @@ today, and the package boundaries live in
 - `ext.gen_ext` — static helpers for generators (`to_list`, `iterate`)
 - `futures` — the futures library: `RecursiveFuture` (step), `RecursiveGraph` (read-only relationships), `RecursivePool` (bounded evaluation), and `AttemptPolicy` (`sequence_extensions.futures`)
 - `flow` — the flow engine: `@node` (retry, backoff, timeout, `auto_resolve`), `gather`, the mutable `FlowGraph`, `FlowExecutor` (lazy_root, construct, resolve, override, export_plan, run, audit log), and `RunLog`
-- `flow_runner` — the `flow-runner` command: run a `flow-plan/3` JSON plan against a module
+- `flow_runner` — the `flow-runner` command: display current `flow-plan/4` overrides and exploration, then synchronize code for fresh execution
 
 `ext` and `futures` names are re-exported from the package root; `flow` is imported
 as its own package (`from sequence_extensions.flow import node, FlowExecutor`).
@@ -111,7 +111,7 @@ def campaign(cases: list[int]) -> list:
 
 
 with FlowExecutor(max_workers=8, log="runs") as flow:
-    run = flow.run(flow.construct(flow.lazy_root(campaign, [1, 2, 3]), expand=True))
+    run = flow.run(flow.construct(flow.lazy_root(campaign, [1, 2, 3])))
 print(run.status, run.result, run.log)
 ```
 
@@ -124,10 +124,14 @@ the per-package references ([ext](packages/ext/docs/reference.md),
 
 ## flow-runner
 
-The `flow-runner` command runs a `flow-plan/3` JSON document against a workflow
-module. The module is named on the command line; the plan carries the root
-inputs, every node's parameters and effective policy, `auto_resolve`, and the
-edges, with no executor setting.
+The `flow-runner` command accepts only `flow-plan/4` override-and-exploration
+documents against a workflow module. Root inputs, exact-identity overrides, and
+explored returned relationships are authoritative; cached nodes, edges, and
+effective metadata are display data only. Strict display restore is unvalidated
+and invokes no node body. Resolve, permitted expansion, and Execute first
+synchronize current code and explicit overrides; Execute then recomposes fresh
+and writes the complete run log. Documents contain no outcomes or executor
+setting, and every non-v4 marker fails as unsupported.
 
 ```
 flow-runner PLAN.json --module MODULE [--flow NAME] [--log DIR]
@@ -144,15 +148,14 @@ $ flow-runner --module mypackage.flows --list   # nodes in the module, with docs
 $ flow-runner - --module mypackage.flows --flow report < plan.json   # plan from stdin
 ```
 
-`--flow` selects the root; when the module defines exactly one node it is used
-without a choice. Flow selection is never stored in the plan. `--log DIR`
-overrides the plan's log location, which is also not stored. Same entry point as
-a module: `python -m sequence_extensions.flow_runner plan.json --module
-mypackage.flows`. Exit codes: `0` the run succeeded, `1` the run raised, `2`
-usage or config error (bad plan JSON or schema, missing or unknown flow, import
-failure, plan that does not fit the flow) — cron/CI/SLURM friendly. Process
-pools are constructed in code, and the runner drives thread-mode runs. A plan
-names a module to import, so treat it as trusted code.
+A v4 plan's real root selects the flow; `--flow` is optional and must match it.
+`--log DIR` sets the log location, which is not stored in the plan. Same entry point as a module:
+`python -m sequence_extensions.flow_runner plan.json --module mypackage.flows`.
+Exit codes: `0` the run succeeded, `1` the run raised, `2` usage or config error
+(bad plan JSON or schema, missing or unknown flow, import failure, plan that
+does not fit the flow) — cron/CI/SLURM friendly. Process pools are constructed
+in code, and the runner drives thread-mode runs. `--module` names code to
+import, so treat it as trusted code.
 
 For Make, CI, and application-embedding recipes, see
 [packages/runner/docs/hpc-recipes.md](packages/runner/docs/hpc-recipes.md).
@@ -160,10 +163,12 @@ For Make, CI, and application-embedding recipes, see
 ## GUI
 
 `sequence-extensions-flow` also ships `seq_ext_gui`, a local, offline web GUI
-(behind the optional `gui` extra): selecting a flow builds its plan and
-dependency graph automatically, editing root inputs auto-replans, resolving a
-selected node expands its inner work and shows provisional values, and you can
-edit plan parameters and per-node policy, execute, and watch the run log stream.
+(behind the optional `gui` extra): selecting a flow synchronizes its plan and
+dependency graph automatically, root edits preserve the current graph during
+synchronization, and Resolve enlarges structure with provisional values held
+outside the plan. Execute streams the run log, then applies the recomposed
+post-execution view with overrides preserved and run records matched by exact
+occurrence identity.
 The GUI imports the engine; the engine never imports the GUI and stays
 zero-dependency.
 

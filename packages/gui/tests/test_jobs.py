@@ -11,6 +11,23 @@ from pathlib import Path
 from seq_ext_gui.contracts import JobRequest, ResolveRequest, ResolveTarget
 from seq_ext_gui.jobs import TERMINAL_STATES, JobManager
 
+MINIMAL_PLAN = {
+    "schema": "flow-plan/4",
+    "root": {
+        "id": 0,
+        "name": "root",
+        "path": ["root"],
+        "instance": 1,
+        "auto_resolve": False,
+        "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None},
+    },
+    "parameters": [],
+    "nodes": [],
+    "edges": [],
+    "returned": [],
+    "overrides": [],
+}
+
 
 def make_manager(tmp_path: Path, fake_worker: Path, **kwargs: float) -> JobManager:
     root = tmp_path / "project"
@@ -72,9 +89,7 @@ def test_execute_job_succeeds(tmp_path: Path, fake_worker: Path) -> None:
     asyncio.run(run())
 
 
-def test_history_is_scoped_to_the_selected_project_root(
-    tmp_path: Path, fake_worker: Path
-) -> None:
+def test_history_is_scoped_to_the_selected_project_root(tmp_path: Path, fake_worker: Path) -> None:
     async def run() -> None:
         manager = make_manager(tmp_path, fake_worker)
         original_root = manager.project_root
@@ -216,9 +231,7 @@ def test_discover_uses_discover_mode(tmp_path: Path, fake_worker: Path) -> None:
     asyncio.run(run())
 
 
-def test_resolve_uses_resolve_mode_and_forwards_target(
-    tmp_path: Path, fake_worker: Path
-) -> None:
+def test_resolve_uses_resolve_mode_and_forwards_target(tmp_path: Path, fake_worker: Path) -> None:
     async def run() -> None:
         manager = make_manager(tmp_path, fake_worker)
         target = ResolveTarget(name="scale", path=["root", "scale"], instance=1)
@@ -226,7 +239,7 @@ def test_resolve_uses_resolve_mode_and_forwards_target(
             ResolveRequest(
                 flow_file="flow.py",
                 flow_name="root",
-                plan={"schema": "flow-plan/3", "parameters": [], "nodes": [], "edges": []},
+                plan=MINIMAL_PLAN,
                 target=target,
             )
         )
@@ -293,10 +306,10 @@ def test_request_file_is_worker_contract(tmp_path: Path, fake_worker: Path) -> N
     async def run() -> None:
         manager = make_manager(tmp_path, fake_worker)
         plan = {
-            "schema": "flow-plan/3",
-            "parameters": [{"name": "n", "type": "int", "value": 3}],
-            "nodes": [],
-            "edges": [],
+            **MINIMAL_PLAN,
+            "parameters": [
+                {"name": "n", "type": "int", "required": False, "read_only": False, "value": 3}
+            ],
         }
         job_id = await manager.start_execute(
             JobRequest(flow_file="flow.py", flow_name="root", plan=plan)

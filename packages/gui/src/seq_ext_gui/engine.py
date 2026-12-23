@@ -1,14 +1,13 @@
 """Plan and execute a flow module inside the worker process.
 
-The only configuration artifact is the engine's ``flow-plan/3`` graph
-document.  This module imports ``sequence_extensions`` and user flow code; the
-web process talks to it through :mod:`seq_ext_gui.worker`.
+The only supported configuration artifact is the engine's ``flow-plan/4``
+override-and-exploration document. This module imports engine and user flow code;
+the web process talks to it only through :mod:`seq_ext_gui.worker`.
 """
 
 from __future__ import annotations
 
 import contextlib
-import copy
 import inspect
 import json
 import math
@@ -39,10 +38,9 @@ from .contracts import (
     WorkerRequest,
     WorkerResult,
     decode_value,
-    encode_value,
     to_engine_plan,
 )
-from .schema import has_required_keys, schema_marker, validate_plan
+from .schema import schema_marker, validate_plan
 
 _RESULT_TYPES: dict[str, type[WorkerResult]] = {
     "plan": PlanResult,
@@ -73,63 +71,68 @@ def _loaded_module(request: WorkerRequest):
 
 
 def _gate_document(
-    request: WorkerRequest,
-    *,
-    required_error: str | None = None,
-    allow_partial_seed: bool = False,
+    request: WorkerRequest, *, required_error: str | None = None
 ) -> dict[str, Any] | None:
-    """Deep-copy and validate the request plan; gate partial seeds separately."""
+    """Deep-copy and validate one current override-and-exploration document."""
     if request.plan is None:
         if required_error is not None:
             raise EngineError(required_error)
         return None
     document = to_engine_plan(request.plan)
+    marker = document.get("schema")
+    if marker != schema_marker():
+        raise EngineError(
+            f"unsupported plan document schema {marker!r}; only {schema_marker()} is supported"
+        )
     require_plan_document(document)
-    if allow_partial_seed and not has_required_keys(document):
-        return document
     validate_plan(document)
     return document
 
 
+def _form_root_inputs(fn: Any, values: dict[str, Any] | None) -> dict[str, Any]:
+    """Decode discovery-form values only for fresh construction without a plan."""
+    signature = inspect.signature(fn.fn)
+    types = {
+        parameter.name: _annotation_name(parameter.annotation)
+        for parameter in signature.parameters.values()
+        if parameter.kind in {parameter.POSITIONAL_OR_KEYWORD, parameter.KEYWORD_ONLY}
+    }
+    return {
+        name: decode_value(value, types.get(name, "")) for name, value in (values or {}).items()
+    }
+
+
 def plan(request: WorkerRequest) -> PlanResult:
-    """Compose the root and build its wire plan without executing child node bodies."""
+    """Restore or freshly construct through one direct runner planning path."""
     started = time.monotonic()
     try:
-        seed_plan = _gate_document(request, allow_partial_seed=True)
+        document = _gate_document(request)
+        if document is not None and request.root_inputs is not None:
+            raise EngineError("root_inputs are accepted only without a plan document")
         with _loaded_module(request) as (flow_file, module):
-            selected, fn = select_flow(module, request.flow_name)
             available = sorted(find_nodes(module))
-        root_kwargs = _root_parameters(fn, seed_plan)
-        fresh = run_flow(
-            module,
-            flow_name=selected,
-            root_inputs=root_kwargs,
-            cwd=flow_file.parent,
-            plan_only=True,
-        ).plan
-        document = fresh
-        warnings: list[str] = []
-        if seed_plan is not None:
-            override, seed_warnings = _override_from_plan(seed_plan, fresh)
-            warnings.extend(seed_warnings)
-            if override:
-                document = run_flow(
-                    module,
-                    flow_name=selected,
-                    document=fresh,
-                    overrides=[override],
-                    cwd=flow_file.parent,
-                    plan_only=True,
-                ).plan
-        validate_plan(document)
-        wire_plan = _wire_plan(document)
+            selected = request.flow_name
+            root_inputs = None
+            if document is None:
+                selected, fn = select_flow(module, selected)
+                root_inputs = _form_root_inputs(fn, request.root_inputs)
+            outcome = run_flow(
+                module,
+                flow_name=selected,
+                document=document,
+                root_inputs=root_inputs,
+                cwd=flow_file.parent,
+                plan_only=True,
+                expand_auto=request.expand_auto,
+            )
+        validate_plan(outcome.plan)
         return PlanResult(
             ok=True,
             mode="plan",
-            flow_name=selected,
+            flow_name=outcome.flow_name,
             available_flows=available,
-            plan=wire_plan,
-            warnings=warnings,
+            plan=outcome.plan,
+            plan_synchronized=request.expand_auto,
             duration_ms=_elapsed_ms(started),
         )
     except Exception as exc:
@@ -167,7 +170,6 @@ def execute(request: WorkerRequest) -> ExecuteResult:
                 cwd=flow_file.parent,
             )
         except Exception as exc:
-            wire_plan = _wire_plan(document)
             run = getattr(exc, "run", None)
             projected = project_run(run) if run is not None else None
             run_result = (
@@ -175,21 +177,24 @@ def execute(request: WorkerRequest) -> ExecuteResult:
                 if projected is not None
                 else RunResult(status="error", error=str(exc), error_type=type(exc).__name__)
             )
+            failed_plan = to_engine_plan(getattr(exc, "plan", None) or document)
+            validate_plan(failed_plan)
             return _error_result(
                 request,
                 exc,
                 started,
                 "execute",
-                plan=wire_plan,
+                plan=failed_plan,
+                plan_synchronized=run is not None,
                 run=run_result,
                 flow_name=getattr(exc, "flow_name", None) or request.flow_name,
             )
-        wire_plan = _wire_plan(document)
         return ExecuteResult(
             ok=True,
             mode="execute",
             flow_name=outcome.flow_name,
-            plan=wire_plan,
+            plan=outcome.plan,
+            plan_synchronized=True,
             run=RunResult(**outcome.to_dict()["run"]),
             duration_ms=_elapsed_ms(started),
         )
@@ -198,7 +203,7 @@ def execute(request: WorkerRequest) -> ExecuteResult:
 
 
 def resolve(request: WorkerRequest) -> ResolveResult:
-    """Resolve a node occurrence or the auto_resolve frontier without a run log."""
+    """Resolve a known occurrence or effective-auto exploration without a run log."""
     started = time.monotonic()
     try:
         document = _gate_document(request, required_error="resolve requires a plan")
@@ -217,145 +222,13 @@ def resolve(request: WorkerRequest) -> ResolveResult:
             ok=True,
             mode="resolve",
             flow_name=inspection.flow_name,
-            plan=_wire_plan(inspection.plan),
+            plan=inspection.plan,
+            plan_synchronized=True,
             resolved=[ResolvedNode(**node) for node in inspection.nodes],
             duration_ms=_elapsed_ms(started),
         )
     except Exception as exc:
         return _error_result(request, exc, started, "resolve")
-
-
-# ---------------------------------------------------------------- #
-# Plan-document seeding
-# ---------------------------------------------------------------- #
-def _root_parameters(fn: Any, document: dict[str, Any] | None) -> dict[str, Any]:
-    """Decode root parameters from the imported plan document into keyword arguments."""
-    signature = inspect.signature(fn.fn)
-    params = [
-        parameter
-        for parameter in signature.parameters.values()
-        if parameter.kind in {parameter.POSITIONAL_OR_KEYWORD, parameter.KEYWORD_ONLY}
-    ]
-    types = {parameter.name: _annotation_name(parameter.annotation) for parameter in params}
-    values: dict[str, Any] = {}
-    unknown: list[str] = []
-    for entry in (document or {}).get("parameters", ()):
-        name = entry.get("name")
-        if name not in types:
-            if name is not None:
-                unknown.append(name)
-            continue
-        value = entry.get("value")
-        if value is not None:
-            values[name] = decode_value(value, types[name])
-    if unknown:
-        listed = ", ".join(sorted(repr(name) for name in unknown))
-        raise EngineError(f"unknown root parameter(s): {listed}")
-
-    missing = [
-        parameter.name
-        for parameter in params
-        if parameter.default is inspect.Parameter.empty and parameter.name not in values
-    ]
-    if missing:
-        raise EngineError("missing required root parameter(s): " + ", ".join(missing))
-    return values
-
-
-def _override_from_plan(
-    seed_plan: dict[str, Any], fresh: dict[str, Any]
-) -> tuple[dict[str, Any], list[str]]:
-    """Re-apply node edits on top of the freshly planned document.
-
-    Root parameters already reached the fresh construction through
-    ``root_inputs``. Node edits target one occurrence by exact identity ``(name,
-    path, instance)``. An imported-plan node without that identity (a legacy
-    plan) or with an identity the fresh plan no longer contains is skipped with
-    a warning; there is no name-wide fallback. Only values that differ from the
-    fresh plan are emitted, so unchanged defaults are not pinned.
-    """
-    override: dict[str, Any] = {}
-    warnings: list[str] = []
-
-    fresh_by_identity = {
-        (entry["name"], tuple(entry.get("path", ())), entry.get("instance", 1)): entry
-        for entry in fresh.get("nodes", ())
-    }
-
-    node_overrides: list[dict[str, Any]] = []
-    for entry in seed_plan.get("nodes", ()):
-        name = entry.get("name")
-        if name is None:
-            continue
-        if "path" not in entry or "instance" not in entry:
-            warnings.append(
-                f"node {name} has no identity in the imported plan; "
-                "its edits were skipped; select and edit a current occurrence "
-                "after automatic synchronization"
-            )
-            continue
-
-        path = list(entry.get("path") or ())
-        instance = entry["instance"]
-        target = fresh_by_identity.get((name, tuple(path), instance))
-        if target is None:
-            warnings.append(
-                f"node {name} #{instance} no longer exists in the re-planned flow; "
-                "select and edit a current occurrence after automatic synchronization"
-            )
-            continue
-
-        fresh_params = {param["name"]: param for param in target.get("params", ())}
-        params = []
-        for param in entry.get("params", ()):
-            param_name = param.get("name")
-            fresh_param = fresh_params.get(param_name)
-            if fresh_param is None:
-                warnings.append(
-                    f"parameter {param_name} on node {name} #{instance} no longer "
-                    "exists in the re-planned flow; skipped"
-                )
-                continue
-            type_hint = fresh_param.get("type", "")
-            seed_value = decode_value(param.get("value"), type_hint)
-            fresh_value = decode_value(fresh_param.get("value"), type_hint)
-            if seed_value == fresh_value:
-                continue
-            if fresh_param.get("read_only"):
-                reason = fresh_param.get("reason") or "read-only"
-                warnings.append(
-                    f"parameter {param_name} on node {name} #{instance} is read-only "
-                    f"({reason}); skipped"
-                )
-                continue
-            params.append({"name": param_name, "value": seed_value})
-
-        spec: dict[str, Any] = {"name": name, "path": path, "instance": instance}
-        if params:
-            spec["params"] = params
-
-        policy = entry.get("policy")
-        if isinstance(policy, dict):
-            fresh_policy = target.get("policy") or {}
-            changed_policy = {
-                field: policy[field]
-                for field in fresh_policy
-                if field in policy and policy[field] != fresh_policy[field]
-            }
-            if changed_policy:
-                spec["policy"] = changed_policy
-
-        fresh_auto = bool(target.get("auto_resolve", False))
-        seed_auto = bool(entry.get("auto_resolve", False))
-        if seed_auto != fresh_auto:
-            spec["auto_resolve"] = seed_auto
-
-        if "params" in spec or "policy" in spec or "auto_resolve" in spec:
-            node_overrides.append(spec)
-
-    if node_overrides:
-        override["nodes"] = node_overrides
-    return override, warnings
 
 
 def _node_card(name: str, node: Any) -> NodeCard:
@@ -400,7 +273,11 @@ def _display_default(value: Any) -> tuple[Any, str | None]:
         return None, None
     if isinstance(value, Path):
         return str(value), None
-    if isinstance(value, bool | int | str):
+    if isinstance(value, bool | str):
+        return value, None
+    if isinstance(value, int):
+        if abs(value) > 9007199254740991:
+            return str(value), "unsafe integer"
         return value, None
     if isinstance(value, float):
         if math.isfinite(value):
@@ -467,35 +344,6 @@ def _annotation_name(annotation: Any) -> str:
     return getattr(annotation, "__name__", str(annotation))
 
 
-# ---------------------------------------------------------------- #
-# Wire plan encoding
-# ---------------------------------------------------------------- #
-def _wire_plan(document: dict[str, Any]) -> dict[str, Any]:
-    """Encode the engine document for the wire; engine fields stay intact."""
-    wire = copy.deepcopy(document)
-    wire["schema"] = document.get("schema", schema_marker())
-    wire["parameters"] = [_wire_param(raw) for raw in document.get("parameters", ())]
-    wire["nodes"] = [
-        {
-            **node,
-            "path": list(node.get("path", ())),
-            "params": [_wire_param(raw) for raw in node.get("params", ())],
-        }
-        for node in document.get("nodes", ())
-    ]
-    wire["edges"] = [dict(edge) for edge in document.get("edges", ())]
-    return wire
-
-
-def _wire_param(raw: dict[str, Any]) -> dict[str, Any]:
-    param = dict(raw)
-    if "value" in param:
-        param["value"] = encode_value(param["value"])
-    if "default" in param:
-        param["default"] = encode_value(param["default"])
-    return param
-
-
 def _error_result(
     request: WorkerRequest,
     exc: Exception,
@@ -503,6 +351,7 @@ def _error_result(
     mode: str,
     *,
     plan: dict[str, Any] | None = None,
+    plan_synchronized: bool = False,
     run: RunResult | None = None,
     flow_name: str | None = None,
 ) -> WorkerResult:
@@ -513,6 +362,7 @@ def _error_result(
         flow_name=flow_name or getattr(exc, "flow_name", None) or request.flow_name,
         available_flows=list(getattr(exc, "available_flows", [])),
         plan=plan,
+        plan_synchronized=plan_synchronized,
         run=run,
         error=str(exc),
         error_type=type(exc).__name__,

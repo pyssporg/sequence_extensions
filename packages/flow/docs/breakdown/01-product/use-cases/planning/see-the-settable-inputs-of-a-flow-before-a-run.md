@@ -28,6 +28,6 @@ The operator tuning a campaign asks what can be tuned on the flow and each step 
 3. The same flow and inputs give the same input list.
 4. The list covers the inputs the plan was given; changing inputs can change the list.
 
-**Where it fits.** The pre-run plan's shape and run order are (See a flow before it runs) `CP-031`; setting root inputs and step policy is (Set a flow's parameters outside the code) `CP-026`; choosing a value is (Override an input for one node occurrence) `CP-033`.
+**Where it fits.** The pre-run plan's known structure and deterministic export are (See a flow before it runs) `CP-031`; setting root inputs and step policy is (Set a flow's parameters outside the code) `CP-026`; choosing a value is (Override an input for one node occurrence) `CP-033`.
 
 **Where it strains.** The list covers only the inputs the plan was given; changing inputs can change the list, and what a run actually did is (See what a run did) `CP-024`.

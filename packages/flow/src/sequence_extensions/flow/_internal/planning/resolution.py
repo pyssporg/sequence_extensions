@@ -40,7 +40,8 @@ class NodeResolver:
 
     @staticmethod
     def register_plan_entries(graph, entries):
-        overlay = NodeResolver._overlay(graph)
+        overlay = _PlanOverlay()
+        _PLAN_OVERLAYS[graph] = overlay
         for entry in entries:
             key = (entry["name"], tuple(entry["path"]), entry["instance"])
             overlay.entries[key] = entry
@@ -60,34 +61,41 @@ class NodeResolver:
             NodeFuture.sync(node, Context.current_context())
 
     @staticmethod
+    def unconsumed_override_error(graph):
+        overlay = _PLAN_OVERLAYS.get(graph)
+        if overlay is None:
+            return None
+        missing = [key for key in overlay.entries if key not in overlay.applied]
+        if not missing:
+            return None
+        identities = ", ".join(
+            f"{name!r} path={path!r} instance={instance}" for name, path, instance in missing
+        )
+        return PlanError(f"unconsumed override(s) on Execute: {identities}")
+
+    @staticmethod
     def apply_plan_entry(node, entry):
-        node._auto_resolve = bool(entry["auto_resolve"])
-        node._plan_policy = {
-            field: entry["policy"][field]
-            for field in POLICY_KEYS
-            if field in entry["policy"]
-        }
-        params = {p["name"]: p for p in entry.get("params", ())}
+        if "auto_resolve" in entry:
+            node._auto_resolve = bool(entry["auto_resolve"])
+            node._auto_overridden = True
+        node._plan_policy = dict(entry.get("policy", {}))
         if node._kind == "gather":
             return
-        for spec in node._specs:
-            entry_param = params.get(spec.name)
-            if entry_param is None:
+        for param in entry.get("params", ()):
+            if "value" not in param:
                 continue
-            if spec.dependency is not None:
-                continue
-            if "value" in entry_param:
-                value = entry_param["value"]
-                if spec.read_only and spec.has_value and value != spec.value:
-                    raise PlanError(
-                        f"parameter {spec.name!r} on node {node.name!r} is read-only: "
-                        f"{spec.reason or 'bound in code'}"
-                    )
-                if not spec.read_only:
-                    spec.value = value
-                    spec.base = value
-                    spec.has_value = True
-                    spec.plan_bound = True
+            spec = node._spec(param["name"])
+            identity = f"{node.name!r} path={node.path!r} instance={node.instance}"
+            if spec is None:
+                raise PlanError(f"unknown parameter {param['name']!r} on {identity}")
+            if spec.dependency is not None or spec.read_only:
+                raise PlanError(
+                    f"parameter {spec.name!r} on {identity} is read-only: "
+                    f"{spec.reason or 'bound in code'}"
+                )
+            spec.value = param["value"]
+            spec.has_value = True
+            spec.overridden = True
 
     @staticmethod
     def next_instance(name, path, ctx):
@@ -209,10 +217,6 @@ class NodeResolver:
         return node
 
     @staticmethod
-    def runtime_args_map(node, args, kwargs):
-        return Params.runtime_args_map(node, args, kwargs)
-
-    @staticmethod
     def validate_policy_mapping(policy):
         if not isinstance(policy, dict):
             raise ValueError(f"policy must be a dict, got {policy!r}")
@@ -257,6 +261,7 @@ class NodeResolver:
             target._override_policy.update(policy_override)
         if auto_resolve is not None:
             target.auto_resolve = auto_resolve
+            target._auto_overridden = True
         if params or policy_override:
             graph.invalidate(target, rebuild=True)
             from ..execution.node_future import NodeFuture
@@ -271,7 +276,6 @@ class NodeResolver:
                 spec.value = spec.base
                 spec.has_value = spec.base is not None or spec.has_default or not spec.required
                 spec.overridden = False
-                spec.plan_bound = False
         target._override_policy.clear()
         graph.invalidate(target, rebuild=True)
         from ..execution.node_future import NodeFuture

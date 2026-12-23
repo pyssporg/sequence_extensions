@@ -20,5 +20,5 @@ The GUI is its own distribution, pulled in by the umbrella's `gui` extra alongsi
 - From the repo root, `./setup.sh:1` installs all six packages editable and the dev tools into one `.venv`.
 - The umbrella's `gui` extra adds `sequence-extensions-gui`; the GUI distribution itself carries `fastapi`, `uvicorn[standard]`, and `jsonschema`.
 - Each distribution carries its own version; the umbrella's dependencies and extras pin the matching versions.
-- The installed engine ships `flow-plan-3.schema.json` at `packages/flow/src/sequence_extensions/schemas/flow-plan-3.schema.json:1`; the GUI reads that artifact only.
+- The installed engine ships `flow-plan-4.schema.json` under `packages/flow/src/sequence_extensions/schemas/`; the GUI loads only that current artifact. Older versions are rejected as unsupported.
 - The tests workflow installs all six packages editable and runs an engine job and a GUI job.

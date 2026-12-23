@@ -10,7 +10,6 @@ from sequence_extensions.flow._internal.normalise import normalise_exception
 from ..config.context import Context
 from ..node_policy import NodePolicy
 from ..occurrences import occurrence_of
-from ..params import Params
 from ..recording.attempts import AttemptRecording
 from ..recording.records import Records
 from .gather import Gather
@@ -64,9 +63,6 @@ class AttemptExecution:
 
     @staticmethod
     def run_body(ctx, node, state, args, kwargs, *, process_worker, before=None):
-        node._runtime_param_value_ids = frozenset(
-            id(value) for value in Params.runtime_args_map(node, args, kwargs).values()
-        )
         try:
             with Context.frame_scope():
                 if ctx is not None:
@@ -237,9 +233,7 @@ class AttemptRecords:
         )
 
     @staticmethod
-    def pending_node_record(
-        ctx, node, state, *, attempt, status, value, error, ended, duration_ms
-    ):
+    def pending_node_record(ctx, node, state, *, attempt, status, value, error, ended, duration_ms):
         return AttemptRecords.make_node_record(
             ctx,
             node,

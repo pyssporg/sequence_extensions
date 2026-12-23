@@ -12,7 +12,6 @@ from sequence_extensions.flow._internal.config.context import Context
 from sequence_extensions.flow._internal.graph import FlowNode, GraphNodes
 from sequence_extensions.flow._internal.occurrences import occurrence_of
 from sequence_extensions.flow._internal.params import ParamSpec
-from sequence_extensions.flow._internal.planning.resolution import NodeResolver
 from sequence_extensions.futures import CycleError
 
 
@@ -382,54 +381,8 @@ def test_construct_tolerates_bad_binding_and_records_no_runtime_args():
         return x
 
     with FlowExecutor(log=None) as flow:
-        graph = construct_node(flow, leaf, unexpected=1)
+        graph = flow.construct(flow.lazy_root(leaf, unexpected=1), expand=True)
     assert graph.find("leaf").params == {"x": None}
-
-
-def test_plan_missing_node_param_and_read_only_value_refusal():
-    @node
-    def leaf(x, y=2):
-        return x * y
-
-    @node
-    def root():
-        return leaf(3)
-
-    with FlowExecutor(log=None) as flow:
-        graph = construct_node(flow, root)
-        plan = flow.export_plan(graph)
-        entry = next(n for n in plan["nodes"] if n["name"] == "leaf")
-        entry["params"] = [p for p in entry["params"] if p["name"] != "y"]
-        loaded = construct_node(flow, root, plan=plan)
-        assert flow.run(loaded).result == 6
-
-        plan_values = flow.export_plan(graph, values=True)
-        entry = next(n for n in plan_values["nodes"] if n["name"] == "leaf")
-        x_param = next(p for p in entry["params"] if p["name"] == "x")
-        assert x_param["read_only"] is True
-        x_param["value"] = 9
-        with pytest.raises(ValueError, match="read-only"):
-            NodeResolver.apply_plan_entry(graph.find("leaf"), entry)
-
-
-def test_construct_plan_read_only_override_refused_before_run():
-    @node
-    def leaf(x, y=2):
-        return x * y
-
-    @node
-    def root():
-        return leaf(3)
-
-    with FlowExecutor(log=None) as flow:
-        graph = construct_node(flow, root)
-        plan_values = flow.export_plan(graph, values=True)
-        entry = next(n for n in plan_values["nodes"] if n["name"] == "leaf")
-        x_param = next(p for p in entry["params"] if p["name"] == "x")
-        assert x_param["read_only"] is True
-        x_param["value"] = 9
-        with pytest.raises(ValueError, match="read-only"):
-            construct_node(flow, root, plan=plan_values)
 
 
 def test_override_target_forms_reject_foreign_ambiguous_and_bad_targets():
@@ -456,9 +409,7 @@ def test_override_target_forms_reject_foreign_ambiguous_and_bad_targets():
         with pytest.raises(ValueError, match="does not belong"):
             flow.override(graph, other.find("leaf", instance=1), params={"x": 2})
         with pytest.raises(ValueError, match="does not belong"):
-            flow.override(
-                graph, other.find("leaf", instance=1)._future, params={"x": 2}
-            )
+            flow.override(graph, other.find("leaf", instance=1)._future, params={"x": 2})
         with pytest.raises(TypeError, match="unsupported node target"):
             flow.override(graph, 123)
 

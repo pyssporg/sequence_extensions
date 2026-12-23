@@ -1,26 +1,18 @@
 // Pure run-state projection from run-log records onto plan occurrences.
 
-import { nodeKey } from "./plan.js";
-
-export function pathKey(path) {
-  return JSON.stringify(Array.isArray(path) ? path : []);
-}
+import { nodeKey, occurrenceParams, planOccurrences } from "./plan.js";
 
 export function buildRunState(plan) {
-  const nodes = Array.isArray(plan?.nodes) ? plan.nodes : [];
+  const nodes = planOccurrences(plan).map((node) => ({
+    ...node,
+    params: occurrenceParams(plan, node),
+  }));
   const nodesByKey = new Map();
-  const nodesByPath = new Map();
   const keyById = new Map();
   for (const node of nodes) {
     const key = nodeKey(node);
     nodesByKey.set(key, node);
     keyById.set(String(node.id), key);
-    const path = pathKey(node.path);
-    if (!nodesByPath.has(path)) nodesByPath.set(path, []);
-    nodesByPath.get(path).push(node);
-  }
-  for (const list of nodesByPath.values()) {
-    list.sort((a, b) => Number(a.id) - Number(b.id));
   }
 
   const deps = new Map();
@@ -36,70 +28,19 @@ export function buildRunState(plan) {
   }
   return {
     nodesByKey,
-    nodesByPath,
     deps,
     outcomes: new Map(),
     retrying: new Set(),
-    assigned: new Set(),
   };
 }
 
-function recordValues(record) {
-  const values = Array.isArray(record.args) ? [...record.args] : [];
-  if (record.kwargs && typeof record.kwargs === "object") {
-    values.push(...Object.values(record.kwargs));
-  }
-  return values;
-}
-
-function bindingScore(node, values) {
-  const planValues = (Array.isArray(node.params) ? node.params : [])
-    .map((param) => param.value)
-    .filter((value) => value !== null && value !== undefined)
-    .map((value) => JSON.stringify(value));
-  let score = 0;
-  for (const value of values) {
-    if (planValues.includes(JSON.stringify(value))) score += 1;
-  }
-  return score;
-}
-
-function bestScored(pool, values) {
-  let best = null;
-  let bestScore = -Infinity;
-  for (const node of pool) {
-    const score = bindingScore(node, values);
-    if (score > bestScore) {
-      best = node;
-      bestScore = score;
-    }
-  }
-  return best;
-}
-
 export function matchRunNode(run, record) {
-  const candidates = run.nodesByPath.get(pathKey(record.path)) || [];
-  const named = candidates.filter((node) => !record.node || node.name === record.node);
-  const pool = named.length ? named : candidates;
-  if (pool.length === 0) return null;
-
-  const values = recordValues(record);
-  let chosen = null;
-  if (Number(record.attempt ?? 0) > 1) {
-    const retrying = pool.filter((node) => run.retrying.has(nodeKey(node)));
-    chosen = bestScored(retrying.length ? retrying : pool, values);
-  } else {
-    const fresh = pool.filter((node) => {
-      const key = nodeKey(node);
-      return !run.outcomes.has(key) && !run.assigned.has(key);
-    });
-    chosen = bestScored(fresh, values);
-  }
-  if (!chosen) return null;
-
-  const key = nodeKey(chosen);
-  run.assigned.add(key);
-  return key;
+  const key = nodeKey({
+    name: record.name ?? record.node,
+    path: record.path,
+    instance: record.instance,
+  });
+  return run.nodesByKey.has(key) ? key : null;
 }
 
 export function applyRunRecord(run, record) {

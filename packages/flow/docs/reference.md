@@ -50,18 +50,7 @@ with FlowExecutor(max_workers=8, log="runs") as flow:
 
 A node call returns a fresh lazy `RecursiveFuture` handle and never runs the
 body or returns a value; outside a graph it is a detached root, and inside an
-active graph it registers one occurrence. `FlowExecutor.lazy_root(node, *args, plan=None,
-**kwargs)` returns a detached lazy root handle and, with `plan=`, takes no extra
-arguments and binds root inputs from the plan. `FlowExecutor.construct(handle,
-plan=None, expand=False)` accepts only a detached lazy handle: it yields a
-root-only graph unless the root's `auto_resolve` is `True` or `expand=True`,
-which expands the root body. Raw direct expansion passes pending handles unchanged,
-propagates any `BaseException` unchanged, and records only a direct returned occurrence
-in construction-only `_construct_return_refs`; graph invalidation clears that snapshot,
-and runtime returned edges remain futures-owned. Each `construct` validates the
-declared graph with the public `validate` helper, raising `CycleError` on a declared
-cycle before the declared nodes are evaluated; `resolve` and `run` also validate the
-graph at entry.
+active graph it registers one occurrence. `FlowExecutor.lazy_root(node, *args, plan=None, **kwargs)` returns a detached lazy root handle and, with `plan=`, takes no extra arguments and binds root inputs from the plan. `FlowExecutor.construct(handle, plan=None, expand=False)` accepts only a detached lazy handle. Without a plan, its default is root-only; `expand=True` composes the root only when the root's effective `auto_resolve` is true. A `flow-plan/4` plan instead reproduces saved overrides and exploration for unvalidated display without calling a node body; `expand=True` then synchronizes current code and resolves the effective `auto_resolve` frontier. Restore with the default `expand=False` when caller edits must precede that synchronization. Non-v4 markers fail before composition. Raw direct expansion passes pending handles unchanged, propagates any `BaseException` unchanged, and records only a direct returned occurrence in construction-only `_construct_return_refs`; graph invalidation clears that snapshot, and runtime returned edges remain futures-owned. Each `construct` validates the declared graph with the public `validate` helper, raising `CycleError` on a declared cycle before the declared nodes are evaluated; `resolve` and `run` also validate the graph at entry.
 `resolve` expands and materializes lazy children by evaluating occurrence
 futures directly with `RecursiveFuture.run()` after resolving their argument
 dependencies, falling back to one `RecursivePool.submit(future)` evaluation when
@@ -203,17 +192,18 @@ replay. The graph is mutable state passed in; the executor never stores it.
 | Operation | Contract |
 | --- | --- |
 | `lazy_root(node, *args, plan=None, **kwargs)` | Return a detached lazy `RecursiveFuture` root handle for a `@node` function; with `plan=`, accept no `args`/`kwargs` and bind root inputs from the plan document. |
-| `construct(handle, plan=None, expand=False)` | Accept only a detached lazy root handle. Return a `FlowGraph` and validate its declared graph via the public `validate` helper, raising `CycleError` on a cycle. Yield a root-only graph when the root's `auto_resolve=False` and `expand=False`, and expand the root body when `auto_resolve=True` or `expand=True`. With `plan=`, load a JSON path or document, validate it against the published schema, reject unknown inputs/nodes/settings, bind root inputs, apply its scope and settings, and sync occurrence futures through `NodeFuture.sync`. |
-| `resolve(graph, node=None)` | Validate the graph, then evaluate the `auto_resolve` frontier or one target (a future handle, `FlowNode`, or root `None`): each needed occurrence future is evaluated lazily with direct `RecursiveFuture.run()` after its argument dependencies resolve, falling back to one `RecursivePool.submit(future)` evaluation when a dependency's raw result is a returned future so futures resolves that dependency's returned work; the target's own returned work stays pending. Return a provisional snapshot dict mapping resolved `FlowNode` occurrences to values derived from graph futures outcomes (`GraphNodes.resolved_value`); explicit target snapshots include all complete nodes, frontier snapshots omit nodes with pending returned work. Write no run log and store nothing on nodes. |
+| `construct(handle, plan=None, expand=False)` | Accept only a detached lazy root handle and validate the declared graph, raising `CycleError` on a cycle. Fresh construction defaults to root-only; `expand=True` composes the root only when its effective `auto_resolve` is true. A v4 plan restores saved exploration for unvalidated display with zero node-body calls; `expand=True` synchronizes current code and resolves effective `auto_resolve`. Non-v4 markers fail before any body. |
+| `resolve(graph, node=None)` | Synchronize restored documents from current code before evaluating the `auto_resolve` frontier or one target; saved composers are re-evaluated only when required. Validate the graph, then evaluate (a future handle, `FlowNode`, or root `None`): each needed occurrence future is evaluated lazily with direct `RecursiveFuture.run()` after its argument dependencies resolve, falling back to one `RecursivePool.submit(future)` evaluation when a dependency's raw result is a returned future so futures resolves that dependency's returned work; the target's own returned work stays pending. Return a provisional snapshot dict mapping resolved `FlowNode` occurrences to values derived from graph futures outcomes (`GraphNodes.resolved_value`); explicit target snapshots include all complete nodes, frontier snapshots omit nodes with pending returned work. Write no run log and store nothing on nodes. |
 | `enable_auto_resolve(graph, node)` | Mark one node (future handle, `FlowNode`, or root `None`) for inspection resolution. |
-| `override(graph, node, *, params=None, policy=None, auto_resolve=None)` | Target one node by future handle, `FlowNode`, or the root (`node=None`); a bare name or `@node` function is refused and must go through `graph.find(...)`. Refuse any read-only parameter with its reason; validate `auto_resolve` as a boolean (`auto_resolve must be true or false`) and set that occurrence's flag. Parameter and policy changes sync its future through `NodeFuture.sync` to futures input/policy overrides, which invalidate transitive dependents; the graph marks the node for dynamic-descendant rebuild/prune metadata. Policy keys are `retries`, `retry_delay_seconds`, `timeout`, `save_payloads`. |
-| `reset_overrides(graph, node)` | Restore declared/base parameters and policy for a future handle, `FlowNode`, or root `None`, syncing the occurrence's future through `NodeFuture.sync`; the graph marks the same rebuild/prune metadata. |
-| `export_plan(graph, path=None, *, values=False)` | Return (and optionally write) a `flow-plan/3` graph document. Default omits per-node parameter values; `values=True` keeps bound values. |
-| `run(graph, *, cancel=None)` | Validate the graph, evaluate lazily as bodies register child handles, execute all reachable work (returned work, argument dependencies, and `gather`; a dropped handle is an unexecuted occurrence), ignore `auto_resolve`, clear each occurrence's persistent-future state, write a complete log. `Run.result` is the root's actual final value after returned work resolves; a resolved `None` is success, while rootless completion without accepted cancellation is an error. `cancel` is a caller-owned `threading.Event`: a pre-submit stop is accepted directly, and an active stop delegates to the owned `Evaluation.cancel()`. Accepted cancellation returns `status="cancelled"` without raising; a later stop never rewrites completion. One graph admits one active `run` through finalization; an overlapping call raises `RuntimeError` promptly instead of queuing or deadlocking reentrant execution. Separate graphs remain concurrent, and sequential rerun is allowed after finalization. After a cancelled run returns, futures claims still reject same-graph rerun until abandoned Python exits. |
+| `override(graph, node, *, params=None, policy=None, auto_resolve=None)` | Target one exact occurrence by future handle, `FlowNode`, or root `None`; bare names and `@node` functions must go through `graph.find(...)`. On a fresh graph, refuse read-only parameters and synchronize/invalidate through futures. On a restored document, record authoritative root-input or exact-identity parameter, partial-policy, and `auto_resolve` intent without trusting cached editability. Current code decides code-wins when Resolve, expansion, or Execute synchronizes the document. Policy keys are `retries`, `retry_delay_seconds`, `timeout`, `save_payloads`. |
+| `reset_overrides(graph, node)` | On a fresh graph, restore declared/base parameters and policy through futures synchronization. On a restored document, remove that exact override; resetting the root also restores the original saved root inputs. The next operational synchronization uses current code. |
+| `export_plan(graph, path=None)` | Return and optionally write the deterministic current `flow-plan/4` override-and-exploration document. Root inputs and explicit overrides are authoritative; cached nodes and edges are display data. No provisional outcomes are included. |
+| `run(graph, *, cancel=None)` | Validate the graph, evaluate lazily as bodies register child handles, execute all reachable work (returned work, argument dependencies, and `gather`; a dropped handle is an unexecuted occurrence), ignore `auto_resolve`, clear each occurrence's persistent-future state, write a complete log. A restored override-and-exploration document first synchronizes from current code, then recomposes everything fresh: cached display data and provisional values are never execution authority. Stale identities and unconsumed Execute overrides fail; failures may carry the actual partial view as `exc.plan`. `Run.result` is the root's actual final value after returned work resolves; a resolved `None` is success, while rootless completion without accepted cancellation is an error. `cancel` is a caller-owned `threading.Event`: a pre-submit stop is accepted directly, and an active stop delegates to the owned `Evaluation.cancel()`. Accepted cancellation returns `status="cancelled"` without raising; a later stop never rewrites completion. One graph admits one active `run` through finalization; an overlapping call raises `RuntimeError` promptly instead of queuing or deadlocking reentrant execution. Separate graphs remain concurrent, and sequential rerun is allowed after finalization. After a cancelled run returns, futures claims still reject same-graph rerun until abandoned Python exits. |
 
 Policy precedence is explicit code override (`override(policy=...)`), then
 plan policy, then an `@node` keyword, then the built-in default, applied field
 by field; the log labels the sources `code`, `plan`, `node`, and `builtin`.
+Document overrides carry intent; cached effective policy never establishes that precedence.
 Policy fields are `retries` (`0`), `retry_delay_seconds` (`0.0`), `timeout`
 (`None`), and `save_payloads` (`False`). Futures `AttemptPolicy` owns attempt
 defaults and runtime validation; flow retains sparse policy layers, provenance,
@@ -272,43 +262,44 @@ returned handles and futures resolve as returned work (`None` on error or
 cancellation). A failed run raises the node's exception with `.run` attached;
 `failed_nodes` lists non-root error/skipped paths among reachable work.
 
-## Plans — `flow-plan/3`
+## Plans — `flow-plan/4`
 
-`flow.export_plan(graph)` returns the graph document: schema marker, root input
-values, per-node entries (id, name, kind `node`/`gather`, path, instance,
-`auto_resolve`, policy, parameters), and edges; gather entries carry empty
-`params` and one edge per dependency. It carries no executor
-setting. The per-node `policy` object carries the retry, pause, and time-limit
-settings and the optional boolean `save_payloads` (default `false`), which
-`export_plan` includes; existing required policy fields are unchanged and the
-schema marker stays `flow-plan/3`. Parameter entries carry `name`, `type`, `required`, `default`, and
-optional `value`, `read_only`, and `reason`; a dependency-supplied parameter is
-read-only (`supplied by another step`). The inspection plan omits per-node
-`value` fields; `values=True` keeps them. Root input values remain part of the
-document so an inspection plan can be loaded and run later.
+`flow.export_plan(graph)` returns the current override-and-exploration document. It is not executable effective runtime state. Its authority and display roles are:
+
+| Field | Role |
+| --- | --- |
+| `root` and `parameters` | Authoritative selected root identity and root input values. Root policy and `auto_resolve` are cached display metadata. |
+| `overrides` | Authoritative explicit parameter, partial-policy, and `auto_resolve` intent keyed by exact `(name, path, instance)` identity. |
+| `returned` | Authoritative explored composers and their known returned occurrences. |
+| `nodes` and `edges` | Cached occurrence and relationship display data, including effective values, `read_only`, and `reason`; never code-wins authority. |
+
+The document contains no provisional results, outcomes, executor settings, or run metadata. Strict display restore reproduces saved inputs, overrides, and exploration with zero node-body calls and remains unvalidated. Export before synchronization returns the same saved document, including forged cached display values:
 
 ```python
 with FlowExecutor(log="runs") as flow:
-    graph = flow.construct(flow.lazy_root(campaign, Path("cases"), 0.5), expand=True)
-    document = flow.export_plan(graph)
-    copy = flow.construct(flow.lazy_root(campaign, plan=document), plan=document, expand=True)
-    run = flow.run(copy)
+    graph = flow.construct(flow.lazy_root(campaign, Path("cases"), 0.5))
+    saved = flow.export_plan(graph)
+    restored = flow.construct(flow.lazy_root(campaign, plan=saved), plan=saved)
+    assert flow.export_plan(restored) == saved  # unvalidated display only
+
+    flow.override(restored, None, auto_resolve=True)
+    flow.resolve(restored)  # synchronize current code before permitted expansion
+    synchronized_view = flow.export_plan(restored)
+    run = flow.run(restored)  # synchronize, recompose fresh, write a complete log
 ```
 
-The published schema is
-`packages/flow/src/sequence_extensions/schemas/flow-plan-3.schema.json`
-(draft 2020-12). The engine validates loaded documents strictly against the
-same shape and rejects unknown inputs, nodes, parameters, or settings before
-execution. Plans are plain JSON; plan comparison is external (no engine
-comparison member ships).
+Before Resolve, Execute, or permitted automatic expansion, code synchronization recomposes necessary composition and applies explicit overrides with code-wins. Cached nodes, edges, effective values, `read_only`, `reason`, and value equality never decide what may execute. Changed saved identities produce stale-identity diagnostics, and unconsumed Execute overrides fail. Manual Resolve executes only required prerequisite work without a log; Execute recomposes everything fresh with complete logs. Post-operation exports are synchronized views with no outcomes.
+
+V4's [tagged value codec](breakdown/02-architecture/flow-plan-4-is-the-wire-contract.md) keeps integers with magnitude at most `9007199254740991` as JSON numbers and encodes larger integers as `$flow: "int"` decimal strings. Every Python float uses `$flow: "float"` with `repr(value)`, preserving finite form (`1.0`), negative zero (`-0.0`), and non-finite values. Other supported values are `None`, strings, booleans, `Path`, bytes, bytearrays, lists, tuples, dictionaries, sets, and frozensets. Custom objects, cyclic containers, malformed tags, unsupported values, and required parameters set to `None` fail explicitly. Portable signatures cannot be variadic. Returned work must be one direct flow occurrence, and gather templates must be flat lists of occurrences.
+
+Every non-v4 marker raises an unsupported-schema error before any node body. The only published schema is `packages/flow/src/sequence_extensions/schemas/flow-plan-4.schema.json` (draft 2020-12). Runtime checks add identity, relationship, value-codec, and current-code synchronization rules. Plans are plain JSON; comparison is external.
 
 ## The run log — the executed truth
 
 One JSON-lines file per run (schema 4). Record kinds:
 
 - `run_start` — `run_id`, `node`, `attempt`, `started`, `version`, args/kwargs.
-- `node` — one record per attempt: `node`, `path`, `instance`, `attempt`,
-  `parent_attempt`, `status` (`ok` / `error` / `timeout` / `cancelled` /
+- `node` — one record per attempt. `(node, path, instance)` is exact occurrence identity, independent of arguments and arrival order; `attempt` distinguishes retries. Records carry `parent_attempt`, `status` (`ok` / `error` / `timeout` / `cancelled` /
   `skipped`), `dependencies` (upstream identities ordered by `(path,
   instance)`), inputs, timing, `worker`, `policy` (`retries`,
   `retry_delay_seconds`, `timeout`, `save_payloads`, and per-field `source`:

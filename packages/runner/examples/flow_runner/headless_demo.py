@@ -25,13 +25,20 @@ def load_example_module(project_dir: Path) -> ModuleType:
 
 
 def load_plan(plan_path: Path) -> dict:
-    """Read and gate a ``flow-plan/3`` document."""
+    """Read and gate the current ``flow-plan/4`` input."""
     return require_plan_document(json.loads(plan_path.read_text(encoding="utf-8")))
 
 
 def plan_campaign(module: ModuleType, flow_name: str, document: dict, cwd: Path) -> dict:
     """Gate the plan without executing any node; return its summary."""
-    planned = run_flow(module, flow_name=flow_name, document=document, cwd=cwd, plan_only=True)
+    planned = run_flow(
+        module,
+        flow_name=flow_name,
+        document=document,
+        cwd=cwd,
+        plan_only=True,
+        expand_auto=False,
+    )
     return {
         "flow_name": flow_name,
         "plan_schema": planned.plan["schema"],

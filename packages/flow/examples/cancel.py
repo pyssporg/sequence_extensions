@@ -44,7 +44,7 @@ def cancel_run(out_dir: Path, *, workers: int = 1) -> dict:
     release = threading.Event()
     stop = threading.Event()
     with FlowExecutor(max_workers=workers, log=out_dir / "runs") as flow:
-        graph = flow.construct(flow.lazy_root(cancel_demo, started, release), expand=True)
+        graph = flow.construct(flow.lazy_root(cancel_demo, started, release))
         holder = {}
 
         def target():

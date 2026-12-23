@@ -46,7 +46,7 @@ dependency order:
   (`@node`, `gather`, `FlowGraph`, `FlowExecutor`, `Run`, `RunLog`), the run
   layer over the futures graph (audit, policy precedence, plan, log, identity,
   process envelope, occurrence metadata), process-backed execution, and the
-  published `flow-plan/3` JSON Schema.
+  published `flow-plan/4` JSON Schema.
 - `packages/runner` -> `sequence_extensions.flow_runner` (dist
   `sequence-extensions-runner`, script `flow-runner`) holds the public headless
   run API (`headless.py`) and the CLI over it.
@@ -73,8 +73,8 @@ distribution.
 ### GUI
 
 - `packages/gui/src/seq_ext_gui/` holds the optional local web GUI: a FastAPI
-  app, a one-shot subprocess worker, and a vanilla-JS front end that previews
-  and runs `flow-plan/3` documents. It ships as its own distribution
+  app, a one-shot subprocess worker, and a vanilla-JS front end that displays
+  and runs current `flow-plan/4` override-and-exploration documents. It ships as its own distribution
   (`sequence-extensions-gui`), pulled in by the umbrella's `gui` extra
   (`sequence-extensions-flow[gui]`); its tests live in `packages/gui/tests/`
   and its sample project in `packages/gui/examples/imaginary_flow/`.
@@ -86,19 +86,24 @@ distribution.
   and the flow public
   surface as exported by `sequence_extensions.flow`: `node`, `gather`,
   `FlowGraph`, `FlowExecutor`, `Run`, and `RunLog`. Never copy
-  engine logic into the GUI. The `flow-plan/3` shape belongs to the engine:
-  validate against its published JSON Schema (`schema.py` loads
-  `sequence_extensions/schemas/flow-plan-3.schema.json`), never re-declare the
-  document model locally.
+  engine logic into the GUI. The `flow-plan/4` override-and-exploration shape
+  belongs to the engine: its real root selects the flow, root inputs and
+  exact-identity overrides are authoritative, explored returned relationships
+  record inspection, and cached nodes, edges, and effective metadata are display
+  data only. Validate only current v4 against the engine-published schema
+  (`schema.py` loads `sequence_extensions/schemas/flow-plan-4.schema.json`);
+  older markers fail as unsupported. Never re-declare the document model locally.
 - **Isolation.** Every evaluate, discover, resolve, or execute runs in a fresh
   subprocess. The web process never imports user flow modules.
 - **Code wins.** Values a flow binds explicitly cannot be overridden. Mark such
   parameters read-only in the UI; do not pretend an edit took effect.
 - **Per-node policy goes through the plan.** Edits live in
-  `state.plan.nodes[].policy` and reach the engine through the plan document
-  (`FlowExecutor.override` or `construct(..., plan=...)`), keyed by node
+  `state.plan.overrides` and reach the engine through the plan document
+  (`FlowExecutor.override` or `construct(..., plan=...)`), keyed by exact node
   identity (name, path, instance) so each edit targets one occurrence; there is
-  no name-wide form. Never mutate `NodeFunction` attributes.
+  no name-wide form. Cached `state.plan.nodes[].policy` is display data only.
+  Current code synchronizes before operational use and decides code-wins. Never
+  mutate `NodeFunction` attributes.
 - **Offline UI.** No CDN links, no network assets, no build step.
 - **Boring code.** Standard library first, minimal dependencies, no speculative
   abstractions.

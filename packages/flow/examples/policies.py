@@ -84,7 +84,7 @@ def retry_example(out_dir: Path, *, workers: int = 1) -> dict:
     counter = out_dir / "retry-counter"
     counter.write_text("0", encoding="utf-8")
     with FlowExecutor(max_workers=workers, log=out_dir / "retry") as flow:
-        run = flow.run(flow.construct(flow.lazy_root(retry_root, counter), expand=True))
+        run = flow.run(flow.construct(flow.lazy_root(retry_root, counter)))
     return {
         "log": str(run.log),
         "policy": _policy_record(run.log, "flaky"),
@@ -100,7 +100,8 @@ def policy_override_example(out_dir: Path, *, workers: int = 1) -> dict:
     counter = out_dir / "defaults-counter"
     counter.write_text("0", encoding="utf-8")
     with FlowExecutor(max_workers=workers, log=out_dir / "defaults") as flow:
-        graph = flow.construct(flow.lazy_root(defaults_root, counter), expand=True)
+        graph = flow.construct(flow.lazy_root(defaults_root, counter))
+        flow.resolve(graph, graph._root)
         flow.override(
             graph,
             graph.find("defaulted"),
@@ -120,7 +121,7 @@ def timeout_example(out_dir: Path, *, workers: int = 1) -> dict:
     out_dir = Path(out_dir)
     with FlowExecutor(max_workers=workers, log=out_dir / "timeout") as flow:
         try:
-            flow.run(flow.construct(flow.lazy_root(timeout_root), expand=True))
+            flow.run(flow.construct(flow.lazy_root(timeout_root)))
         except TimeoutError as exc:
             run = getattr(exc, "run", None)
             return {
@@ -137,7 +138,7 @@ def failure_example(out_dir: Path, *, workers: int = 1) -> dict:
     out_dir = Path(out_dir)
     with FlowExecutor(max_workers=workers, log=out_dir / "failure") as flow:
         try:
-            flow.run(flow.construct(flow.lazy_root(failing_root), expand=True))
+            flow.run(flow.construct(flow.lazy_root(failing_root)))
         except ValueError as exc:
             run = exc.run
             skipped = RunLog.filter(run.log, record="node", status="skipped")

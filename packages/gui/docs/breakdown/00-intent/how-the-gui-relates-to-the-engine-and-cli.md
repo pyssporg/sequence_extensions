@@ -16,7 +16,7 @@ The reader placing the GUI beside the batch path uses this leaf to see they shar
 ---
 
 - The GUI and the CLI both call the engine's headless run API (`run_flow`, `resolve_flow`); the GUI adds plan-edit detection and its own request policy, and copies no engine logic.
-- Both paths read one flow module and one `flow-plan/3` JSON plan.
+- Both paths read one flow module and one `flow-plan/4` JSON plan; older versions are rejected as unsupported.
 - `flow-runner PLAN.json --module MODULE [--flow NAME]` runs a prepared plan as the batch path, with no planning or edit step.
 - The GUI adds an auto-built plan graph, selective node resolution, plan import/export, per-run plan edits, and a run log that streams while the run runs.
 - Every GUI discover, plan, resolve, or execute runs in a fresh subprocess, and the web process never imports flow code.

@@ -6,8 +6,8 @@ the examples cannot drift from the library.
 
 ## `flow_runner/` — run from a plan file
 
-One module of nodes plus a `flow-plan/3` JSON document, exercised both through
-the `flow-runner` CLI and through the public headless run API.
+One module of nodes plus a `flow-plan/4` structural JSON document, exercised
+both through the `flow-runner` CLI and through the public headless run API.
 
 ### Headless API — `cli.py` over `headless_demo.py`
 
@@ -26,14 +26,16 @@ lives in `flow_runner/headless_demo.py` as small functions that take explicit
 paths and return plain dictionaries; that module has no command-line entry
 point.
 
-The default run loads `flows.py`, selects the `campaign` flow, gates the
-committed `plan.json` as `flow-plan/3`, runs it once with `plan_only=True` (no
-execution), then runs it for real with its log under `_out/runs` and prints the
+The default run loads `flows.py` and the committed v4 `plan.json`, whose real
+root selects `campaign`. It calls `run_flow(..., plan_only=True,
+expand_auto=False)` for a strict structure-only restore with zero node-body
+calls, then makes a separate Execute call. Execute recomposes fresh without a
+preliminary Resolve, writes its log under `_out/runs`, and prints the
 `HeadlessRun.to_dict()` projection.
 
 ```text
 flow: campaign
-plan schema: flow-plan/3
+plan schema: flow-plan/4
 plan nodes: 10
 plan_only run: None
 run status: ok
@@ -82,10 +84,10 @@ attempts add about a second because each case sleeps before its first failure.
 
 Worth noticing:
 
-- `plan.json` carries the root inputs, every node's effective policy and
-  `auto_resolve` flag, and the edges. `--module` names the code; `--flow` selects
-  the root when the module has more than one node (it is not stored in the
-  plan).
+- `plan.json` carries the real `campaign` root, authoritative inputs and
+  overrides, cached occurrences, argument and gather edges, and returned
+  exploration. `--module` names the code; `--flow` is optional and must match
+  the v4 root.
 - `--log DIR` overrides only the log directory; `-` reads the plan from stdin.
   Reruns clear `_out/markers` at campaign start, so retries happen every run.
   Check a node's signature before running — a mismatch is a config error

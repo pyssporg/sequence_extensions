@@ -1,16 +1,15 @@
 // Self-contained SVG layered DAG renderer. No dependencies, no innerHTML.
 //
 // Orientation: an edge is `from` -> `to`, where `from` is the dependency
-// (producer) and `to` is the dependent (consumer), matching flow-plan/3. A
+// (producer) and `to` is the dependent (consumer), matching flow-plan/4. A
 // node's layer is the longest dependency chain above it, so a node with no
 // dependencies is at layer 0. Layers are drawn top-to-bottom: dependencies
 // (sources of data) above, dependents below. Arrows are drawn dependency ->
 // dependent, i.e. downward data flow.
 
-import { nodeKey } from "./plan.js";
+import { nodeKey, occurrenceParams, planOccurrences } from "./plan.js";
 
 const NS = "http://www.w3.org/2000/svg";
-export const ROOT_NODE_ID = "root";
 const NODE_W = 212;
 const NODE_H = 96;
 const COL_GAP = 36;
@@ -55,36 +54,6 @@ function clip(value, limit) {
   return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 }
 
-// View-only plan: append the synthetic root (the selected flow's parameters)
-// and branch it to every entry node (a node that is never a dependent).
-export function withRootNode(plan, label) {
-  const nodes = Array.isArray(plan?.nodes) ? plan.nodes : [];
-  const edges = Array.isArray(plan?.edges) ? plan.edges : [];
-
-  const dependents = new Set();
-  for (const edge of edges) {
-    const { to } = edgeEnds(edge);
-    if (to !== undefined) dependents.add(String(to));
-  }
-  const rootEdges = [];
-  for (const node of nodes) {
-    if (!dependents.has(String(node.id))) rootEdges.push({ from: ROOT_NODE_ID, to: node.id });
-  }
-
-  const rootNode = {
-    id: ROOT_NODE_ID,
-    name: label || "Flow parameters",
-    kind: "root",
-    instance: 1,
-    params: plan?.parameters || [],
-  };
-  return {
-    ...plan,
-    nodes: [...nodes, rootNode],
-    edges: [...edges, ...rootEdges],
-  };
-}
-
 export function inspectionStatus(info) {
   if (!info) return null;
   if (info.resolving === true) return "resolving";
@@ -93,25 +62,30 @@ export function inspectionStatus(info) {
   return "unresolved";
 }
 
-// Pure graph view: synthetic root, stable node keys, and inspection markers
-// kept out of the engine plan document.
+// Read-only structural view with real occurrences, parameters, and relationships.
 export function buildGraphView(plan, options = {}) {
   if (!plan) return null;
-  const base = withRootNode(plan, options.label);
   const inspection = options.inspection instanceof Map ? options.inspection : new Map();
+  const occurrences = planOccurrences(plan);
+  const edges = [
+    ...(Array.isArray(plan?.edges) ? plan.edges : []),
+    ...(Array.isArray(plan?.returned) ? plan.returned : []),
+  ];
   return {
-    ...base,
-    nodes: base.nodes.map((node) => {
-      const isRoot = node.kind === "root";
-      const key = isRoot ? ROOT_NODE_ID : nodeKey(node);
-      const info = isRoot ? null : inspection.get(key);
+    ...plan,
+    edges,
+    nodes: occurrences.map((node) => {
+      const key = nodeKey(node);
+      const info = inspection.get(key);
       const inspectionState = info
         ? inspectionStatus(info)
-        : !isRoot && inspection.size > 0
+        : inspection.size > 0
           ? "unresolved"
           : null;
       return {
         ...node,
+        kind: node.kind ?? (Number(node.id) === 0 ? "root" : "node"),
+        params: occurrenceParams(plan, node),
         key,
         inspectionState,
         provisional: inspectionState === "resolved",
@@ -195,7 +169,6 @@ export function renderGraph(svg, plan, options = {}) {
   svg.classList.remove("panning");
 
   const view = buildGraphView(plan, {
-    label: options.rootLabel,
     inspection: options.inspection,
   });
   const { nodes, links, positions, width, height } = computeLayout(view);

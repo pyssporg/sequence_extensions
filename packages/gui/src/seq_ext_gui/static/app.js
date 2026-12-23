@@ -4,20 +4,20 @@
 import {
   fitGraph,
   inspectionStatus,
-  ROOT_NODE_ID,
   renderGraph,
   selectGraphNode,
   setGraphNodeStates,
 } from "./graph.js";
 import {
-  buildRootPlan,
-  downstreamNodeKeys,
+  editedParamValue,
   indexResolved,
   nodeKey,
-  normalizePlan,
+  occurrenceParams,
   paramDisplay,
   planDocument,
+  planOccurrences,
   SCHEMA_MARKER,
+  upsertOverride,
 } from "./plan.js";
 import {
   applyRunRecord as applyRunStateRecord,
@@ -76,6 +76,8 @@ const state = {
   schema: null,
   nodes: [],
   plan: null,
+  planSynchronized: false,
+  rootInputs: null,
   inspection: new Map(),
   draft: false,
   selectedKey: null,
@@ -84,6 +86,7 @@ const state = {
   jobId: null,
   source: null,
   run: null,
+  runRecords: [],
   viewedJobId: null,
 };
 
@@ -464,7 +467,8 @@ async function selectFile(path) {
       if (importedBeforeSelection) {
         applyPlan(importedBeforeSelection, {
           status: "synchronizing imported plan…",
-          selectedKey: ROOT_NODE_ID,
+          selectedKey: nodeKey(importedBeforeSelection.root),
+          synchronized: false,
           draft: true,
         });
       }
@@ -472,14 +476,9 @@ async function selectFile(path) {
     renderTree();
     await loadNodeInventory(path);
     if (importedBeforeSelection) {
-      if (!state.flowName) {
-        const inferred = planFlowName(state.plan);
-        if (inferred) {
-          state.flowName = inferred;
-          syncNodeSelection();
-          renderCurrentPlan();
-        }
-      }
+      state.flowName = state.plan.root.name;
+      syncNodeSelection();
+      renderCurrentPlan();
       await evaluate();
     }
     return;
@@ -508,6 +507,8 @@ function clearPlan() {
   planToken += 1;
   clearReplanTimer();
   state.plan = null;
+  state.planSynchronized = false;
+  state.rootInputs = null;
   state.inspection = new Map();
   state.draft = false;
   state.planning = false;
@@ -535,12 +536,17 @@ async function selectFlow(name) {
   planToken += 1;
   state.planning = false;
   state.resolving = false;
+  state.plan = null;
+  state.planSynchronized = false;
+  state.rootInputs = (Array.isArray(card.params) ? card.params : []).map((param) => ({
+    ...param,
+    value: planDocument(param.default ?? null),
+  }));
+  state.draft = true;
+  state.selectedKey = nodeKey({ name: card.name, path: [card.name], instance: 1 });
   state.inspection = new Map();
-  applyPlan(buildRootPlan(card), {
-    status: "building plan…",
-    selectedKey: ROOT_NODE_ID,
-    draft: true,
-  });
+  ui.planStatus.textContent = "building plan…";
+  renderCurrentPlan();
   await evaluate();
 }
 
@@ -550,41 +556,6 @@ function syncNodeSelection() {
     card.classList.toggle("selected", selected);
     card.setAttribute("aria-selected", selected ? "true" : "false");
   }
-}
-
-// A unique discovered path root identifies the flow even when implementation
-// nodes are hidden from root-only discovery. Without one, infer an unused card
-// only when every plan child is itself a discovered card.
-function planFlowName(plan) {
-  const known = new Set(
-    (Array.isArray(state.nodes) ? state.nodes : []).map((node) => String(node?.name ?? "")),
-  );
-  const entries = Array.isArray(plan?.nodes) ? plan.nodes : [];
-  const roots = new Set();
-  for (const node of entries) {
-    const name = String(node?.name ?? "");
-    if (!name || (node?.kind ?? "node") === "gather") continue;
-    const path = Array.isArray(node?.path) ? node.path : [];
-    const root = path.length ? String(path[0] ?? "") : "";
-    if (!root) continue;
-    if (!known.has(root)) return null;
-    roots.add(root);
-  }
-  if (roots.size > 1) return null;
-
-  const used = new Set();
-  for (const node of entries) {
-    const name = String(node?.name ?? "");
-    if (!name || (node?.kind ?? "node") === "gather") continue;
-    const path = Array.isArray(node?.path) ? node.path : [];
-    const root = path.length ? String(path[0] ?? "") : "";
-    if (!known.has(name) && !known.has(root)) return null;
-    if (known.has(name)) used.add(name);
-  }
-  if (roots.size === 1) return [...roots][0];
-
-  const unused = [...known].filter((name) => name && !used.has(name));
-  return unused.length === 1 ? unused[0] : null;
 }
 
 function flowSelectionError() {
@@ -686,13 +657,12 @@ function buildNodeCard(node) {
 // ------------------------------------------------------------------- plan ----
 
 function selectedPlanNode() {
-  if (!state.plan || !state.selectedKey || state.selectedKey === ROOT_NODE_ID) return null;
-  return (state.plan.nodes || []).find((node) => nodeKey(node) === state.selectedKey) || null;
+  if (!state.plan || !state.selectedKey) return null;
+  return planOccurrences(state.plan).find((node) => nodeKey(node) === state.selectedKey) || null;
 }
 
 function planHasKey(plan, key) {
-  if (key === ROOT_NODE_ID) return true;
-  return (plan?.nodes || []).some((node) => nodeKey(node) === key);
+  return planOccurrences(plan).some((node) => nodeKey(node) === key);
 }
 
 function syncResolveButton() {
@@ -724,7 +694,6 @@ function renderGraphOnly() {
     onResolve: resolveNodeByKey,
     selectedKey: state.selectedKey,
     inspection: state.inspection,
-    rootLabel: state.flowName || "",
     emptyText: state.planning ? "Synchronizing plan…" : "Root flow — no child nodes.",
   });
 }
@@ -773,25 +742,31 @@ function staleInspectionForKey(key) {
   renderGraphOnly();
 }
 
-function buildPayload() {
+function buildPayload(document = undefined) {
+  const current = document === undefined
+    ? (state.plan ? planDocument(state.plan) : null)
+    : planDocument(document);
   return {
     flow_file: state.flowFile,
     flow_name: state.flowName || null,
-    plan: state.plan ? planDocument(state.plan) : null,
+    plan: current,
+    root_inputs: current
+      ? null
+      : Object.fromEntries((state.rootInputs || []).map((param) => [param.name, param.value])),
   };
 }
 
 function applyPlan(plan, options = {}) {
-  const normalized = normalizePlan(plan);
-  state.plan = normalized;
+  const document = planDocument(plan);
+  state.plan = document;
+  state.rootInputs = null;
   state.draft = options.draft === true;
+  state.planSynchronized = options.synchronized !== false;
   if (options.inspection instanceof Map) state.inspection = options.inspection;
-  const wanted =
-    options.selectedKey !== undefined && options.selectedKey !== null
-      ? String(options.selectedKey)
-      : ROOT_NODE_ID;
-  state.selectedKey = planHasKey(normalized, wanted) ? wanted : ROOT_NODE_ID;
-  ui.planStatus.textContent = options.status || SCHEMA_MARKER;
+  const rootKey = document?.root ? nodeKey(document.root) : null;
+  const wanted = options.selectedKey ?? rootKey;
+  state.selectedKey = planHasKey(document, wanted) ? wanted : rootKey;
+  ui.planStatus.textContent = options.status || `${SCHEMA_MARKER} · synchronized`;
   renderCurrentPlan();
 }
 
@@ -804,25 +779,29 @@ async function importPlanText(text, label, artifactGeneration = null) {
     showEvalError(`Cannot import ${label}: invalid JSON (${error.message})`);
     return;
   }
-  if (!document || document.schema !== SCHEMA_MARKER) {
-    showEvalError(`Cannot import ${label}: schema must be "${SCHEMA_MARKER}".`);
+  const version = document?.schema;
+  if (version !== SCHEMA_MARKER) {
+    showEvalError(
+      `Cannot import ${label}: unsupported plan version ${JSON.stringify(version ?? null)}; only "${SCHEMA_MARKER}" is supported.`,
+    );
     return;
   }
-  // Follow discovery replacements until this import can use one current
-  // inventory. Automatic selection must not infer from an outdated generation.
+
   let inventoryGeneration = nodeInventoryToken;
   do {
     inventoryGeneration = nodeInventoryToken;
     await inventoryReady;
     if (artifactGeneration !== null && artifactGeneration !== artifactToken) return;
   } while (inventoryGeneration !== nodeInventoryToken);
-  if (!state.flowName) {
-    const inferred = planFlowName(document);
-    if (inferred) {
-      state.flowName = inferred;
-      syncNodeSelection();
-    }
+
+  const rootName = document.root?.name;
+  if (rootName && state.flowName && rootName !== state.flowName) {
+    showEvalError(
+      `Selected flow ${JSON.stringify(state.flowName)} does not match document root ${JSON.stringify(rootName)}.`,
+    );
+    return;
   }
+  if (rootName) state.flowName = rootName;
   planToken += 1;
   state.planning = false;
   state.resolving = false;
@@ -831,7 +810,8 @@ async function importPlanText(text, label, artifactGeneration = null) {
   try {
     applyPlan(document, {
       status: "synchronizing imported plan…",
-      selectedKey: state.selectedKey || ROOT_NODE_ID,
+      selectedKey: document.root ? nodeKey(document.root) : null,
+      synchronized: false,
       draft: true,
     });
   } catch (error) {
@@ -869,7 +849,8 @@ function exportPlan() {
 
 function validateRequiredInputs() {
   const missing = [];
-  for (const param of state.plan?.parameters || []) {
+  const parameters = state.plan?.parameters || state.rootInputs || [];
+  for (const param of parameters) {
     if (!param.required) continue;
     const value = param.value;
     if (value === undefined || value === null) {
@@ -894,8 +875,9 @@ function scheduleEvaluate() {
   state.draft = true;
   state.planning = false;
   state.resolving = false;
+  state.planSynchronized = false;
   state.inspection = new Map();
-  ui.planStatus.textContent = "synchronizing plan…";
+  ui.planStatus.textContent = "edited · unvalidated";
   renderGraphOnly();
   syncControls();
   replanTimer = setTimeout(() => {
@@ -905,20 +887,25 @@ function scheduleEvaluate() {
 }
 
 function invalidatePendingWorkForNodeEdit() {
+  state.planSynchronized = false;
   if (state.planning || state.draft) {
     scheduleEvaluate();
     return;
   }
-  if (!state.resolving) return;
+  if (!state.resolving) {
+    ui.planStatus.textContent = "edited · unvalidated";
+    syncControls();
+    return;
+  }
   planToken += 1;
   state.resolving = false;
   markAllInspectionStale();
-  ui.planStatus.textContent = SCHEMA_MARKER;
+  ui.planStatus.textContent = "edited · unvalidated";
   renderGraphOnly();
   syncControls();
 }
 
-async function evaluate() {
+async function evaluate(document = undefined) {
   if (state.planning || state.resolving) return;
   clearReplanTimer();
   if (!state.flowFile) {
@@ -934,29 +921,31 @@ async function evaluate() {
   const missing = validateRequiredInputs();
   if (missing.length) {
     state.draft = true;
-    ui.planStatus.textContent = "flow-plan/3 · root inputs required";
+    state.planSynchronized = false;
+    ui.planStatus.textContent = `${SCHEMA_MARKER} · root inputs required`;
     showEvalError(`Missing required flow parameter(s): ${missing.join(", ")}`);
     syncControls();
     return;
   }
   const token = ++planToken;
   state.draft = true;
+  state.planSynchronized = false;
   state.planning = true;
   ui.planStatus.textContent = "synchronizing plan…";
   syncControls();
   try {
-    const result = await postJson("/api/evaluate", buildPayload());
+    const result = await postJson("/api/evaluate", buildPayload(document));
     if (token !== planToken) return;
     handleEvaluateResult(result);
   } catch (error) {
     if (token !== planToken) return;
     showEvalError(`Plan synchronization failed: ${error.message}`);
-    ui.planStatus.textContent = "flow-plan/3 · sync failed";
+    ui.planStatus.textContent = `${SCHEMA_MARKER} · sync failed`;
   } finally {
     if (token === planToken) {
       state.planning = false;
       if (ui.planStatus.textContent === "synchronizing plan…") {
-        ui.planStatus.textContent = state.draft ? "flow-plan/3 · sync failed" : SCHEMA_MARKER;
+        ui.planStatus.textContent = state.draft ? `${SCHEMA_MARKER} · sync failed` : SCHEMA_MARKER;
       }
       renderCurrentPlan();
     }
@@ -984,13 +973,17 @@ function handleEvaluateResult(result) {
     state.flowName = result.flow_name;
     syncNodeSelection();
   }
-  const wanted = state.selectedKey || ROOT_NODE_ID;
+  const wanted = state.selectedKey || nodeKey(result.plan.root);
+  const synchronized = result.plan_synchronized === true;
   state.inspection = new Map();
-  applyPlan(result.plan, { status: SCHEMA_MARKER, selectedKey: wanted });
+  applyPlan(result.plan, {
+    synchronized,
+    selectedKey: wanted,
+    status: synchronized ? `${SCHEMA_MARKER} · synchronized` : "saved exploration · unvalidated",
+  });
 }
 
 function resolveNodeByKey(key) {
-  if (String(key) === String(ROOT_NODE_ID)) return;
   selectNode(key);
   resolveSelectedNode();
 }
@@ -1033,7 +1026,7 @@ async function resolveSelectedNode() {
     value: null,
   });
   state.resolving = true;
-  ui.planStatus.textContent = "flow-plan/3 · resolving occurrence";
+  ui.planStatus.textContent = `${SCHEMA_MARKER} · resolving occurrence`;
   renderCurrentPlan();
   try {
     const result = await postJson("/api/resolve", {
@@ -1060,7 +1053,7 @@ async function resolveSelectedNode() {
           resolving: false,
           stale: true,
         });
-        ui.planStatus.textContent = "flow-plan/3 · resolution failed";
+        ui.planStatus.textContent = `${SCHEMA_MARKER} · resolution failed`;
       }
       renderCurrentPlan();
     }
@@ -1090,8 +1083,9 @@ function handleResolveResult(result) {
   }
   state.inspection = indexResolved(result.resolved);
   applyPlan(result.plan, {
-    selectedKey: state.selectedKey || ROOT_NODE_ID,
-    status: "flow-plan/3 · resolution current",
+    synchronized: true,
+    selectedKey: state.selectedKey || nodeKey(result.plan.root),
+    status: "flow-plan/4 · synchronized",
   });
 }
 
@@ -1119,7 +1113,7 @@ function widgetKind(type) {
 function toNumber(text, integer) {
   const value = Number(text);
   if (!Number.isFinite(value)) return null;
-  if (integer && !Number.isInteger(value)) return null;
+  if (integer && !Number.isSafeInteger(value)) return null;
   return value;
 }
 
@@ -1242,24 +1236,24 @@ function buildParam(param, commit) {
   return row;
 }
 
-// A Path parameter travels as {path, sha256}; its path string, else null.
+// A v4 Path is tagged; its display string never replaces the tag itself.
 function pathValue(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  return typeof value.path === "string" ? value.path : null;
+  return value.$flow === "path" && typeof value.value === "string" ? value.value : null;
 }
 
 function displayParamValue(value, type) {
+  if (
+    value?.$flow === "float" ||
+    (value?.$flow === "int" && typeof value.value === "string")
+  ) {
+    return value.value;
+  }
   if (String(type || "").toLowerCase().includes("path")) {
     const path = pathValue(value);
     if (path !== null) return path;
   }
   return value;
-}
-
-function setNodeParamValue(node, name, value) {
-  for (const param of node.params || []) {
-    if (param.name === name) param.value = value;
-  }
 }
 
 function setPolicyValue(node, key, value) {
@@ -1317,14 +1311,16 @@ function buildAutoResolveToggle(node) {
   input.checked = node.auto_resolve === true;
   input.addEventListener("change", () => {
     node.auto_resolve = input.checked;
+    upsertOverride(state.plan, node, { auto_resolve: input.checked });
+    state.planSynchronized = false;
     staleInspectionForKey(nodeKey(node));
-    invalidatePendingWorkForNodeEdit();
+    scheduleEvaluate();
   });
   const text = document.createElement("span");
   text.textContent = "auto_resolve";
   const note = document.createElement("span");
   note.className = "muted";
-  note.textContent = "eligible for the inspection frontier";
+  note.textContent = "eligible for automatic exploration";
   label.htmlFor = input.id;
   label.append(input, text, note);
   return label;
@@ -1334,21 +1330,16 @@ function renderNodeEditor() {
   ui.nodeEditor.replaceChildren();
   syncResolveButton();
   if (!state.plan) {
-    ui.selectedNode.textContent = "none";
-    ui.nodeEditor.append(message("Select a node in the graph.", "muted"));
-    return;
-  }
-  if (state.selectedKey === ROOT_NODE_ID) {
-    ui.selectedNode.textContent = state.flowName || "Flow parameters";
-    const params = state.plan.parameters || [];
-    if (!params.length) {
-      ui.nodeEditor.append(message("No flow inputs.", "muted"));
+    if (!state.rootInputs) {
+      ui.selectedNode.textContent = "none";
+      ui.nodeEditor.append(message("Select a node in the graph.", "muted"));
       return;
     }
-    for (const param of params) {
+    ui.selectedNode.textContent = state.flowName || "root";
+    for (const param of state.rootInputs) {
       ui.nodeEditor.append(
         buildParam({ ...param, value: displayParamValue(param.value, param.type) }, (value) => {
-          param.value = value;
+          param.value = editedParamValue(param, value);
           scheduleEvaluate();
         }),
       );
@@ -1369,16 +1360,22 @@ function renderNodeEditor() {
   const inspectionDetails = buildInspectionDetails(inspection);
   if (inspectionDetails) ui.nodeEditor.append(inspectionDetails);
 
-  const params = node.params || [];
+  const params = occurrenceParams(state.plan, node);
   if (!params.length) {
-    ui.nodeEditor.append(message("No parameters on this node.", "muted"));
+    ui.nodeEditor.append(message("No parameters on this occurrence.", "muted"));
   } else {
     for (const param of params) {
       ui.nodeEditor.append(
         buildParam({ ...param, value: displayParamValue(param.value, param.type) }, (value) => {
-          setNodeParamValue(node, param.name, value);
+          param.value = editedParamValue(param, value);
           staleInspectionForKey(nodeKey(node));
-          invalidatePendingWorkForNodeEdit();
+          if (Number(node.id) === 0) scheduleEvaluate();
+          else {
+            upsertOverride(state.plan, node, {
+              params: [{ name: param.name, value: param.value }],
+            });
+            invalidatePendingWorkForNodeEdit();
+          }
         }),
       );
     }
@@ -1451,6 +1448,7 @@ function buildPolicyEditor(node) {
         const parsed = parsePolicyField(input.checked, field);
         error.classList.add("hidden");
         setPolicyValue(node, key, parsed.value);
+        upsertOverride(state.plan, node, { policy: { [key]: parsed.value } });
         staleInspectionForKey(nodeKey(node));
         invalidatePendingWorkForNodeEdit();
       });
@@ -1473,6 +1471,7 @@ function buildPolicyEditor(node) {
         }
         error.classList.add("hidden");
         setPolicyValue(node, key, parsed.value);
+        upsertOverride(state.plan, node, { policy: { [key]: parsed.value } });
         staleInspectionForKey(nodeKey(node));
         invalidatePendingWorkForNodeEdit();
       });
@@ -1613,11 +1612,13 @@ async function viewRun(jobId) {
 
 function startRunGraph() {
   state.run = buildRunState(state.plan);
+  state.runRecords = [];
   refreshRunGraph();
 }
 
 function applyRunRecord(record) {
   if (!state.run) return;
+  state.runRecords.push(record);
   if (applyRunStateRecord(state.run, record)) refreshRunGraph();
 }
 
@@ -1626,11 +1627,15 @@ function refreshRunGraph() {
   setGraphNodeStates(ui.graph, computeRunStates(state.run));
 }
 
-function finishRunGraph() {
-  const run = state.run;
+function finishRunGraph(plan = null) {
+  const run = plan ? buildRunState(plan) : state.run;
   if (!run) return;
+  if (plan) {
+    for (const record of state.runRecords) applyRunStateRecord(run, record);
+  }
   setGraphNodeStates(ui.graph, new Map(run.outcomes));
   state.run = null;
+  state.runRecords = [];
 }
 
 // ----------------------------------------------------------------- execute ----
@@ -1708,7 +1713,7 @@ function openStream(jobId, replay = false) {
     const data = parseEvent(event);
     state.source = null;
     if (!replay) state.jobId = null;
-    finishRun(data, jobId);
+    finishRun(data, jobId, replay);
   });
   source.onerror = () => {
     if (state.source === source) setJobStatus("stream disconnected — retrying");
@@ -1723,10 +1728,29 @@ function parseEvent(event) {
   }
 }
 
-function finishRun(data, jobId) {
+function finishRun(data, jobId, replay = false) {
   setJobStatus(data?.state || "done");
   state.viewedJobId = jobId;
-  finishRunGraph();
+  const completedPlan = replay ? null : data?.result?.plan || null;
+  if (completedPlan) {
+    if (data.result.flow_name && data.result.flow_name !== state.flowName) {
+      state.flowName = data.result.flow_name;
+      syncNodeSelection();
+    }
+    const synchronized = data.result.plan_synchronized === true;
+    const status = synchronized
+      ? `${SCHEMA_MARKER} · synchronized`
+      : state.planSynchronized
+        ? "edited · unvalidated"
+        : "saved exploration · unvalidated";
+    markAllInspectionStale();
+    applyPlan(completedPlan, {
+      synchronized,
+      selectedKey: state.selectedKey || nodeKey(completedPlan.root),
+      status,
+    });
+  }
+  finishRunGraph(completedPlan);
   setRunIdentity({ result: data?.result }, jobId);
   showResult(data?.result, data?.state, data?.error, jobId);
   if (data?.result && Array.isArray(data.result.warnings)) {

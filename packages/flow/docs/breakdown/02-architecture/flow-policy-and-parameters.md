@@ -19,7 +19,7 @@ Policy fields are `retries` (default `0`), `retry_delay_seconds` (default `0.0`)
 and `save_payloads` (boolean, default `False`). Policy precedence is explicit code override (`override(policy=...)`),
 then plan policy, then an `@node` keyword, then the built-in default, applied field by field. The log records the
 effective values and each field's source (`code`, `plan`, `node`, `builtin`); plan policy and export carry the
-optional `save_payloads` field owned by (Flow-plan/3 is the wire contract) `INFO-049`.
+optional `save_payloads` field owned by (Flow-plan/4 is the only plan wire contract) `INFO-049`.
 
 A code-bound parameter is read-only with its reason; an override naming it is refused before the run. A
 dependency-supplied parameter is read-only (`supplied by another step`); a parameter forwarded from another node's

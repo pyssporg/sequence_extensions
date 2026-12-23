@@ -148,11 +148,11 @@ def test_headless_demo_example(tmp_path, capsys):
 
     module = demo.load_example_module(run_dir)
     document = demo.load_plan(run_dir / "plan.json")
-    assert document["schema"] == "flow-plan/3"
+    assert document["schema"] == "flow-plan/4"
     planned = demo.plan_campaign(module, "campaign", document, run_dir)
     assert planned == {
         "flow_name": "campaign",
-        "plan_schema": "flow-plan/3",
+        "plan_schema": "flow-plan/4",
         "plan_nodes": 10,
         "plan_only_run": None,
     }
@@ -162,7 +162,7 @@ def test_headless_demo_example(tmp_path, capsys):
     printed = capsys.readouterr().out
 
     assert returned["flow_name"] == "campaign"
-    assert returned["plan_schema"] == "flow-plan/3"
+    assert returned["plan_schema"] == "flow-plan/4"
     assert returned["plan_nodes"] == 10
     assert returned["plan_only_run"] is None
     assert returned["status"] == "ok"
@@ -173,7 +173,7 @@ def test_headless_demo_example(tmp_path, capsys):
 
     for line in (
         "flow: campaign",
-        "plan schema: flow-plan/3",
+        "plan schema: flow-plan/4",
         "plan nodes: 10",
         "plan_only run: None",
         "run status: ok",

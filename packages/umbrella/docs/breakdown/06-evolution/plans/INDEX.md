@@ -9,5 +9,5 @@ summary: The working plan for each selected IMP, in the order the IMPs were sele
 
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with `bdf registers`. -->
-
+- [IMP-058-portable-structural-frontier-plans](IMP-058-portable-structural-frontier-plans.md)
 <!-- pb:index:end -->

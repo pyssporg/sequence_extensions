@@ -101,7 +101,7 @@ def create_app(
 
     @app.get("/api/schema")
     def schema_form() -> dict[str, Any]:
-        """The published flow-plan/3 form metadata for parameters and policy."""
+        """The published flow-plan/4 form metadata for parameters and policy."""
         return {
             "schema": schema_marker(),
             "param": param_form(),

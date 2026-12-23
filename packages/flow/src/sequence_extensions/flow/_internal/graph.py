@@ -130,12 +130,14 @@ class FlowNode:
         self._call_args = tuple(args)
         self._call_kwargs = dict(kwargs or {})
         self._auto_resolve = bool(auto_resolve)
+        self._auto_overridden = False
         self._declared_policy = dict(declared_policy or {})
         self._plan_policy = None
         self._override_policy = {}
         self._parent_attempt = None
         self._construct_return_refs = ()
-        self._runtime_param_value_ids = frozenset()
+        self._structural_expanded = kind == "gather"
+        self._structural_unsupported_return = False
         self._gather_template = None
         self._gather_deps = []
         self._future = None
@@ -149,10 +151,7 @@ class FlowNode:
             self._configure_initial_future(process=NodeFuture.creation_process(self))
 
     def __repr__(self):
-        return (
-            f"<FlowNode {self._name!r} path={self._path!r} "
-            f"instance={self._instance}>"
-        )
+        return f"<FlowNode {self._name!r} path={self._path!r} instance={self._instance}>"
 
     # ------------------------------------------------------------ #
     # Public members
@@ -199,11 +198,7 @@ class FlowNode:
     def dependents(self):
         if self.graph is None or self._future is None:
             return ()
-        futures = [
-            node._future
-            for node in self.graph.nodes
-            if node._future is not None
-        ]
+        futures = [node._future for node in self.graph.nodes if node._future is not None]
         shape = RecursiveGraph(futures).shape()
         sources = shape.dependents.get(self._future, ())
         dependents = set(GraphNodes.ordered_occurrences(self.graph, sources))
@@ -279,6 +274,7 @@ class FlowNode:
                     pairs.append((node, spec.name))
         return pairs
 
+
 class FlowGraph:
     """Nodes, edges, auto_resolve, records, and blocked frontier."""
 
@@ -290,6 +286,15 @@ class FlowGraph:
             self._by_identity[root.identity_key()] = root
         self._records: list[dict] = []
         self._rebuild_nodes: set[FlowNode] = set()
+        self._pruned_overrides = {}
+        self._structural_restore = False
+        self._structural_document = None
+        self._decoded_document = None
+        self._structural_dirty = False
+        self._plan_parameters = None
+        self._original_parameters = None
+        self._plan_overrides = {}
+        self._plan_synchronized = False
         self._run_lock = threading.Lock()
 
     # ------------------------------------------------------------ #
@@ -330,9 +335,7 @@ class FlowGraph:
 
     @property
     def has_unresolved_nodes(self):
-        return any(
-            not GraphNodes.resolved_value(node)[1] for node in self.nodes
-        )
+        return any(not GraphNodes.resolved_value(node)[1] for node in self.nodes)
 
     @property
     def blocked_frontier(self):
@@ -341,9 +344,7 @@ class FlowGraph:
             if GraphNodes.resolved_value(node)[1]:
                 continue
             missing = tuple(
-                dep
-                for dep in node.argument_deps()
-                if not GraphNodes.resolved_value(dep)[1]
+                dep for dep in node.argument_deps() if not GraphNodes.resolved_value(dep)[1]
             )
             if missing:
                 out.append((node, missing))
@@ -358,6 +359,17 @@ class FlowGraph:
     def add_node(self, node):
         self.nodes.append(node)
         self._by_identity[node.identity_key()] = node
+        pending = self._pruned_overrides.pop(node.identity_key(), None)
+        if pending is not None:
+            params, policy, auto_resolve = pending
+            for name, value in params.items():
+                spec = node._spec(name)
+                if spec is not None and not spec.read_only:
+                    spec.value = value
+                    spec.has_value = True
+                    spec.overridden = True
+            node._override_policy.update(policy)
+            node.auto_resolve = auto_resolve
         return node
 
     def node_by_identity(self, key):
@@ -384,9 +396,10 @@ class FlowGraph:
         self._rebuild_nodes.discard(node)
 
     def invalidate(self, node, *, rebuild):
-        for other in self.nodes:
-            other._construct_return_refs = ()
         if rebuild:
+            node._construct_return_refs = ()
+            node._structural_expanded = False
+            self.prune_descendants(node)
             self._rebuild_nodes.add(node)
 
     def prune_descendants(self, node):
@@ -406,5 +419,16 @@ class FlowGraph:
             return
         self.nodes = kept
         for other in removed:
+            params = {
+                spec.name: spec.value
+                for spec in other._specs
+                if spec.dependency is None and spec.overridden and spec.has_value
+            }
+            if params or other._override_policy:
+                self._pruned_overrides[other.identity_key()] = (
+                    params,
+                    dict(other._override_policy),
+                    other.auto_resolve,
+                )
             self._by_identity.pop(other.identity_key(), None)
             self._rebuild_nodes.discard(other)

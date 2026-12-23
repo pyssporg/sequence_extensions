@@ -1,18 +1,13 @@
 {
   "edges": [
     {
-      "from": 0,
-      "param": "prepared_path",
-      "to": 1
-    },
-    {
-      "from": 0,
+      "from": 1,
       "param": "prepared_path",
       "to": 2
     },
     {
       "from": 1,
-      "param": "sim_path",
+      "param": "prepared_path",
       "to": 3
     },
     {
@@ -22,50 +17,63 @@
     },
     {
       "from": 3,
+      "param": "sim_path",
       "to": 5
     },
     {
       "from": 4,
-      "to": 5
+      "param": null,
+      "to": 6
+    },
+    {
+      "from": 5,
+      "param": null,
+      "to": 6
+    }
+  ],
+  "overrides": [
+    {
+      "name": "pipeline",
+      "path": [
+        "pipeline"
+      ],
+      "instance": 1,
+      "auto_resolve": true
     }
   ],
   "nodes": [
     {
       "auto_resolve": false,
-      "id": 0,
+      "id": 1,
       "instance": 1,
       "kind": "node",
       "name": "prepare_data",
       "params": [
         {
-          "default": null,
           "name": "raw_path",
           "read_only": true,
           "reason": "the code passes this value explicitly",
           "required": true,
           "type": "Path",
           "value": {
-            "path": "data/raw_measurements.csv",
-            "sha256": "db49b63bd8481b1133f46650223337846f21859869668504879113885aafafa6"
+            "$flow": "path",
+            "value": "data/raw_measurements.csv"
           }
         },
         {
-          "default": null,
           "name": "out_dir",
           "read_only": true,
           "reason": "the code passes this value explicitly",
           "required": true,
           "type": "Path",
           "value": {
-            "path": "_out",
-            "sha256": null
+            "$flow": "path",
+            "value": "_out"
           }
         },
         {
-          "default": null,
           "name": "simulations",
-          "read_only": true,
-          "reason": "the code passes this value explicitly",
+          "read_only": false,
           "required": true,
           "type": "int",
           "value": 2
@@ -78,18 +86,18 @@
       "policy": {
         "retries": 0,
         "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     },
     {
       "auto_resolve": false,
-      "id": 1,
+      "id": 2,
       "instance": 1,
       "kind": "node",
       "name": "simulate",
       "params": [
         {
-          "default": null,
           "name": "prepared_path",
           "read_only": true,
           "reason": "supplied by another step",
@@ -106,22 +114,37 @@
           "value": 0
         },
         {
-          "default": 0.8,
+          "default": {
+            "$flow": "float",
+            "value": "0.8"
+          },
           "name": "gain",
+          "read_only": false,
           "required": false,
           "type": "float",
-          "value": 0.8
+          "value": {
+            "$flow": "float",
+            "value": "0.8"
+          }
         },
         {
-          "default": 0.8,
+          "default": {
+            "$flow": "float",
+            "value": "0.8"
+          },
           "name": "damping",
+          "read_only": false,
           "required": false,
           "type": "float",
-          "value": 0.8
+          "value": {
+            "$flow": "float",
+            "value": "0.8"
+          }
         },
         {
           "default": false,
           "name": "force_failure",
+          "read_only": false,
           "required": false,
           "type": "bool",
           "value": false
@@ -134,18 +157,18 @@
       "policy": {
         "retries": 0,
         "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     },
     {
       "auto_resolve": false,
-      "id": 2,
+      "id": 3,
       "instance": 2,
       "kind": "node",
       "name": "simulate",
       "params": [
         {
-          "default": null,
           "name": "prepared_path",
           "read_only": true,
           "reason": "supplied by another step",
@@ -162,22 +185,37 @@
           "value": 1
         },
         {
-          "default": 0.8,
+          "default": {
+            "$flow": "float",
+            "value": "0.8"
+          },
           "name": "gain",
+          "read_only": false,
           "required": false,
           "type": "float",
-          "value": 0.8
+          "value": {
+            "$flow": "float",
+            "value": "0.8"
+          }
         },
         {
-          "default": 0.8,
+          "default": {
+            "$flow": "float",
+            "value": "0.8"
+          },
           "name": "damping",
+          "read_only": false,
           "required": false,
           "type": "float",
-          "value": 0.8
+          "value": {
+            "$flow": "float",
+            "value": "0.8"
+          }
         },
         {
           "default": false,
           "name": "force_failure",
+          "read_only": false,
           "required": false,
           "type": "bool",
           "value": false
@@ -190,51 +228,18 @@
       "policy": {
         "retries": 0,
         "retry_delay_seconds": 0.0,
-        "timeout": null
-      }
-    },
-    {
-      "auto_resolve": false,
-      "id": 3,
-      "instance": 1,
-      "kind": "node",
-      "name": "postprocess",
-      "params": [
-        {
-          "default": null,
-          "name": "sim_path",
-          "read_only": true,
-          "reason": "supplied by another step",
-          "required": false,
-          "type": "Path"
-        },
-        {
-          "default": 0.1,
-          "name": "threshold",
-          "required": false,
-          "type": "float",
-          "value": 0.1
-        }
-      ],
-      "path": [
-        "pipeline",
-        "postprocess"
-      ],
-      "policy": {
-        "retries": 0,
-        "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     },
     {
       "auto_resolve": false,
       "id": 4,
-      "instance": 2,
+      "instance": 1,
       "kind": "node",
       "name": "postprocess",
       "params": [
         {
-          "default": null,
           "name": "sim_path",
           "read_only": true,
           "reason": "supplied by another step",
@@ -242,11 +247,18 @@
           "type": "Path"
         },
         {
-          "default": 0.1,
+          "default": {
+            "$flow": "float",
+            "value": "0.1"
+          },
           "name": "threshold",
+          "read_only": false,
           "required": false,
           "type": "float",
-          "value": 0.1
+          "value": {
+            "$flow": "float",
+            "value": "0.1"
+          }
         }
       ],
       "path": [
@@ -256,12 +268,53 @@
       "policy": {
         "retries": 0,
         "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     },
     {
       "auto_resolve": false,
       "id": 5,
+      "instance": 2,
+      "kind": "node",
+      "name": "postprocess",
+      "params": [
+        {
+          "name": "sim_path",
+          "read_only": true,
+          "reason": "supplied by another step",
+          "required": false,
+          "type": "Path"
+        },
+        {
+          "default": {
+            "$flow": "float",
+            "value": "0.1"
+          },
+          "name": "threshold",
+          "read_only": false,
+          "required": false,
+          "type": "float",
+          "value": {
+            "$flow": "float",
+            "value": "0.1"
+          }
+        }
+      ],
+      "path": [
+        "pipeline",
+        "postprocess"
+      ],
+      "policy": {
+        "retries": 0,
+        "retry_delay_seconds": 0.0,
+        "save_payloads": false,
+        "timeout": null
+      }
+    },
+    {
+      "auto_resolve": false,
+      "id": 6,
       "instance": 1,
       "kind": "gather",
       "name": "gather",
@@ -273,6 +326,7 @@
       "policy": {
         "retries": 0,
         "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     }
@@ -281,24 +335,54 @@
     {
       "default": "data/raw_measurements.csv",
       "name": "raw_path",
+      "read_only": false,
       "required": false,
       "type": "Path",
-      "value": "data/raw_measurements.csv"
+      "value": {
+        "$flow": "path",
+        "value": "data/raw_measurements.csv"
+      }
     },
     {
       "default": "_out",
       "name": "out_dir",
+      "read_only": false,
       "required": false,
       "type": "Path",
-      "value": "_out"
+      "value": {
+        "$flow": "path",
+        "value": "_out"
+      }
     },
     {
       "default": 2,
       "name": "simulations",
+      "read_only": false,
       "required": false,
       "type": "int",
       "value": 2
     }
   ],
-  "schema": "flow-plan/3"
+  "returned": [
+    {
+      "from": 6,
+      "to": 0
+    }
+  ],
+  "root": {
+    "auto_resolve": true,
+    "id": 0,
+    "instance": 1,
+    "name": "pipeline",
+    "path": [
+      "pipeline"
+    ],
+    "policy": {
+      "retries": 0,
+      "retry_delay_seconds": 0.0,
+      "save_payloads": false,
+      "timeout": null
+    }
+  },
+  "schema": "flow-plan/4"
 }

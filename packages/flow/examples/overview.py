@@ -19,15 +19,14 @@ def overview(
     """Construct, resolve, find, transient-resolve, override, export, and run."""
     out_dir = Path(out_dir)
     with FlowExecutor(max_workers=workers, log=out_dir / "runs") as flow:
-        graph = flow.construct(
-            flow.lazy_root(campaign, limit, 3, plan=None), expand=True
-        )
+        graph = flow.construct(flow.lazy_root(campaign, limit, 3))
+        flow.resolve(graph, graph._root)
         flow.resolve(graph)
         train = graph.find("train", instance=1)
         snapshot = flow.resolve(graph, train)
         transient_provisional = train in snapshot
         flow.enable_auto_resolve(graph, train)
-        flow.override(graph, train, params={"epochs": epochs})
+        flow.override(graph, None, params={"epochs": epochs})
         flow.resolve(graph)
         plan_path = out_dir / "inspection-plan.json"
         plan = flow.export_plan(graph, plan_path)
@@ -35,7 +34,7 @@ def overview(
     records = RunLog.records(run.log)
     return {
         "auto_resolve": train.auto_resolve,
-        "epochs": train.params["epochs"],
+        "epochs": graph._root.params["epochs"],
         "log": str(run.log),
         "nodes": [entry["name"] for entry in plan["nodes"]],
         "plan_path": str(plan_path),

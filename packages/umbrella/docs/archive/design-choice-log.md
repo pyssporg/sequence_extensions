@@ -7,6 +7,9 @@ stream.
 
 | Date | ID | Decision | Layers | Status | Record |
 |---|---|---|---|---|---|
+| 2026-12-22 | DR-027 | Only current override and exploration plans are supported | architecture, implementation, verification, operation | accepted | `DR-027` |
+| 2026-12-22 | DR-026 | Flow plans preserve overrides and exploration, not runtime authority | architecture, implementation, verification, operation | superseded | `DR-026` |
+| 2026-12-22 | DR-025 | Structural frontier plans restore structure and execute fresh | architecture, implementation, verification, operation | superseded | `DR-025` |
 | 2026-12-22 | DR-024 | Pin cancellation scope, timing, and audit semantics | product, architecture, implementation | accepted | `DR-024` |
 | 2026-12-22 | DR-023 | Futures owns future and graph state; flow observes for audit | architecture, implementation | accepted | `DR-023` |
 | 2026-12-21 | DR-022 | Flow runs on the futures graph substrate | architecture, implementation | accepted | `DR-022` |

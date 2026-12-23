@@ -15,12 +15,11 @@ The reader tracing a GUI edit into the engine uses this leaf to see where the ed
 
 ---
 
-The GUI edits the plan document, and the headless adapter carries each edit to the engine as a `flow-plan/3` document (`lazy_root(..., plan=...)` creates the root handle and `construct(handle, plan=...)` builds the graph) and `FlowExecutor.override` semantics, whose matching and precedence rules belong to the engine, not the GUI.
+The GUI edits authoritative root inputs, exact-identity overrides, and exploration in the real `flow-plan/4` document, then passes that complete document to the runner. Cached nodes, edges, `read_only`, `reason`, and effective values are view data only.
 
-- A node edit carries `path` and `instance`, so it targets one occurrence.
-- Parameter, policy, and `auto_resolve` edits are overlaid through `FlowExecutor.override` (which accepts `auto_resolve=None` and validates it as true or false) on the graph; the graph is exported back to a `flow-plan/3` document and execution rebuilds from that document with `lazy_root(..., plan=...)` and `construct(..., plan=...)`.
-- The document's `nodes[].policy` and `nodes[].auto_resolve` are applied by `FlowExecutor.override` / `lazy_root(..., plan=...)` / `construct(..., plan=...)` and the headless node override by node identity.
-- Planning passes root parameters into fresh construction and never re-emits them as overrides. A root-only seed needs one `run_flow` call; the fresh-baseline override pass runs only for actual node edits, while stale-identity checks still compare every seed node.
-- The GUI re-plans with the edit and compares the two documents before the run; `resolve_flow` applies overrides once and re-locates the target after them.
-- The engine's precedence applies: a plan policy value beats a step's own declared policy, while an explicit code binding or policy value wins; a read-only parameter or changed explicit code binding is refused or skipped with its reason.
-- An `auto_resolve` toggle and parameter or policy edits are keyed by node identity, so automatic synchronization re-applies them to the same occurrence. An identity absent from the fresh plan, or a seed node with no identity, is skipped with a warning for that occurrence and never applied name-wide. The warning tells the user to select and edit a current occurrence after automatic synchronization.
+- Root-input edits update `parameters`. Every non-root parameter, policy, and `auto_resolve` edit upserts one exact-identity `overrides` entry; partial policies and dormant overrides survive.
+- `root_inputs` is only a transient fresh-construction form before the first valid plan. Strict `expand_auto=False` returns saved exploration with zero bodies and remains unvalidated. Ordinary selection and import synchronize with `expand_auto=true`.
+- Before Resolve, Execute, or automatic expansion, current code and explicit overrides are synchronized. Root false gives root-only fresh planning; effective-auto occurrences alone expand permitted work.
+- Cached editability and effective values never decide override authority. Explicit code-bound overrides fail safely during synchronization, and exact independent overrides ignore unrelated equal values.
+- Execution calls `run_flow` directly and applies actual synchronized post-run structure for success or failure. History replay does not replace the active plan.
+- Older plan versions are rejected as unsupported before planning, Resolve, Execute, or import.

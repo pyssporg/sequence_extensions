@@ -28,12 +28,12 @@ needs a network, simulator, or service.
 ## Ordered tour
 
 1. **`overview.py` — IMP-040 graph/executor overview.** `overview()` constructs
-   the shared campaign graph (`lazy_root` then `construct(..., expand=True)`), resolves the
-   `auto_resolve` frontier, finds `train`, resolves one node transiently, marks
-   it with `enable_auto_resolve`, overrides its `epochs` parameter, resolves again,
-   exports `inspection-plan.json`, and runs the graph. Returns the plan schema
-   and nodes, override/auto-resolve facts, run status/result, log path, and
-   record count. Artifact: `<out>/overview/inspection-plan.json` and
+   a root-only graph, resolves the real root and then the `auto_resolve` frontier,
+   finds `train`, resolves one node transiently, marks it with
+   `enable_auto_resolve`, overrides its `epochs` parameter, resolves again,
+   exports a v4 structural `inspection-plan.json`, and runs fresh. Returns the
+   plan schema and nodes, override/auto-resolve facts, run status/result, log
+   path, and record count. Artifact: `<out>/overview/inspection-plan.json` and
    `<out>/overview/runs/*.jsonl`.
 2. **`inspection.py` — pre-run inspection.** `inspect_frontier()` shows the
    provisional `prepare` value from the resolve snapshot, `has_unresolved_nodes`, and `blocked_frontier` nodes including the
@@ -41,14 +41,16 @@ needs a network, simulator, or service.
    `auto_resolve_one()` marks only one occurrence; `re_inspect_override_reset()`
    overrides `expand.limit` from 2 to 3 and resets back to 2, checking the
    fan-out count each time.
-3. **`planning.py` — `flow-plan/3` and refusals.**
-   `export_inspection_and_values()` compares the value-free inspection export
-   with `values=True`, before and after overriding `expand.limit`;
-   `save_and_load_plan()` exports a plan to `<out>/planning/inspection-plan.json`,
-   reloads it with `lazy_root(..., plan=path)` and `construct(..., plan=path)`, resolves it, and runs it;
-   `plan_validation_refusal()` shows the schema refusal for `flow-plan/2`;
-   `read_only_param_refusal()` shows the override refusal for a code-bound
-   parameter.
+3. **`planning.py` — current v4 and refusals.**
+   `save_and_load_plan()` exports the real root and saved exploration, strictly
+   restores them with zero construction-time expansion, checks lossless
+   display-only round-trip equality, overrides `expand.auto_resolve`, resolves
+   the permitted composer, exports the enlarged structure to
+   `<out>/planning/inspection-plan.json`, and executes through fresh
+   recomposition.
+   `plan_validation_refusal()` shows the current-version refusal for
+   `flow-plan/2`; `read_only_param_refusal()` shows the override refusal for a
+   code-bound parameter.
 4. **`graph_members.py` — `FlowGraph` and occurrence metadata.** `graph_members()` reads
    `nodes`, `find` by path and instance, `params`, `policy`, `auto_resolve`,
    `dependents`, `has_unresolved_nodes`, `blocked_frontier`, the resolve
@@ -93,7 +95,7 @@ Shared graph definitions from IMP-045 and IMP-051 live in `definitions.py`
 {
   "auto_resolve": true,
   "epochs": 5,
-  "schema": "flow-plan/3",
+  "schema": "flow-plan/4",
   "status": "ok",
   "transient_provisional": true
 }

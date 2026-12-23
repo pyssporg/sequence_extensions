@@ -2,7 +2,7 @@
 id: INFO-061
 type: info
 title: Flow public members and executor operations
-summary: Public members of FlowGraph, FlowExecutor, Run, and gather, occurrence metadata access, plus construct, resolve, override, export, and run
+summary: Public graph and executor members, unvalidated display restore, code-synchronized Resolve and expansion, fresh Execute, and run results
 date: 2026-12-22
 status: current
 ---
@@ -11,60 +11,20 @@ status: current
 
 ## Purpose
 
-The engineer reading or changing the public API uses this node to see the members of each public type
-and the executor operations; without it, graph state, run fields, and effects are guessed.
+The engineer reading or changing the public API uses this node to see each public member and operation; without it, display state, synchronization effects, and execution truth are guessed.
 
 ---
 
-The public types and operations sit over the futures library; the six-name surface and layer split are
-(Flow engine — graph value, executor service, and the run log) `INFO-011`.
+The public types and operations sit over the futures library; the six-name surface and layer split are (Flow engine — graph value, executor service, and the run log) `INFO-011`.
 
-- `@node` wraps a function with policy (`retries`, `retry_delay_seconds`, `timeout`, `save_payloads`, `auto_resolve`, `name`);
-  calling it returns a fresh lazy `RecursiveFuture` handle and never executes the body or returns a value. Outside a graph the
-  handle is a detached root; inside an active graph it registers and returns one occurrence. A node body returns
-  its raw result; returned futures must be direct or explicit `gather(...)`/futures `unpack(iterable)`, and bare containers are
-  opaque and not followed.
-- `FlowGraph` owns occurrence nodes, parameters, policy, `auto_resolve`, records, and the blocked frontier; the futures graph remains the owner of graph shape, edges, and outcomes, while flow keeps the occurrence map and metadata;
-  public members are `nodes`, `find`, `records`, `blocked_frontier`, `has_unresolved_nodes`. `find` accepts a name or a future
-  handle; `nodes` exposes private occurrence metadata records by identity (`name`, `path`, `instance`) with `params`, `policy`,
-  `auto_resolve`, and `dependents`. Resolution state comes from each node's futures outcome (`GraphNodes.resolved_value`); metadata
-  carries no values, provisional flags, or errors. `dependents` maps `GraphShape` declared/recorded-returned edges into occurrence
-  order and adds only pending direct returns discovered by raw construction.
-- `FlowExecutor` owns the default pool, operations, and cancellation contract; `pool=` or `process_workers=` select execution,
-  and a caller-owned pool is never closed. Each occurrence reuses one persistent `RecursiveFuture` created with real call args
-  (thread wrapper preserving signature; picklable process `ProcessBody` exposing it). `run` submits the root future once;
-  only returned-work, argument, or gather-reachable nodes execute. Futures owns scheduling, dependency and returned-work
-  resolution, attempt execution and timeout, policy override, and downstream invalidation. `Pass` observes runtime without
-  eager threads or detached drain. `GraphNodes` is the single transient audit projection over futures outcomes/origins and
-  returned dependencies; `Finalize` consumes it for records, verdict, and process replay rather than walking causes again.
-  The cancellation watcher delegates the run-owned `Evaluation` under (Flow run semantics and the run log) `INFO-059`; flow performs no occurrence fan-out.
-- `lazy_root(node, *args, plan=None, **kwargs)` returns a detached lazy root handle; with `plan=` it takes no extra arguments,
-  loads and validates the `flow-plan/3` document, and binds root inputs from it. `construct(handle, plan=None, expand=False)`
-  accepts only a detached lazy root handle, yields a root-only graph when the root's `auto_resolve=False` and `expand=False`,
-  and expands the root body when `auto_resolve=True` or `expand=True`. Raw direct expansion passes pending handles unchanged,
-  propagates `BaseException` unchanged, and keeps only a direct returned occurrence in construction-only
-  `_construct_return_refs`; graph invalidation clears that snapshot, and runtime returned edges remain futures-owned. With
-  `plan=`, it loads and validates the document, binds root inputs, applies scope and settings, and syncs futures via
-  `NodeFuture.sync`. It validates the declared graph with the public `validate` helper and occurrence `argument_deps()` before
-  returning. `resolve(graph, node=None)` validates the graph and evaluates the `auto_resolve` frontier or target lazily via
-  direct `RecursiveFuture.run()` on occurrence futures after resolving argument dependencies, falling back to one
-  `RecursivePool.submit(future)` evaluation when a dependency's raw result is a returned future so futures resolves that
-  dependency's returned work; the target's own returned work stays pending. It returns a provisional snapshot dict mapping
-  resolved `FlowNode` occurrences to values derived from graph futures outcomes (explicit target: all complete nodes; frontier:
-  complete nodes without pending returned work), stores nothing on nodes, writes no log, and has no resolve-result envelope.
-  `enable_auto_resolve` marks one node; `override`/`reset_overrides` target a future handle, `FlowNode`, or root and sync the
-  occurrence future (futures invalidation; graph rebuild/prune metadata for dynamic descendants); `export_plan` writes or returns
-  the document; `run(graph, *, cancel=None)` validates the graph, evaluates lazily as bodies register child handles, runs only returned/argument/gather-reachable work, ignores
-  `auto_resolve`, clears each occurrence's persistent-future state, and writes a complete log. A declared cycle raises `CycleError` before execution.
-- `Run` carries `result`, `run_id`, `node`, `status` (`ok`/`error`/`cancelled`), `log`, `duration_ms`, `attempt`, `started`, `ended`,
-  `error`, and `failed_nodes`; `result` is the root's actual final value after returned work resolves; failure raises the
-  node's exception with `.run` attached, and accepted cancellation returns `status="cancelled"` without raising; verdict, root-result, and rerun rules belong to `INFO-059`.
-- `gather(value)` resolves handles inside a container and preserves its shape; it creates a future-backed gather occurrence with
-  template and dependency metadata, requires an active graph, and stays transparent in plans (`kind: "gather"`, empty `params`)
-  and run logs (no node records).
-- Occurrences build persistent `RecursiveFuture(..., process=..., timeout=..., retries=..., retry_delay=..., on_attempt=...,
-  guard=...)` instances; gather uses `AttemptExecution.collect_unwrapped` with `process=False`. Flow calls only public futures
-  surfaces: `run()`/`result()`/`exception()`, `arguments`, `describe_parameters`/`describe_call`, `AttemptPolicy`,
-  `RecursiveGraph.shape()`, `validate`, and `RecursivePool.submit`. Flow owns audit, sparse policy precedence, resolved
-  invocation propagation, plan, log, identity, process envelope/replay, occurrence metadata, and override/reset/export.
-  Pending record ordinals come from callbacks; in-body parent identity and returned-work aggregate duration remain flow-owned. Run/finalize stores no outcome on occurrence metadata. A generic `guard` hook rejects blocking on an incomplete future inside a body.
+- `@node` wraps a function with retry, backoff, timeout, payload, `auto_resolve`, and name policy. Calling it returns a fresh lazy `RecursiveFuture` handle and never executes the body. Outside a graph the handle is a detached root; inside an active graph it registers one occurrence. Returned futures must be direct or explicit `gather(...)` or futures `unpack(iterable)`; bare containers are opaque.
+- `FlowGraph` exposes `nodes`, `find`, `records`, `blocked_frontier`, and `has_unresolved_nodes`. `find` accepts a name or future handle with optional path and instance. Occurrence metadata carries identity, `params`, `policy`, `auto_resolve`, and `dependents`, never values or errors. Resolution state comes from futures outcomes through `GraphNodes.resolved_value`.
+- `FlowExecutor` owns its default pool and graph operations. A caller-owned `pool=` is never closed. Futures owns scheduling, dependency and returned-work resolution, attempts, timeout, policy override, and invalidation. Only returned-work, argument, or gather-reachable occurrences execute.
+- `lazy_root(node, *args, plan=None, **kwargs)` returns a detached root and binds plan inputs when given. Fresh `construct(handle, plan=None, expand=False)` defaults to root-only; `expand=True` composes the root only when effective root `auto_resolve` is true. V4 construction reproduces saved overrides and exploration for unvalidated display with zero node-body calls. Its `expand=True` synchronizes current code before effective-auto expansion. Non-v4 markers fail before any body.
+- `resolve(graph, node=None)` synchronizes restored documents from current code, then resolves effective `auto_resolve` or one selected target. Saved composers are re-evaluated only when required for that target; required tasks run without a log and provisional snapshots stay outside the document. `enable_auto_resolve` records explicit intent. `override` and `reset_overrides` target exact identities and edit authoritative inputs or overrides; current code, not cached `read_only`, `reason`, or value equality, decides code-wins during synchronization.
+- `export_plan` always returns or writes current v4 override-and-exploration data. Export after Resolve or Execute is a synchronized view, not executable effective state, and contains no provisional outcomes. The document contract is (Flow-plan/4 is the only plan wire contract) `INFO-049`.
+- `run(graph, *, cancel=None)` synchronizes restored documents from current code before execution, then ignores `auto_resolve`, executes all reachable work fresh, and writes a complete log. Stale identities and unconsumed Execute overrides fail. A failure may carry the actual partial view as `exc.plan`; it never converts that view into execution authority. Cancellation delegates only the run-owned `Evaluation` under (Flow run semantics and the run log) `INFO-059`.
+- `Run` carries `result`, `run_id`, `node`, `status`, `log`, `duration_ms`, `attempt`, `started`, `ended`, `error`, and `failed_nodes`. `result` is the root's final value after returned work resolves. Failure raises with `.run` attached; accepted cancellation returns `status="cancelled"`.
+- `gather(value)` resolves handles inside a container and preserves its shape. It creates a future-backed gather occurrence with template and dependency metadata, requires an active graph, appears in cached plan data with empty `params`, and writes no node record.
+
+A declared cycle raises `CycleError` before execution. Every operation validates the declared graph, and one graph admits one active run. Internal module ownership stays in (Engine internal components) `INFO-054`; this node owns the public contract rather than those implementation seams.

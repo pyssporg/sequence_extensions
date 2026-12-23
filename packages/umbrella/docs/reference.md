@@ -99,13 +99,13 @@ __version__ = "4.0.0"
 | `FlowExecutor` | Executor service: `construct`, `resolve`, `enable_auto_resolve`, `override`, `reset_overrides`, `export_plan`, `run(cancel=...)`; owns its pool and log settings |
 | `Run` | One run's account: `result`, `run_id`, `node`, `status`, `log`, `duration_ms`, `attempt`, `started`, `ended`, `error`, `failed_nodes` |
 | `RunLog` | JSON-lines run-log writer and reader (`records`, `filter`, `summarize`) |
-| `HeadlessRun` | One headless outcome: `flow_name`, `plan`, `run` (`None` for plan-only), `to_dict()` |
+| `HeadlessRun` | One headless outcome: `flow_name`, current v4 `plan` (post-execution view after a run), `run` (`None` for plan-only), `to_dict()` |
 | `HeadlessInspection` | One resolved inspection: `flow_name`, `plan`, `nodes` snapshots (`name`, `path`, `instance`, `provisional`, `value`), `to_dict()` |
 | `find_nodes` | Scan a module for `@node` callables, keyed by node name |
 | `load_flow_module` | Import a flow module from a dotted name, a `.py` file, or a directory |
 | `main` | The `flow-runner` CLI entry point |
-| `require_plan_document` | Return `document` unchanged when its `schema` is `flow-plan/3`; raise `ValueError` otherwise |
-| `resolve_flow` | Load, select, gate, plan/override, and resolve the frontier or one target occurrence without a run log; return a `HeadlessInspection` |
-| `run_flow` | Load, select, gate, plan/override, and optionally execute a flow; return a `HeadlessRun` |
-| `select_flow` | Choose the root flow by exact `flow_name` or the module's only node |
+| `require_plan_document` | Return `document` unchanged only when its `schema` is current `flow-plan/4`; every other marker raises `ValueError` |
+| `resolve_flow` | Load, select, gate, plan/override, and resolve the frontier or one target occurrence without a run log; return a `HeadlessInspection` with provisional snapshots separate from the v4 plan |
+| `run_flow` | Load, select, gate, plan/override, and optionally fresh-recompose and execute a flow with a complete current log; return a `HeadlessRun` with the post-execution override-and-exploration view |
+| `select_flow` | Choose the root flow by exact `flow_name` or the module's only node; v4 document-root selection belongs to the headless planning path |
 | `__version__` | `"4.0.0"` |

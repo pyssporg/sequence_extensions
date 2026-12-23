@@ -16,7 +16,7 @@ become dependency edges. Code lives in
 - `FlowExecutor` — lazy_root, construct, resolve, enable_auto_resolve, override, reset_overrides, export_plan, and run.
 - `Run` — one run's result, identity, status, log, duration, error, and failed nodes.
 - `RunLog` — the JSON-lines run log reader/writer: `records`, `filter`, `summarize`.
-- The plan document (`flow-plan/3`) and the published JSON Schema under `sequence_extensions.schemas`.
+- Only the current `flow-plan/4` override-and-exploration document and its published JSON Schema under `sequence_extensions.schemas`; older markers fail explicitly.
 
 ## Where to look
 
@@ -33,9 +33,9 @@ become dependency edges. Code lives in
 
 The run log is the executed truth of a run; re-running is a fresh run. The
 engine adds no third-party runtime dependency and imports and declares only the
-futures library. What crosses the engine's library border is the published
-`flow-plan/3` schema and the public symbols; the layer order and the one-way
-rule live in the [architecture document](/docs/architecture.md).
+futures library. The public symbols and [flow-plan/4 wire contract](docs/breakdown/02-architecture/flow-plan-4-is-the-wire-contract.md)
+cross the engine's library border; the layer order and one-way rule live in the
+[architecture document](/docs/architecture.md).
 
 ## Breakdown
 

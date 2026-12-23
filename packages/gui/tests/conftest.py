@@ -84,27 +84,6 @@ def typed(n: int = 1, ratio: float = 1.5, flag: bool = False, label: str = "x") 
     return f"{n}:{ratio}:{flag}:{label}"
 '''
 
-#: A hand-written ``flow-plan/3`` seed: the node values a user edited, keyed
-#: by identity.  The GUI imports a document like this, and ``engine.plan``
-#: folds it onto fresh code.
-SAMPLE_PLAN: dict[str, Any] = {
-    "schema": "flow-plan/3",
-    "parameters": [{"name": "n", "type": "int", "required": False, "default": 2, "value": 3}],
-    "nodes": [
-        {
-            "name": "scale",
-            "path": ["root", "scale"],
-            "instance": instance,
-            "params": [
-                {"name": "factor", "type": "int", "required": False, "default": 1, "value": 10}
-            ],
-            "policy": {"retries": 2},
-        }
-        for instance in (1, 2, 3)
-    ],
-    "edges": [],
-}
-
 
 @dataclass(frozen=True)
 class SampleProject:
@@ -206,18 +185,58 @@ def sample_project(tmp_path: Path) -> SampleProject:
 
 @pytest.fixture
 def sample_plan(sample_project: SampleProject) -> dict[str, Any]:
-    """A full ``flow-plan/3`` document generated from the hand-written seed."""
+    """A complete v4 document with occurrence edits and strict structure."""
     from seq_ext_gui.contracts import WorkerRequest, to_engine_plan
     from seq_ext_gui.engine import plan
 
-    result = plan(
+    root_only = plan(
         WorkerRequest(
             mode="plan",
             flow_file=str(sample_project.flow),
             flow_name="root",
-            plan=SAMPLE_PLAN,
+            root_inputs={"n": 3},
+            expand_auto=False,
         )
     )
-    assert result.ok, result.error
-    assert result.plan is not None
-    return to_engine_plan(result.plan)
+    assert root_only.ok, root_only.error
+    document = to_engine_plan(root_only.plan)
+    document["overrides"] = [
+        {
+            "name": "root",
+            "path": ["root"],
+            "instance": 1,
+            "auto_resolve": True,
+        }
+    ]
+    composed = plan(
+        WorkerRequest(
+            mode="plan",
+            flow_file=str(sample_project.flow),
+            flow_name="root",
+            plan=document,
+        )
+    )
+    assert composed.ok, composed.error
+    edited = to_engine_plan(composed.plan)
+    edited["overrides"] = [
+        {
+            "name": occurrence["name"],
+            "path": occurrence["path"],
+            "instance": occurrence["instance"],
+            "params": [{"name": "factor", "value": 10}],
+            "policy": {"retries": 2},
+        }
+        for occurrence in edited["nodes"]
+        if occurrence["name"] == "scale"
+    ]
+    restored = plan(
+        WorkerRequest(
+            mode="plan",
+            flow_file=str(sample_project.flow),
+            flow_name="root",
+            plan=edited,
+            expand_auto=False,
+        )
+    )
+    assert restored.ok, restored.error
+    return to_engine_plan(restored.plan)

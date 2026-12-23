@@ -27,18 +27,17 @@ from sequence_extensions.flow import RunLog
 def test_overview_example(tmp_path):
     out = tmp_path / "overview"
     result = overview.overview(out, workers=1)
-    assert result["schema"] == "flow-plan/3"
+    assert result["schema"] == "flow-plan/4"
     assert result["auto_resolve"] is True
     assert result["epochs"] == 5
     assert result["transient_provisional"] is True
     assert result["status"] == "ok"
     assert result["run_end_status"] == "ok"
     assert result["result"][0]["cases"] == ["c0", "c1"]
-    assert result["result"][0]["epochs"] == [5, 3]
+    assert result["result"][0]["epochs"] == [5, 5]
     assert Path(result["plan_path"]).exists()
     plan = json.loads(Path(result["plan_path"]).read_text(encoding="utf-8"))
-    assert plan["schema"] == "flow-plan/3"
-    assert not any("value" in param for entry in plan["nodes"] for param in entry["params"])
+    assert plan["schema"] == "flow-plan/4"
     records = RunLog.records(result["log"])
     assert len(records) == result["record_count"]
     assert records[0]["record"] == "run_start"
@@ -82,23 +81,16 @@ def test_re_inspect_override_reset_example():
     assert result["auto_resolve"] is True
 
 
-def test_export_inspection_and_values_example():
-    result = planning.export_inspection_and_values(workers=1)
-    assert result["schema"] == "flow-plan/3"
-    assert result["inspection_nodes"] == ["expand"]
-    assert result["inspection_has_values"] is False
-    assert result["values_has_values"] is True
-    assert result["before_limit"] == 2
-    assert result["after_limit"] == 3
-
-
 def test_save_and_load_plan_example(tmp_path):
     out = tmp_path / "plan"
     result = planning.save_and_load_plan(out, workers=1)
-    assert result["schema"] == "flow-plan/3"
+    assert result["schema"] == "flow-plan/4"
     assert Path(result["plan_path"]).exists()
     assert result["auto_resolve_nodes"] == ["expand", "prepare", "prepare"]
-    assert result["has_node_values"] is False
+    assert result["real_root"] == "campaign"
+    assert result["known_returned"] == [{"from": 1, "to": 0}]
+    assert result["strict_round_trip"] is True
+    assert result["enlarged"] is True
     assert result["loaded_status"] == "ok"
     assert result["loaded_result"][0]["count"] == 2
     records = RunLog.records(result["log"])
@@ -110,7 +102,7 @@ def test_save_and_load_plan_example(tmp_path):
 def test_plan_validation_refusal_example():
     result = planning.plan_validation_refusal(workers=1)
     assert result["schema"] == "flow-plan/2"
-    assert "flow-plan/3" in result["error"]
+    assert "flow-plan/4" in result["error"]
 
 
 def test_read_only_param_refusal_example():
@@ -327,9 +319,9 @@ def test_cli_dispatch_and_printing(tmp_path, capsys):
         ]
     )
     assert list(result) == ["overview", "gather_shapes", "plan_validation_refusal"]
-    assert result["overview"]["schema"] == "flow-plan/3"
+    assert result["overview"]["schema"] == "flow-plan/4"
     assert result["gather_shapes"]["list"] == [1, 2]
-    assert "flow-plan/3" in result["plan_validation_refusal"]["error"]
+    assert "flow-plan/4" in result["plan_validation_refusal"]["error"]
     assert (out / "overview" / "inspection-plan.json").exists()
     printed = capsys.readouterr().out
     assert "== overview ==" in printed

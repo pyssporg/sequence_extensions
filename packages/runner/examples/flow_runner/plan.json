@@ -1,11 +1,6 @@
 {
   "edges": [
     {
-      "from": 0,
-      "param": "sim_path",
-      "to": 4
-    },
-    {
       "from": 1,
       "param": "sim_path",
       "to": 5
@@ -22,56 +17,63 @@
     },
     {
       "from": 4,
+      "param": "sim_path",
       "to": 8
     },
     {
       "from": 5,
-      "to": 8
+      "param": null,
+      "to": 9
     },
     {
       "from": 6,
-      "to": 8
+      "param": null,
+      "to": 9
     },
     {
       "from": 7,
-      "to": 8
+      "param": null,
+      "to": 9
     },
     {
       "from": 8,
-      "param": "evaluations",
+      "param": null,
       "to": 9
+    },
+    {
+      "from": 9,
+      "param": "evaluations",
+      "to": 10
     }
   ],
   "nodes": [
     {
       "auto_resolve": false,
-      "id": 0,
+      "id": 1,
       "instance": 1,
       "kind": "node",
       "name": "simulate",
       "params": [
         {
-          "default": null,
           "name": "case_path",
           "read_only": true,
           "reason": "the code passes this value explicitly",
           "required": true,
           "type": "Path",
           "value": {
-            "path": "cases/c1.csv",
-            "sha256": "f0d3a18dfb5a29ac9dad5218e79dfaa5a63f47cca6847a8e9a9e19982c484ed3"
+            "$flow": "path",
+            "value": "cases/c1.csv"
           }
         },
         {
-          "default": null,
           "name": "out_dir",
           "read_only": true,
           "reason": "the code passes this value explicitly",
           "required": true,
           "type": "Path",
           "value": {
-            "path": "_out",
-            "sha256": null
+            "$flow": "path",
+            "value": "_out"
           }
         }
       ],
@@ -82,80 +84,37 @@
       "policy": {
         "retries": 1,
         "retry_delay_seconds": 0.0,
-        "timeout": null
-      }
-    },
-    {
-      "auto_resolve": false,
-      "id": 1,
-      "instance": 2,
-      "kind": "node",
-      "name": "simulate",
-      "params": [
-        {
-          "default": null,
-          "name": "case_path",
-          "read_only": true,
-          "reason": "the code passes this value explicitly",
-          "required": true,
-          "type": "Path",
-          "value": {
-            "path": "cases/c2.csv",
-            "sha256": "36529cca5cf59f24c21ab0dd7921f36b076e10c84b7eb853ea2a760fe6b67879"
-          }
-        },
-        {
-          "default": null,
-          "name": "out_dir",
-          "read_only": true,
-          "reason": "the code passes this value explicitly",
-          "required": true,
-          "type": "Path",
-          "value": {
-            "path": "_out",
-            "sha256": null
-          }
-        }
-      ],
-      "path": [
-        "campaign",
-        "simulate"
-      ],
-      "policy": {
-        "retries": 1,
-        "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     },
     {
       "auto_resolve": false,
       "id": 2,
-      "instance": 3,
+      "instance": 2,
       "kind": "node",
       "name": "simulate",
       "params": [
         {
-          "default": null,
           "name": "case_path",
           "read_only": true,
           "reason": "the code passes this value explicitly",
           "required": true,
           "type": "Path",
           "value": {
-            "path": "cases/c3.csv",
-            "sha256": "e8d6596a2e32f4615b4048f2be4dc2eaa6fe7cd5424d5d3ffc36746319f6ab7f"
+            "$flow": "path",
+            "value": "cases/c2.csv"
           }
         },
         {
-          "default": null,
           "name": "out_dir",
           "read_only": true,
           "reason": "the code passes this value explicitly",
           "required": true,
           "type": "Path",
           "value": {
-            "path": "_out",
-            "sha256": null
+            "$flow": "path",
+            "value": "_out"
           }
         }
       ],
@@ -166,38 +125,37 @@
       "policy": {
         "retries": 1,
         "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     },
     {
       "auto_resolve": false,
       "id": 3,
-      "instance": 4,
+      "instance": 3,
       "kind": "node",
       "name": "simulate",
       "params": [
         {
-          "default": null,
           "name": "case_path",
           "read_only": true,
           "reason": "the code passes this value explicitly",
           "required": true,
           "type": "Path",
           "value": {
-            "path": "cases/c4.csv",
-            "sha256": "b295da447615aa6d58b9150a454187cd2a7a109a5577759cea925e7a65e111d7"
+            "$flow": "path",
+            "value": "cases/c3.csv"
           }
         },
         {
-          "default": null,
           "name": "out_dir",
           "read_only": true,
           "reason": "the code passes this value explicitly",
           "required": true,
           "type": "Path",
           "value": {
-            "path": "_out",
-            "sha256": null
+            "$flow": "path",
+            "value": "_out"
           }
         }
       ],
@@ -208,51 +166,59 @@
       "policy": {
         "retries": 1,
         "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     },
     {
       "auto_resolve": false,
       "id": 4,
-      "instance": 1,
+      "instance": 4,
       "kind": "node",
-      "name": "evaluate",
+      "name": "simulate",
       "params": [
         {
-          "default": null,
-          "name": "sim_path",
+          "name": "case_path",
           "read_only": true,
-          "reason": "supplied by another step",
-          "required": false,
-          "type": "Path"
+          "reason": "the code passes this value explicitly",
+          "required": true,
+          "type": "Path",
+          "value": {
+            "$flow": "path",
+            "value": "cases/c4.csv"
+          }
         },
         {
-          "default": null,
-          "name": "tolerance",
+          "name": "out_dir",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
           "required": true,
-          "type": "float",
-          "value": 1.5
+          "type": "Path",
+          "value": {
+            "$flow": "path",
+            "value": "_out"
+          }
         }
       ],
       "path": [
         "campaign",
-        "evaluate"
+        "simulate"
       ],
       "policy": {
-        "retries": 0,
+        "retries": 1,
         "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     },
     {
       "auto_resolve": false,
       "id": 5,
-      "instance": 2,
+      "instance": 1,
       "kind": "node",
       "name": "evaluate",
       "params": [
         {
-          "default": null,
           "name": "sim_path",
           "read_only": true,
           "reason": "supplied by another step",
@@ -260,11 +226,15 @@
           "type": "Path"
         },
         {
-          "default": null,
           "name": "tolerance",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
           "required": true,
           "type": "float",
-          "value": 1.5
+          "value": {
+            "$flow": "float",
+            "value": "1.5"
+          }
         }
       ],
       "path": [
@@ -274,18 +244,18 @@
       "policy": {
         "retries": 0,
         "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     },
     {
       "auto_resolve": false,
       "id": 6,
-      "instance": 3,
+      "instance": 2,
       "kind": "node",
       "name": "evaluate",
       "params": [
         {
-          "default": null,
           "name": "sim_path",
           "read_only": true,
           "reason": "supplied by another step",
@@ -293,11 +263,15 @@
           "type": "Path"
         },
         {
-          "default": null,
           "name": "tolerance",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
           "required": true,
           "type": "float",
-          "value": 1.5
+          "value": {
+            "$flow": "float",
+            "value": "1.5"
+          }
         }
       ],
       "path": [
@@ -307,18 +281,18 @@
       "policy": {
         "retries": 0,
         "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     },
     {
       "auto_resolve": false,
       "id": 7,
-      "instance": 4,
+      "instance": 3,
       "kind": "node",
       "name": "evaluate",
       "params": [
         {
-          "default": null,
           "name": "sim_path",
           "read_only": true,
           "reason": "supplied by another step",
@@ -326,11 +300,15 @@
           "type": "Path"
         },
         {
-          "default": null,
           "name": "tolerance",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
           "required": true,
           "type": "float",
-          "value": 1.5
+          "value": {
+            "$flow": "float",
+            "value": "1.5"
+          }
         }
       ],
       "path": [
@@ -340,12 +318,50 @@
       "policy": {
         "retries": 0,
         "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     },
     {
       "auto_resolve": false,
       "id": 8,
+      "instance": 4,
+      "kind": "node",
+      "name": "evaluate",
+      "params": [
+        {
+          "name": "sim_path",
+          "read_only": true,
+          "reason": "supplied by another step",
+          "required": false,
+          "type": "Path"
+        },
+        {
+          "name": "tolerance",
+          "read_only": true,
+          "reason": "the code passes this value explicitly",
+          "required": true,
+          "type": "float",
+          "value": {
+            "$flow": "float",
+            "value": "1.5"
+          }
+        }
+      ],
+      "path": [
+        "campaign",
+        "evaluate"
+      ],
+      "policy": {
+        "retries": 0,
+        "retry_delay_seconds": 0.0,
+        "save_payloads": false,
+        "timeout": null
+      }
+    },
+    {
+      "auto_resolve": false,
+      "id": 9,
       "instance": 1,
       "kind": "gather",
       "name": "gather",
@@ -357,18 +373,18 @@
       "policy": {
         "retries": 0,
         "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     },
     {
       "auto_resolve": false,
-      "id": 9,
+      "id": 10,
       "instance": 1,
       "kind": "node",
       "name": "summarize",
       "params": [
         {
-          "default": null,
           "name": "evaluations",
           "read_only": true,
           "reason": "supplied by another step",
@@ -383,38 +399,63 @@
       "policy": {
         "retries": 0,
         "retry_delay_seconds": 0.0,
+        "save_payloads": false,
         "timeout": null
       }
     }
   ],
+  "overrides": [],
   "parameters": [
     {
-      "default": null,
       "name": "cases_dir",
+      "read_only": false,
       "required": true,
       "type": "Path",
-      "value": {
-        "path": "cases",
-        "sha256": null
-      }
+      "value": "cases"
     },
     {
       "default": "out",
       "name": "out_dir",
+      "read_only": false,
       "required": false,
       "type": "Path",
-      "value": {
-        "path": "_out",
-        "sha256": null
-      }
+      "value": "_out"
     },
     {
-      "default": 1.5,
+      "default": {
+        "$flow": "float",
+        "value": "1.5"
+      },
       "name": "tolerance",
+      "read_only": false,
       "required": false,
       "type": "float",
-      "value": 1.5
+      "value": {
+        "$flow": "float",
+        "value": "1.5"
+      }
     }
   ],
-  "schema": "flow-plan/3"
+  "returned": [
+    {
+      "from": 10,
+      "to": 0
+    }
+  ],
+  "root": {
+    "auto_resolve": false,
+    "id": 0,
+    "instance": 1,
+    "name": "campaign",
+    "path": [
+      "campaign"
+    ],
+    "policy": {
+      "retries": 0,
+      "retry_delay_seconds": 0.0,
+      "save_payloads": false,
+      "timeout": null
+    }
+  },
+  "schema": "flow-plan/4"
 }

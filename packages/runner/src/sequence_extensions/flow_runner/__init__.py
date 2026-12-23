@@ -3,13 +3,11 @@
     flow-runner PLAN.json --module MODULE [--flow NAME] [--log DIR]
     flow-runner --module MODULE --list
 
-One ``flow-plan/3`` JSON document carries everything the run needs: the root
-callable's bound parameters, every node's parameters, policy, and
-``auto_resolve`` flag, and the edges.  Executor settings (worker count, log
-location) belong to the caller, not to the document.  The module is named on
-the command line and imported like any other; the root node is external state,
-selected with ``--flow`` (or auto-selected when the module defines exactly one
-node).
+One ``flow-plan/4`` JSON document carries the real root, bound parameters,
+known occurrences, policies, ``auto_resolve`` flags, and structural edges.
+Its root selects the flow; ``--flow`` must match when supplied.
+Executor settings belong to the caller, not the document.
+The module is named on the command line and imported like any other.
 
 ``PLAN`` is ``-`` for stdin.  ``--log DIR`` overrides the log directory.
 ``--list`` prints the module's nodes and exits without reading a plan.
@@ -108,7 +106,7 @@ class CLI:
         """Run the flow a plan document describes.  Returns the process exit code."""
         parser = argparse.ArgumentParser(
             prog="flow-runner",
-            description="Run a flow from a flow-plan/3 JSON document.",
+            description="Run a flow from a flow-plan/4 JSON document.",
         )
         parser.add_argument(
             "plan",
@@ -125,7 +123,7 @@ class CLI:
         parser.add_argument(
             "--flow",
             metavar="NAME",
-            help="root node to run (defaults to the module's only node)",
+            help="root node; must match the v4 document root",
         )
         parser.add_argument(
             "--log",

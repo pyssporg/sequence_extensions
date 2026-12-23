@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from sequence_extensions.futures import RecursiveFuture
 
-from .config.context import Context
 from .config.options import UNSET
 from .occurrences import occurrence_of
 from .policy import POLICY_KEYS
@@ -27,7 +26,6 @@ class ParamSpec:
         "read_only",
         "reason",
         "overridden",
-        "plan_bound",
     )
 
     def __init__(
@@ -58,24 +56,15 @@ class ParamSpec:
         self.read_only = read_only
         self.reason = reason
         self.overridden = False
-        self.plan_bound = False
 
 
 class Params:
     """Parameter-spec construction and declared-policy extraction."""
 
     @staticmethod
-    def parent_param_value_ids():
-        node = Context.current_node()
-        if node is None:
-            return set()
-        return set(getattr(node, "_runtime_param_value_ids", ()))
-
-    @staticmethod
     def build_param_specs(nf, args, kwargs):
         target = getattr(nf, "fn", nf)
         records = RecursiveFuture.describe_call(target, *args, **kwargs)
-        parent_ids = Params.parent_param_value_ids()
         specs = []
         for item in records:
             if item["kind"] in _SKIP_KINDS:
@@ -103,7 +92,6 @@ class Params:
                         reason="supplied by another step",
                     )
                 else:
-                    propagated = id(value) in parent_ids
                     spec = ParamSpec(
                         name,
                         annotation,
@@ -111,9 +99,9 @@ class Params:
                         None if not has_default else default,
                         has_default,
                         value=value,
-                        settable=propagated,
-                        read_only=not propagated,
-                        reason=None if propagated else "the code passes this value explicitly",
+                        settable=False,
+                        read_only=True,
+                        reason="the code passes this value explicitly",
                     )
             elif has_default:
                 spec = ParamSpec(
@@ -156,17 +144,6 @@ class Params:
         return {field: getattr(nf, field, UNSET) for field in POLICY_KEYS}
 
     @staticmethod
-    def runtime_args_map(node, args, kwargs):
-        fn = getattr(node._function, "fn", None)
-        if fn is None:
-            return {}
-        return {
-            item["name"]: item["value"]
-            for item in RecursiveFuture.describe_call(fn, *args, **kwargs)
-            if item["supplied"]
-        }
-
-    @staticmethod
     def resubmit(node, nf, args, kwargs, *, parent_attempt=None):
         new_specs = Params.build_param_specs(nf, args, kwargs)
         old_by_name = {spec.name: spec for spec in node._specs}
@@ -179,11 +156,6 @@ class Params:
                     spec.base = old.base
                     spec.has_value = old.has_value
                     spec.overridden = True
-                elif old.plan_bound:
-                    spec.value = old.value
-                    spec.base = old.base
-                    spec.has_value = old.has_value
-                    spec.plan_bound = True
             merged.append(spec)
         node._specs = merged
         node._call_args = tuple(args)

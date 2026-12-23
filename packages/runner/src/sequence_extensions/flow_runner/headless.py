@@ -1,16 +1,9 @@
-"""Headless run API: load a module, select a flow, gate the plan, run it.
+"""Headless structural planning, inspection, and fresh execution.
 
-One public unit that loads a module, selects a flow, gates the plan, and runs
-it, returning a :class:`HeadlessRun`.  The CLI (:mod:`flow_runner`) is a thin
-adapter over :func:`run_flow`; it re-derives no module loading, flow selection,
-plan-schema gate, or run projection.
-
-The engine's ``flow-plan/3`` graph document remains the only wire contract:
-``run_flow`` creates the root with :class:`~sequence_extensions.flow.FlowExecutor`'s
-``lazy_root``, builds the graph with ``construct`` and ``export_plan``, applies
-overrides with ``override``, or accepts a supplied document through
-``lazy_root(..., plan=...)`` and ``construct(..., plan=...)``, and then runs it
-with ``run``.
+``flow-plan/4`` is the only supported document. Its real root selects the flow
+unless an explicit matching ``flow_name`` is supplied. Restoration is strict,
+overrides precede optional automatic expansion, and execution always delegates
+fresh recomposition to :class:`~sequence_extensions.flow.FlowExecutor`.
 """
 
 from __future__ import annotations
@@ -45,8 +38,8 @@ __all__ = [
     "select_flow",
 ]
 
-#: The document schema marker this runner accepts.
-SCHEMA_MARKER = "flow-plan/3"
+#: The only supported structural document.
+SCHEMA_MARKER = "flow-plan/4"
 
 OVERRIDE_KEYS = frozenset({"parameters", "nodes"})
 NODE_OVERRIDE_KEYS = frozenset({"name", "path", "instance", "params", "policy", "auto_resolve"})
@@ -217,12 +210,21 @@ class ModuleLoader:
         # A stable synthetic name derived from the resolved path; registered before
         # exec so dataclasses and pickle can find the module by name.
         name = "_flow_runner_" + hashlib.sha256(str(path).encode()).hexdigest()[:12]
+        existing = sys.modules.get(name)
         spec = importlib.util.spec_from_file_location(name, path)
         if spec is None or spec.loader is None:
             raise ImportError(
                 f"cannot import module {label!r}: cannot load Python module from {path}"
             )
-        module = importlib.util.module_from_spec(spec)
+        module = existing or importlib.util.module_from_spec(spec)
+        if existing is not None:
+            metadata = {
+                key: module.__dict__[key]
+                for key in ("__name__", "__spec__", "__loader__", "__file__", "__package__")
+                if key in module.__dict__
+            }
+            module.__dict__.clear()
+            module.__dict__.update(metadata)
         sys.modules[name] = module
         try:
             spec.loader.exec_module(module)
@@ -280,9 +282,19 @@ class PlanRunner:
     """Namespace for gating, planning, overriding, and running a selected flow."""
 
     @staticmethod
-    def load_selected(source, flow_name):
-        """Load ``source`` when needed and select the requested flow."""
+    def load_selected(source, flow_name, document=None):
+        """Load ``source`` and select a v4 document root or an external root."""
         module = source if isinstance(source, ModuleType) else load_flow_module(source)
+        if document is not None and document["schema"] == SCHEMA_MARKER:
+            root = document.get("root")
+            root_name = root.get("name") if isinstance(root, Mapping) else None
+            if not isinstance(root_name, str) or not root_name:
+                raise ValueError("invalid plan document: root.name must be a non-empty string")
+            if flow_name is not None and flow_name != root_name:
+                raise ValueError(
+                    f"selected flow {flow_name!r} does not match document root {root_name!r}"
+                )
+            flow_name = root_name
         return FlowSelection.select_flow(module, flow_name)
 
     @staticmethod
@@ -305,16 +317,16 @@ class PlanRunner:
 
     @staticmethod
     def build_graph(flow: FlowExecutor, node, *, document, root_inputs):
-        """Construct the graph from a gated plan document or root inputs."""
+        """Construct fresh inputs or a document through one preparation path."""
         if document is not None:
-            return PlanRunner.construct_from_document(flow, node, document)
-        return PlanRunner.construct_from_root_inputs(flow, node, dict(root_inputs or {}))
-
-    @staticmethod
-    def construct_from_document(flow: FlowExecutor, node, document):
-        """Build the graph from the selected node and a plan document."""
-        handle = flow.lazy_root(node, plan=document)
-        return flow.construct(handle, plan=document, expand=True)
+            handle = flow.lazy_root(node, plan=document)
+            return flow.construct(handle, plan=document, expand=False)
+        try:
+            bound = inspect.signature(node.fn).bind(**dict(root_inputs or {}))
+        except TypeError as exc:
+            raise ValueError(f"invalid root inputs: {exc}") from None
+        handle = flow.lazy_root(node, *bound.args, **bound.kwargs)
+        return flow.construct(handle, expand=False)
 
     @staticmethod
     def run_flow(
@@ -327,6 +339,7 @@ class PlanRunner:
         log: str | Path | None = None,
         cwd: str | Path | None = None,
         plan_only: bool = False,
+        expand_auto: bool = True,
         executor_options: Mapping[str, Any] | None = None,
     ) -> HeadlessRun:
         """Load, select, gate, plan/override, and (unless ``plan_only``) execute.
@@ -337,26 +350,38 @@ class PlanRunner:
         plan, and execute and the previous directory is restored even when an
         exception escapes.
 
+        ``expand_auto=False`` keeps fresh and v4 planning strictly structural.
+        It has no execution role: execute never performs a preliminary Resolve.
+
         ``executor_options`` are :class:`FlowExecutor` keywords (``max_workers``,
         ``process_workers``, ``fixed_clock``, ``name``); ``log`` sets the run-log
         directory when given, and a plan document never carries them.
         """
+        if not isinstance(expand_auto, bool):
+            raise ValueError("expand_auto must be true or false")
         with PlanRunner.chdir(cwd):
-            selected, node = PlanRunner.load_selected(source, flow_name)
+            document = PlanRunner.gate_document(document)
+            selected, node = PlanRunner.load_selected(source, flow_name, document)
             with PlanRunner.flow_error_context(selected):
                 executor_kwargs = dict(executor_options or {})
                 if log is not None:
                     executor_kwargs["log"] = log
                 with FlowExecutor(**executor_kwargs) as flow:
-                    document = PlanRunner.gate_document(document)
                     graph = PlanRunner.build_graph(
                         flow, node, document=document, root_inputs=root_inputs
                     )
-                    graph = PlanRunner.override_graph(flow, graph, node, overrides)
-                    document = flow.export_plan(graph, values=True)
+                    graph = PlanRunner.override_graph(flow, graph, overrides)
+                    if (
+                        plan_only
+                        and expand_auto
+                        and (document is None or document["schema"] == SCHEMA_MARKER)
+                    ):
+                        flow.resolve(graph)
+                    document = flow.export_plan(graph)
                     if plan_only:
                         return HeadlessRun(flow_name=selected, plan=document, run=None)
                     run = flow.run(graph)
+                    document = flow.export_plan(graph)
             return HeadlessRun(flow_name=selected, plan=document, run=run)
 
     @staticmethod
@@ -378,29 +403,30 @@ class PlanRunner:
         """
         overrides = list(overrides)
         with PlanRunner.chdir(cwd):
-            selected, node = PlanRunner.load_selected(source, flow_name)
+            document = PlanRunner.gate_document(document)
+            selected, node = PlanRunner.load_selected(source, flow_name, document)
             with PlanRunner.flow_error_context(selected):
                 target_spec = PlanRunner.parse_target(target)
                 executor_kwargs = dict(executor_options or {})
                 executor_kwargs.setdefault("log", None)
                 with FlowExecutor(**executor_kwargs) as flow:
-                    document = PlanRunner.gate_document(document)
                     graph = PlanRunner.build_graph(
                         flow, node, document=document, root_inputs=root_inputs
                     )
-                    if target_spec is not None:
-                        PlanRunner.locate_target(flow, graph, document, target)
-                    graph = PlanRunner.override_graph(flow, graph, node, overrides)
+                    graph = PlanRunner.override_graph(flow, graph, overrides)
                     if target_spec is None:
                         snapshot = flow.resolve(graph)
                     else:
-                        target_node = PlanRunner.locate_target(
-                            flow, graph, document, target
+                        name, path, instance = target_spec
+                        target_node = (
+                            graph.find(name)
+                            if path is None
+                            else graph.find(name, path=path, instance=instance)
                         )
                         snapshot = flow.resolve(graph, target_node)
-                    plan = flow.export_plan(graph, values=True)
+                    plan = flow.export_plan(graph)
                     snapshots = []
-                    for entry in plan["nodes"]:
+                    for entry in (plan["root"], *plan["nodes"]):
                         found = graph.find(
                             entry["name"], path=entry["path"], instance=entry["instance"]
                         )
@@ -411,14 +437,10 @@ class PlanRunner:
                                 "path": list(found.path),
                                 "instance": found.instance,
                                 "provisional": provisional,
-                                "value": (
-                                    json_safe(snapshot[found]) if provisional else None
-                                ),
+                                "value": (json_safe(snapshot[found]) if provisional else None),
                             }
                         )
-                    inspection = HeadlessInspection(
-                        flow_name=selected, plan=plan, nodes=snapshots
-                    )
+                    inspection = HeadlessInspection(flow_name=selected, plan=plan, nodes=snapshots)
                 return inspection
 
     @staticmethod
@@ -436,9 +458,7 @@ class PlanRunner:
         has_path = "path" in spec
         has_instance = "instance" in spec
         if has_path != has_instance:
-            raise ValueError(
-                f"{label} {name!r} must provide both 'path' and 'instance' or neither"
-            )
+            raise ValueError(f"{label} {name!r} must provide both 'path' and 'instance' or neither")
         if not has_path:
             return name, None, None
         path = spec["path"]
@@ -457,123 +477,15 @@ class PlanRunner:
         return PlanRunner.parse_identity(target, label="target", allowed_keys=TARGET_KEYS)
 
     @staticmethod
-    def locate_target(flow: FlowExecutor, graph, document, target):
-        """Find the target, reconstructing ancestors from the plan when needed."""
-        if isinstance(target, Mapping):
-            name, path, instance = PlanRunner.parse_identity(
-                target, label="target", allowed_keys=TARGET_KEYS
-            )
-        else:
-            name, path, instance = target
-        if path is None:
-            return graph.find(name)
-        try:
-            return graph.find(name, path=path, instance=instance)
-        except ValueError:
-            if document is None:
-                raise
-        target_path = tuple(path)
-        entries = []
-        for entry in document.get("nodes", ()):
-            entry_path = entry.get("path")
-            if not isinstance(entry_path, list):
-                continue
-            entry_path_tuple = tuple(entry_path)
-            if (
-                len(entry_path_tuple) < len(target_path)
-                and target_path[: len(entry_path_tuple)] == entry_path_tuple
-            ):
-                entries.append((entry_path_tuple, entry))
-        entries.sort(key=lambda item: len(item[0]))
-        seen = set()
-        for _entry_path, entry in entries:
-            key = (
-                entry.get("name"),
-                tuple(entry.get("path", ())),
-                entry.get("instance"),
-            )
-            if key in seen:
-                continue
-            seen.add(key)
-            try:
-                ancestor = graph.find(
-                    entry["name"], path=entry["path"], instance=entry["instance"]
-                )
-            except ValueError:
-                continue
-            flow.resolve(graph, ancestor)
-            try:
-                return graph.find(name, path=path, instance=instance)
-            except ValueError:
-                continue
-        return graph.find(name, path=path, instance=instance)
-
-    @staticmethod
     def require_plan_document(document: Any) -> dict:
-        """Return ``document`` unchanged when it carries the ``flow-plan/3`` marker."""
+        """Accept only the current v4 override/exploration document."""
         schema = document.get("schema") if isinstance(document, dict) else None
         if schema != SCHEMA_MARKER:
-            raise ValueError(f"expected schema {SCHEMA_MARKER!r}, got {schema!r}")
+            raise ValueError(f"unsupported plan schema {schema!r}; expected {SCHEMA_MARKER!r}")
         return document
 
     @staticmethod
-    def construct_from_root_inputs(flow: FlowExecutor, node, root_inputs: dict):
-        """Construct the graph from root inputs, respecting the reserved ``plan`` name."""
-        if "plan" in root_inputs:
-            document = PlanRunner.root_inputs_document(node, root_inputs)
-            return PlanRunner.construct_from_document(flow, node, document)
-        handle = flow.lazy_root(node, **root_inputs)
-        return flow.construct(handle, expand=True)
-
-    @staticmethod
-    def root_inputs_document(node, root_inputs: dict) -> dict:
-        fn = getattr(node, "fn", node)
-        signature = inspect.signature(fn)
-        known = {
-            name
-            for name, parameter in signature.parameters.items()
-            if parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
-        }
-        unknown = sorted(set(root_inputs) - known)
-        if unknown and not any(
-            parameter.kind is parameter.VAR_KEYWORD for parameter in signature.parameters.values()
-        ):
-            raise ValueError(f"unknown root input(s) {unknown}")
-        parameters = []
-        for name, parameter in signature.parameters.items():
-            if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
-                continue
-            annotation = parameter.annotation
-            if annotation is inspect.Parameter.empty:
-                type_name = ""
-            elif isinstance(annotation, str):
-                type_name = annotation
-            else:
-                type_name = getattr(annotation, "__name__", str(annotation))
-            has_default = parameter.default is not inspect.Parameter.empty
-            entry = {
-                "name": name,
-                "type": type_name,
-                "required": not has_default,
-                "default": None if not has_default else parameter.default,
-            }
-            if name in root_inputs:
-                entry["value"] = root_inputs[name]
-            parameters.append(entry)
-        for name in sorted(set(root_inputs) - known):
-            parameters.append(
-                {
-                    "name": name,
-                    "type": "",
-                    "required": False,
-                    "default": None,
-                    "value": root_inputs[name],
-                }
-            )
-        return {"schema": SCHEMA_MARKER, "parameters": parameters, "nodes": [], "edges": []}
-
-    @staticmethod
-    def override_graph(flow: FlowExecutor, graph, node, overrides: Iterable[dict]):
+    def override_graph(flow: FlowExecutor, graph, overrides: Iterable[dict]):
         root_params: dict[str, Any] = {}
         node_overrides: list[dict] = []
         for override in overrides:
@@ -594,8 +506,6 @@ class PlanRunner:
 
         if root_params:
             flow.override(graph, None, params=root_params)
-            document = flow.export_plan(graph, values=True)
-            graph = PlanRunner.construct_from_document(flow, node, document)
 
         for entry in node_overrides:
             name, path, instance = PlanRunner.parse_identity(
@@ -642,4 +552,3 @@ select_flow = FlowSelection.select_flow
 require_plan_document = PlanRunner.require_plan_document
 resolve_flow = PlanRunner.resolve_flow
 run_flow = PlanRunner.run_flow
-root_inputs_document = PlanRunner.root_inputs_document

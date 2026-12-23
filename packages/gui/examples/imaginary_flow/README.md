@@ -11,14 +11,14 @@ deterministic retries, failed execution, and selective inspection. The root
 | `postprocess` | Compare prediction with measurement and write `report.json` beside the simulation. |
 
 `pipeline` returns a list of branch reports. `inspect_pipeline` initially exposes
-only the `@node(auto_resolve=True)` `expand_branches` frontier. These are the only
+only the `@node(auto_resolve=True)` `expand_branches` exploration point. These are the only
 two root cards discovered from `flows.py`; public `stages.py` contains their domain
 nodes and graph composition.
 
 ## Files and reading tour
 
 Read `flows.py` first for the two roots, then `stages.py` for the public domain
-nodes, branch submission, `gather` composition, and selective-resolution frontier.
+nodes, branch submission, `gather` composition, and selective-resolution exploration.
 The roots call `stages.submit_branches` and `stages.expand_branches` directly;
 discovery still exposes only the two roots.
 
@@ -26,7 +26,8 @@ discovery still exposes only the two roots.
 - `stages.py` — public domain nodes and flow composition.
 - `_support.py` — optional CSV parsing and filesystem cleanup internals; skip these
   when learning the package.
-- `plan.json` — committed `flow-plan/3` defaults for `pipeline`, with two branches.
+- `plan.json` — committed `flow-plan/4` structure for `pipeline`, with root
+  `auto_resolve=true` and two branches.
 - `data/raw_measurements.csv` — example input.
 
 ## Setup and launch
@@ -52,12 +53,15 @@ unambiguous. GUI job metadata and run logs live separately under
 
 ### Import, edit, and execute
 
-1. Select the `pipeline` card. The GUI automatically builds and synchronizes its
-   default plan with `prepare_data`, two `simulate` → `postprocess` branches, and
-   `gather`.
-2. Click **Import plan** and choose this example's `plan.json`. Import applies
-   the committed root inputs, occurrence parameters, and policies, then
-   automatically reconciles them through evaluation.
+1. Select the `pipeline` card. Its default `auto_resolve=false` root starts
+   root-only with zero child node bodies.
+2. Click **Import plan** and choose this example's `plan.json`. Import selects
+   the real `pipeline` root and automatically reconciles its committed inputs,
+   occurrence parameters, and policies. The committed root `auto_resolve=true`
+   exposes `prepare_data`, two `simulate` → `postprocess` branches, and `gather`.
+   The flag is an authoritative root override in `overrides`; cached structure is
+   only saved exploration. Alternatively, enable that override on the fresh root
+   or explicitly Resolve it.
 3. Select the root to edit root inputs. Set `out_dir` to `_out_demo`. Change
    `simulations` to rebuild the graph with that many branches; wait for the
    debounced synchronization. Set it back to `2` for the default result.
@@ -65,8 +69,10 @@ unambiguous. GUI job metadata and run logs live separately under
    `simulate #1` has read-only `run=0` and writes `simulation_0`. Edit `gain` or
    `damping`. Select a `postprocess` occurrence to edit `threshold`. Path inputs,
    `run`, and the prepared branch count are read-only because the code binds them.
-5. Click **Execute**. Independent branches can run concurrently. The returned
-   result is one report dictionary per branch, ordered by branch.
+5. Click **Execute**. Independent branches can run concurrently. Completion
+   applies the post-execution plan and reveals actual executed children, while
+   run states map by exact occurrence identity. The returned result is one report
+   dictionary per branch, ordered by branch.
 
 The default run has execution status `ok`. Each report contains `count`, `rmse`,
 `max_error`, `threshold`, `within_tolerance`, and the `report` path. Expand run-log
@@ -107,12 +113,15 @@ counter. Import `plan.json` or disable the checkbox to restore normal execution.
 ## Guided journey 2: selective inspection
 
 1. Select `inspect_pipeline`. Set root `out_dir` to a fresh `_out_inspection` and
-   wait for replanning. The graph contains only `expand_branches`.
+   wait for synchronization. The plan starts root-only. Select the real root and
+   click **Resolve node** to expose `expand_branches` without preliminary auto
+   expansion. Composite Resolve leaves returned work pending; a later leaf
+   Resolve executes only its required tasks.
 2. Select `expand_branches` and click **Resolve node** (or double-click it). The
    same plan expands to seven nodes: the expander, `prepare_data`, two `simulate`,
    two `postprocess`, and `gather`. The inspection overlay distinguishes
    provisional resolved, unresolved, resolving, and stale occurrences without
-   adding those values to `flow-plan/3`. This expansion executes none of those
+    adding those values to `flow-plan/4`. This expansion executes none of those
    implementation stages, creates no `out_dir`, and writes no run log.
 3. Select `simulate #1`, set `gain` to `0.5`, leave `force_failure` disabled, and
    click **Resolve node**. Resolution first executes its `prepare_data`
@@ -131,7 +140,7 @@ counter. Import `plan.json` or disable the checkbox to restore normal execution.
 Selective resolution **executes the selected node and unresolved dependencies**
 and can write files. It is not a dry run, but it never writes a run log. A later
 **Execute** runs the flow as a fresh execution and writes a run log. The
-`auto_resolve` checkbox controls whether an occurrence is eligible for frontier
+`auto_resolve` checkbox controls whether an occurrence is eligible for automatic exploration
 resolution; it does not add another execution model.
 
 ## CLI equivalent

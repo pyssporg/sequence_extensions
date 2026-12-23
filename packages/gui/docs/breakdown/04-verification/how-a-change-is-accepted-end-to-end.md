@@ -17,7 +17,7 @@ The reader judging whether a GUI change is accepted uses this leaf to see the en
 
 A UI or engine change is accepted when the shipped `imaginary_flow` sample plans, runs, and renders with the expected shape and result.
 
-- The plan job returns schema `flow-plan/3` with no `root` key, no options block, 6 nodes (each with `auto_resolve`), 6 edges, and 3 root parameters (`simulations` is int with default 2).
+- Fresh selection returns `flow-plan/4` with real `root.id=0`, root-only strict structure when expansion is disabled, and no child body effects. Enabling root `auto_resolve` then returns 6 non-root nodes, 6 argument/gather edges, returned work to the root, and 3 root parameters (`simulations` is int with default 2).
 - The shipped sample returns a list of 2 reports, each with count 10, max error `0.053742`, and `passed: true`, with status ok.
 - The same plan renders `root → prepare_data → two simulate/postprocess pairs → gather`, the log streams to done, and the console has no JS errors.
 - `test_examples.py` plans, resolves, runs, and re-plans the shipped sample, including changing `simulations` to 3, and the integration API tests check a real-worker plan and resolve.

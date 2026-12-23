@@ -32,38 +32,26 @@ def _run_worker(request: WorkerRequest, tmp_path: Path) -> WorkerResult:
     return WorkerResult.model_validate_json(result_path.read_text(encoding="utf-8"))
 
 
-def test_worker_cli_writes_a_parseable_result(tmp_path: Path, sample_project) -> None:
-    plan = {
-        "schema": "flow-plan/3",
-        "parameters": [{"name": "n", "type": "int", "required": False, "default": 2, "value": 3}],
-        "nodes": [
-            {
-                "name": "scale",
-                "path": ["root", "scale"],
-                "instance": 1,
-                "params": [{"name": "factor", "type": "int", "default": 1, "value": 10}],
-                "policy": {"retries": 2},
-            }
-        ],
-        "edges": [],
-    }
+def test_worker_cli_writes_a_parseable_result(tmp_path: Path, sample_project, sample_plan) -> None:
     request = WorkerRequest(
         mode="plan",
         flow_file=str(sample_project.flow),
         flow_name="root",
-        plan=plan,
+        plan=sample_plan,
+        expand_auto=False,
     )
     result = _run_worker(request, tmp_path)
     assert result.ok, result.error
     assert result.mode == "plan"
     assert result.plan is not None
-    assert result.plan["schema"] == "flow-plan/3"
+    assert result.plan["schema"] == "flow-plan/4"
+    assert result.plan_synchronized is False
     document = to_engine_plan(result.plan)
     parameters = {param["name"]: param["value"] for param in document["parameters"]}
     assert parameters["n"] == 3
     assert "options" not in document
-    scale = next(node for node in result.plan["nodes"] if node["name"] == "scale")
-    assert scale["policy"]["retries"] == 2
+    scale_override = next(entry for entry in result.plan["overrides"] if entry["name"] == "scale")
+    assert scale_override["policy"]["retries"] == 2
 
 
 def test_worker_cli_dispatches_discovery(tmp_path: Path, sample_project) -> None:
@@ -91,6 +79,7 @@ def test_worker_cli_dispatches_resolve(tmp_path: Path, sample_project, sample_pl
 
     assert result.ok, result.error
     assert result.mode == "resolve"
+    assert result.plan_synchronized is True
     assert result.plan is not None
     assert "provisional" not in result.plan["nodes"][0]
     by_identity = {(node.name, node.instance): node for node in result.resolved}
@@ -113,12 +102,7 @@ def test_worker_dispatch_routes_resolve(sample_project, sample_plan) -> None:
     assert result.ok, result.error
     assert result.mode == "resolve"
     assert result.plan is not None
-    assert {(node.name, node.instance) for node in result.resolved} >= {
-        ("double", 1),
-        ("double", 2),
-        ("scale", 1),
-        ("scale", 2),
-    }
+    assert {(node.name, node.instance) for node in result.resolved} == {("root", 1)}
 
 
 def test_worker_dispatch_rejects_an_unknown_mode(sample_project) -> None:

@@ -1,1 +1,1 @@
-"""Checked-in JSON Schema artifacts for the flow-plan/3 document format."""
+"""Checked-in JSON Schema artifact for the current flow-plan/4 document."""

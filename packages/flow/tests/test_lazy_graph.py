@@ -102,16 +102,9 @@ def test_plan_bound_lazy_root_construct_expands():
     def root(a: int, b: int = 2) -> list:
         return [a, b]
 
-    doc = {
-        "schema": "flow-plan/3",
-        "parameters": [
-            {"name": "a", "type": "int", "required": False, "default": None, "value": 1},
-            {"name": "b", "type": "int", "required": False, "default": None, "value": 4},
-        ],
-        "nodes": [],
-        "edges": [],
-    }
     with FlowExecutor(log=None) as flow_executor:
+        seed = flow_executor.construct(flow_executor.lazy_root(root, 1, 4), expand=False)
+        doc = flow_executor.export_plan(seed)
         handle = flow_executor.lazy_root(root, plan=doc)
         assert isinstance(handle, RecursiveFuture)
         graph = flow_executor.construct(handle, plan=doc, expand=True)
@@ -209,7 +202,7 @@ def test_auto_resolve_true_expands_construct_and_resolves_frontier():
 
     handle = root()
     with FlowExecutor(log=None) as flow_executor:
-        graph = flow_executor.construct(handle)
+        graph = flow_executor.construct(handle, expand=True)
         assert [node_item.name for node_item in graph.nodes] == ["root", "leaf"]
         assert calls == ["root"]
         snapshot = flow_executor.resolve(graph)

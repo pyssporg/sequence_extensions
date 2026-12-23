@@ -83,7 +83,7 @@ def test_override_and_plan_export_include_save_payloads(tmp_path):
     assert "payload" in record
 
 
-def test_old_plan_without_save_payloads_falls_through_precedence(tmp_path):
+def test_partial_policy_override_allows_builtin_fallback(tmp_path):
     @node(save_payloads=True)
     def declared():
         return "d"
@@ -99,8 +99,15 @@ def test_old_plan_without_save_payloads_falls_through_precedence(tmp_path):
     with FlowExecutor(log=tmp_path) as flow:
         graph = construct_node(flow, root)
         plan = flow.export_plan(graph)
-        for entry in plan["nodes"]:
-            entry["policy"].pop("save_payloads", None)
+        for name in ("declared", "defaulted"):
+            plan["overrides"].append(
+                {
+                    "name": name,
+                    "path": ["root", name],
+                    "instance": 1,
+                    "policy": {"retries": 0},
+                }
+            )
         loaded = construct_node(flow, root, plan=plan)
         assert loaded.find("declared").policy["save_payloads"] is True
         assert loaded.find("defaulted").policy["save_payloads"] is False
@@ -126,8 +133,14 @@ def test_plan_save_payloads_resolves_with_plan_source(tmp_path):
     with FlowExecutor(log=tmp_path) as flow:
         graph = construct_node(flow, root)
         plan = flow.export_plan(graph)
-        leaf_entry = next(entry for entry in plan["nodes"] if entry["name"] == "leaf")
-        leaf_entry["policy"]["save_payloads"] = True
+        plan["overrides"].append(
+            {
+                "name": "leaf",
+                "path": ["root", "leaf"],
+                "instance": 1,
+                "policy": {"save_payloads": True},
+            }
+        )
         loaded = construct_node(flow, root, plan=plan)
         run = flow.run(loaded)
     record = next(record for record in _node_records(run.log) if record["node"] == "leaf")
@@ -237,9 +250,7 @@ def test_skipped_node_has_no_policy_or_payload(tmp_path):
         with pytest.raises(ValueError, match="upstream failed"):
             flow.run(construct_node(flow, root))
     log_path = next(tmp_path.glob("*.jsonl"))
-    skipped = next(
-        record for record in _node_records(log_path) if record["node"] == "downstream"
-    )
+    skipped = next(record for record in _node_records(log_path) if record["node"] == "downstream")
     assert skipped["status"] == "skipped"
     assert "policy" not in skipped and "payload" not in skipped
     sidecars = list((tmp_path / f"{log_path.stem}.payloads").glob("*.json"))
@@ -276,9 +287,10 @@ def test_process_mode_capture(tmp_path):
         record for record in _node_records(run.log) if record["node"] == "_process_payload"
     )
     assert record["policy"]["save_payloads"] is True
-    assert record["payload"]["sha256"] == hashlib.sha256(
-        _sidecar(run.log, record).read_bytes()
-    ).hexdigest()
+    assert (
+        record["payload"]["sha256"]
+        == hashlib.sha256(_sidecar(run.log, record).read_bytes()).hexdigest()
+    )
     assert json.loads(_sidecar(run.log, record).read_text(encoding="utf-8")) == {
         "args": [21],
         "kwargs": {},
@@ -311,12 +323,9 @@ def test_fixed_clock_sidecars_deterministic_and_stale_cleared(tmp_path):
         with FlowExecutor(log=log_dir, fixed_clock=True) as flow:
             flow.run(construct_node(flow, root))
         log_path = log_dir / "root-fixed.jsonl"
-        records = [
-            record for record in _node_records(log_path) if record["node"] == "leaf"
-        ]
+        records = [record for record in _node_records(log_path) if record["node"] == "leaf"]
         return {
-            record["payload"]["path"]: _sidecar(log_path, record).read_bytes()
-            for record in records
+            record["payload"]["path"]: _sidecar(log_path, record).read_bytes() for record in records
         }
 
     first = run_once()

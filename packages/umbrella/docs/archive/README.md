@@ -65,6 +65,12 @@ Records live in the cold-storage archive; extract one with `bdf archive read <ID
   Futures owns graph scheduling, policy override, argument introspection, and downstream invalidation; flow is the audit run layer with private occurrence metadata and six public names
 - **DR-023** — Futures owns future and graph state; flow observes for audit · accepted · 2026-12-22 · `DR-023`
   Futures owns graph and execution mechanics; flow owns plan audit occurrence identity gather and run-scoped coordination
+- **DR-025** — Structural frontier plans restore structure and execute fresh · superseded · 2026-12-22 · `DR-025`
+  flow-plan/4 snapshots and strictly restores a known graph frontier; controlled expansion stays structural and execution always recomposes fresh
+- **DR-026** — Flow plans preserve overrides and exploration, not runtime authority · superseded · 2026-12-22 · `DR-026`
+  flow-plan/4 is an override-and-exploration document; code synchronization recomposes before Resolve or Execute and cached structure is view data only
+- **DR-027** — Only current override and exploration plans are supported · accepted · 2026-12-22 · `DR-027`
+  Only current flow-plan/4 override-and-exploration documents are supported; all legacy-version compatibility paths are removed and old markers fail clearly
 
 ### Verification
 

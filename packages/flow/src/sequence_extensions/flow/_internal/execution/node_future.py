@@ -143,9 +143,7 @@ class NodeFuture:
         overrides = tuple(
             (spec.name, _arg_key(spec.value))
             for spec in node._specs
-            if spec.dependency is None
-            and (spec.overridden or spec.plan_bound)
-            and spec.has_value
+            if spec.dependency is None and spec.overridden and spec.has_value
         )
         return ("node", process, raw, overrides)
 
@@ -164,9 +162,7 @@ class NodeFuture:
                 overrides = {
                     spec.name: spec.value
                     for spec in node._specs
-                    if spec.dependency is None
-                    and (spec.overridden or spec.plan_bound)
-                    and spec.has_value
+                    if spec.dependency is None and spec.overridden and spec.has_value
                 }
                 if overrides:
                     future.override(**overrides)
@@ -176,11 +172,7 @@ class NodeFuture:
         retries = int(policy["retries"])
         delay = float(policy["retry_delay_seconds"])
         current = future.policy
-        if (
-            current.timeout != timeout
-            or current.retries != retries
-            or current.retry_delay != delay
-        ):
+        if current.timeout != timeout or current.retries != retries or current.retry_delay != delay:
             future.override_policy(timeout=timeout, retries=retries, retry_delay=delay)
         NodeFuture.update_process_header(node, ctx)
         return future

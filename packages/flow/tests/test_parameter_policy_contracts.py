@@ -11,27 +11,11 @@ from sequence_extensions.flow._internal.config.options import OptionChecks
 from sequence_extensions.flow._internal.execution.attempt import AttemptRecords
 from sequence_extensions.flow._internal.execution.pass_engine import Pass
 from sequence_extensions.flow._internal.params import Params
-from sequence_extensions.flow._internal.planning.binding import PlanBinding
 from sequence_extensions.futures import AttemptPolicy, RecursiveFuture
 
 
 class _NodeState(SimpleNamespace):
     __hash__ = object.__hash__
-
-
-def test_plan_binding_uses_public_parameter_descriptors():
-    @node
-    def leaf(x: int, scale=2, *args, flag=False, **extra):
-        return x, scale, args, flag, extra
-
-    expected = [
-        item
-        for item in RecursiveFuture.describe_parameters(leaf.fn)
-        if item["kind"] not in {"var_positional", "var_keyword"}
-    ]
-    assert PlanBinding.signature_param_specs(leaf) == expected
-    assert PlanBinding.has_var_keyword(leaf.fn) is True
-    assert not hasattr(OptionChecks, "signature_parameters")
 
 
 def test_parameter_spec_builder_returns_only_specs():

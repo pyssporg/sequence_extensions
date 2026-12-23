@@ -17,10 +17,20 @@ from seq_ext_gui.app import create_app
 from seq_ext_gui.jobs import JobManager
 
 MINIMAL_PLAN: dict[str, Any] = {
-    "schema": "flow-plan/3",
+    "schema": "flow-plan/4",
+    "root": {
+        "id": 0,
+        "name": "root",
+        "path": ["root"],
+        "instance": 1,
+        "auto_resolve": False,
+        "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None},
+    },
     "parameters": [],
     "nodes": [],
     "edges": [],
+    "returned": [],
+    "overrides": [],
 }
 
 TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
@@ -80,7 +90,7 @@ def test_schema_form_comes_from_the_engine_artifact(client: TestClient) -> None:
     response = client.get("/api/schema")
     assert response.status_code == 200
     body = response.json()
-    assert body["schema"] == "flow-plan/3"
+    assert body["schema"] == "flow-plan/4"
     assert [field["name"] for field in body["policy"]] == [
         "retries",
         "retry_delay_seconds",
@@ -112,7 +122,7 @@ def test_file_reads_plans_and_flow_modules(client: TestClient, sample_project) -
     plan_path = sample_project.write_plan(MINIMAL_PLAN)
     response = client.get("/api/file", params={"path": plan_path.name})
     assert response.status_code == 200
-    assert json.loads(response.json()["content"])["schema"] == "flow-plan/3"
+    assert json.loads(response.json()["content"])["schema"] == "flow-plan/4"
 
     response = client.get("/api/file", params={"path": "flow.py"})
     assert response.status_code == 200
@@ -159,7 +169,7 @@ def test_put_file_route_is_removed(client: TestClient) -> None:
     response = client.put(
         "/api/file",
         params={"path": "plan.json"},
-        json={"content": '{"schema": "flow-plan/3"}'},
+        json={"content": '{"schema": "flow-plan/4"}'},
     )
     assert response.status_code == 405
 
@@ -196,8 +206,29 @@ def test_evaluate_returns_the_worker_result(client: TestClient) -> None:
     assert body["ok"] is True
     assert body["mode"] == "plan"
     assert body["flow_name"] == "root"
-    assert body["plan"]["schema"] == "flow-plan/3"
+    assert body["plan"]["schema"] == "flow-plan/4"
     assert "options" not in body["plan"]
+
+
+def test_evaluate_forwards_reserved_root_inputs_and_strict_mode(
+    client: TestClient, sample_project
+) -> None:
+    response = client.post(
+        "/api/evaluate",
+        json={
+            "flow_file": "flow.py",
+            "flow_name": "root",
+            "root_inputs": {"plan": 3, "plain": 4},
+            "expand_auto": False,
+        },
+    )
+    assert response.status_code == 200
+
+    jobs_dir = sample_project.root / ".seq_ext_gui" / "jobs"
+    request_path = next(jobs_dir.glob("eval-*/request.json"))
+    request = json.loads(request_path.read_text(encoding="utf-8"))
+    assert request["root_inputs"] == {"plan": 3, "plain": 4}
+    assert request["expand_auto"] is False
 
 
 def test_discover_returns_node_cards(client: TestClient) -> None:
@@ -239,7 +270,7 @@ def test_resolve_returns_mode_plan_and_forwards_target(client: TestClient, sampl
     body = response.json()
     assert body["ok"] is True
     assert body["mode"] == "resolve"
-    assert body["plan"]["schema"] == "flow-plan/3"
+    assert body["plan"]["schema"] == "flow-plan/4"
 
     jobs_dir = sample_project.root / ".seq_ext_gui" / "jobs"
     request_path = next(jobs_dir.glob("resolve-*/request.json"))
@@ -339,6 +370,71 @@ def test_execute_job_status_and_sse(client: TestClient) -> None:
         replay = parse_sse(stream.iter_lines())
     replay_logs = [data for event, data in replay if event == "log"]
     assert [record["record"]["event"] for record in replay_logs] == ["done"]
+
+
+def test_failed_execute_returns_partial_structure(sample_project, tmp_path: Path) -> None:
+    worker = tmp_path / "failure_worker.py"
+    worker.write_text(
+        """import json
+import sys
+from pathlib import Path
+
+request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+plan = request["plan"]
+plan["nodes"].append({
+    "id": 1,
+    "name": "leaf",
+    "kind": "node",
+    "path": ["root", "leaf"],
+    "instance": 1,
+    "auto_resolve": False,
+    "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None},
+    "params": [],
+})
+plan["returned"].append({"from": 1, "to": 0})
+plan["overrides"] = []
+result = {
+    "ok": False,
+    "mode": "execute",
+    "flow_name": "root",
+    "plan": plan,
+    "plan_synchronized": True,
+    "run": {
+        "status": "error",
+        "error": "kaboom",
+        "error_type": "ValueError",
+        "failed_nodes": [["root", "leaf"]],
+    },
+    "error": "kaboom",
+    "error_type": "ValueError",
+}
+Path(sys.argv[2]).write_text(json.dumps(result), encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
+    with TestClient(
+        create_app(sample_project.root, worker_cmd=[sys.executable, str(worker)])
+    ) as client:
+        started = client.post(
+            "/api/execute",
+            json={
+                "flow_file": "flow.py",
+                "flow_name": "root",
+                "plan": MINIMAL_PLAN,
+            },
+        )
+        assert started.status_code == 200
+        status = wait_for_status(client, started.json()["job_id"])
+
+    assert status["state"] == "failed"
+    result = status["result"]
+    assert result["error"] == "kaboom"
+    assert result["run"]["status"] == "error"
+    assert result["plan_synchronized"] is True
+    assert result["plan"]["root"]["name"] == "root"
+    assert [node["name"] for node in result["plan"]["nodes"]] == ["leaf"]
+    assert result["plan"]["returned"] == [{"from": 1, "to": 0}]
+    assert all("provisional" not in node for node in result["plan"]["nodes"])
 
 
 def test_finished_run_history_survives_a_rerun(client: TestClient) -> None:
@@ -462,28 +558,27 @@ def test_evaluate_sample_project_with_real_worker(sample_project) -> None:
     body = response.json()
     assert body["ok"] is True, body
     assert body["plan"] is not None
-    assert body["plan"]["schema"] == "flow-plan/3"
+    assert body["plan"]["schema"] == "flow-plan/4"
+    assert body["plan_synchronized"] is True
     assert {param["name"] for param in body["plan"]["parameters"]} == {"n", "factor"}
 
 
 @pytest.mark.integration
 def test_execute_round_trips_an_imported_plan(sample_project) -> None:
-    seed = {
-        "schema": "flow-plan/3",
-        "parameters": [{"name": "n", "type": "int", "required": False, "default": 2, "value": 2}],
-        "nodes": [],
-        "edges": [],
-    }
-
     with TestClient(create_app(sample_project.root)) as test_client:
         response = test_client.post(
             "/api/evaluate",
-            json={"flow_file": "flow.py", "flow_name": "root", "plan": seed},
+            json={
+                "flow_file": "flow.py",
+                "flow_name": "root",
+                "root_inputs": {"n": 2},
+                "expand_auto": False,
+            },
         )
         assert response.status_code == 200
         planned = response.json()
         assert planned["ok"] is True, planned
-        assert planned["plan"]["schema"] == "flow-plan/3"
+        assert planned["plan"]["schema"] == "flow-plan/4"
         assert "options" not in planned["plan"]
 
         response = test_client.post(
@@ -499,6 +594,7 @@ def test_execute_round_trips_an_imported_plan(sample_project) -> None:
         status = wait_for_status(test_client, job_id)
 
     assert status["state"] == "succeeded", status
+    assert status["result"]["plan_synchronized"] is True
     assert status["result"]["run"]["result"] == [0, 2]
 
 

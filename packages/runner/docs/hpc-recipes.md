@@ -42,9 +42,8 @@ plans/
 - **Branch on the exit code**: `0` success, `1` the run raised, `2` usage or config error — cron, CI, and SLURM see the same codes.
 - **Fail before the first node**: a bad plan (invalid JSON, wrong schema, a plan that does not fit the module) fails with exit 2; nothing has run yet.
 - **The log is the artifact**: `--log DIR` puts the JSON-lines file where the pipeline collects it; the account line (status, duration, log path) names it.
-- **Look before you run**: `--list` shows the nodes in the module with their docstrings; `--flow NAME` selects the root.
+- **Look before you run**: `--list` shows the nodes in the module with their docstrings. A v4 plan's real root selects the flow; `--flow NAME` must match when supplied.
 - **Varying inputs per invocation** means one plan per variant — values come from the document, there is no `--set` flag. Edit the plan, re-export, or run it with a different file.
-- **Flow selection stays external**: the same plan can run a module's root through `--flow`, because the document does not store it.
 - **Store logs as golden files**: run the same flow through a `FlowExecutor(fixed_clock=True)` from host code; an identical run produces a byte-identical log (pinned run id, pinned timing, canonical record and nested-key order, strict JSON) — commit it, and re-running the pipeline leaves git clean. Fixed runs are exclusive, so generate reference files sequentially.
 
 ## Embedded in an application
@@ -58,7 +57,7 @@ from sequence_extensions.flow import FlowExecutor
 from mypackage.flows import campaign
 
 with FlowExecutor(log="runs") as flow:
-    run = flow.run(flow.construct(flow.lazy_root(campaign, cases_dir="cases"), expand=True))
+    run = flow.run(flow.construct(flow.lazy_root(campaign, cases_dir="cases")))
 if run.status != "ok":
     raise RuntimeError(f"campaign failed, see {run.log}")
 archive(run.log)  # keep the JSONL beside app data
@@ -111,7 +110,7 @@ def campaign(model: str, stop_times: list, workdir: Path) -> list:
 
 
 with FlowExecutor(log="runs") as flow:
-    run = flow.run(flow.construct(flow.lazy_root(campaign, model, stop_times, workdir), expand=True))
+    run = flow.run(flow.construct(flow.lazy_root(campaign, model, stop_times, workdir)))
 ```
 
 Use both timeouts: the subprocess timeout kills the tool; the node `timeout=` bounds that node's own attempt and gives each retry a fresh limit (it abandons the attempt and retries — see the mechanics above). Put `timeout=` on every step that may hang (for example `simulate`), because a composite's timeout does not bound its returned children.

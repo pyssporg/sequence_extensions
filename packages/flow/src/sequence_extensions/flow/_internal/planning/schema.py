@@ -1,126 +1,21 @@
-"""Machine-readable JSON Schema for the ``flow-plan/3`` graph document."""
+"""Shared keys for the current flow-plan/4 override/exploration document."""
 
-from __future__ import annotations
-
-from ..policy import POLICY_REQUIRED, policy_properties
-
-SCHEMA = "flow-plan/3"
-PLAN_KEYS = ("schema", "parameters", "nodes", "edges")
-PARAM_REQUIRED = ("name", "type", "required", "default")
-PARAM_KEYS = (*PARAM_REQUIRED, "value", "read_only", "reason")
-NODE_KEYS = (
-    "id",
-    "name",
-    "kind",
-    "path",
-    "instance",
-    "auto_resolve",
-    "policy",
-    "params",
+STRUCTURAL_SCHEMA = "flow-plan/4"
+STRUCTURAL_PLAN_KEYS = (
+    "schema",
+    "root",
+    "parameters",
+    "overrides",
+    "nodes",
+    "edges",
+    "returned",
 )
-EDGE_REQUIRED = ("from", "to")
-EDGE_KEYS = (*EDGE_REQUIRED, "param")
-SCHEMA_ID = "https://github.com/pyssporg/sequence_extensions/schemas/flow-plan-3.schema.json"
-
-
-class PlanSchema:
-    """Builders for the ``flow-plan/3`` JSON Schema definitions."""
-
-    @staticmethod
-    def param_schema() -> dict:
-        return {
-            "type": "object",
-            "description": "One root or node parameter.",
-            "required": list(PARAM_REQUIRED),
-            "additionalProperties": False,
-            "properties": {
-                "name": {"type": "string"},
-                "type": {"type": "string"},
-                "required": {"type": "boolean"},
-                "default": {},
-                "value": {},
-                "read_only": {"type": "boolean"},
-                "reason": {"type": "string"},
-            },
-        }
-
-    @staticmethod
-    def policy_schema() -> dict:
-        return {
-            "type": "object",
-            "description": "Concrete retry/backoff/timeout/payload policy for one node.",
-            "required": list(POLICY_REQUIRED),
-            "additionalProperties": False,
-            "properties": policy_properties(),
-        }
-
-    @staticmethod
-    def node_schema() -> dict:
-        return {
-            "type": "object",
-            "description": "One node occurrence in the graph document.",
-            "required": list(NODE_KEYS),
-            "additionalProperties": False,
-            "properties": {
-                "id": {"type": "integer", "minimum": 0},
-                "name": {"type": "string"},
-                "kind": {"type": "string", "enum": ["node", "gather"]},
-                "path": {"type": "array", "items": {"type": "string"}},
-                "instance": {"type": "integer", "minimum": 1},
-                "auto_resolve": {"type": "boolean"},
-                "policy": {"$ref": "#/$defs/policy"},
-                "params": {"type": "array", "items": {"$ref": "#/$defs/param"}},
-            },
-        }
-
-    @staticmethod
-    def edge_schema() -> dict:
-        return {
-            "type": "object",
-            "description": "A dependency edge from one node id to another.",
-            "required": list(EDGE_REQUIRED),
-            "additionalProperties": False,
-            "properties": {
-                "from": {"type": "integer", "minimum": 0},
-                "to": {"type": "integer", "minimum": 0},
-                "param": {"type": ["string", "null"]},
-            },
-        }
-
-    @staticmethod
-    def plan_schema() -> dict:
-        return {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "$id": SCHEMA_ID,
-            "title": "sequence_extensions flow-plan/3",
-            "description": (
-                "Strict flow-plan/3 graph document produced by FlowExecutor.export_plan()."
-            ),
-            "type": "object",
-            "required": list(PLAN_KEYS),
-            "additionalProperties": False,
-            "properties": {
-                "schema": {"const": SCHEMA},
-                "parameters": {
-                    "type": "array",
-                    "items": {"$ref": "#/$defs/param"},
-                },
-                "nodes": {
-                    "type": "array",
-                    "items": {"$ref": "#/$defs/node"},
-                },
-                "edges": {
-                    "type": "array",
-                    "items": {"$ref": "#/$defs/edge"},
-                },
-            },
-            "$defs": {
-                "param": PlanSchema.param_schema(),
-                "node": PlanSchema.node_schema(),
-                "policy": PlanSchema.policy_schema(),
-                "edge": PlanSchema.edge_schema(),
-            },
-        }
-
-
-plan_schema = PlanSchema.plan_schema
+STRUCTURAL_PARAM_REQUIRED = ("name", "type", "required", "read_only")
+STRUCTURAL_PARAM_KEYS = (*STRUCTURAL_PARAM_REQUIRED, "default", "value", "reason")
+STRUCTURAL_ROOT_KEYS = ("id", "name", "path", "instance", "auto_resolve", "policy")
+STRUCTURAL_NODE_KEYS = (*STRUCTURAL_ROOT_KEYS[:2], "kind", *STRUCTURAL_ROOT_KEYS[2:], "params")
+STRUCTURAL_EDGE_REQUIRED = ("from", "to", "param")
+RETURNED_KEYS = ("from", "to")
+OVERRIDE_IDENTITY_KEYS = ("name", "path", "instance")
+OVERRIDE_KEYS = (*OVERRIDE_IDENTITY_KEYS, "params", "policy", "auto_resolve")
+OVERRIDE_PARAM_KEYS = ("name", "value")

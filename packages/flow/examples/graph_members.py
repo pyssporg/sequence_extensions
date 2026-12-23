@@ -13,7 +13,8 @@ def graph_members(out_dir: Path, *, workers: int = 1, limit: int = 2) -> dict:
     """Read graph nodes, find by path/instance, node members, and records."""
     out_dir = Path(out_dir)
     with FlowExecutor(max_workers=workers, log=out_dir / "runs") as flow:
-        graph = flow.construct(flow.lazy_root(campaign, limit), expand=True)
+        graph = flow.construct(flow.lazy_root(campaign, limit))
+        flow.resolve(graph, graph._root)
         flow.enable_auto_resolve(graph, graph.find("expand"))
         snapshot = flow.resolve(graph)
         expand = graph.find("expand", path=("campaign", "expand"), instance=1)

@@ -1,7 +1,7 @@
 """Two discoverable roots for the imaginary prepare/simulate/post-process experiment.
 
 ``pipeline`` runs the default fan-out. ``inspect_pipeline`` exposes an
-auto-resolving frontier for selective inspection. The public ``stages.py`` module
+auto-resolving exploration for selective inspection. The public ``stages.py`` module
 contains the domain nodes and graph composition, while discovery exposes only
 these two roots.
 
@@ -38,7 +38,7 @@ def inspect_pipeline(
     out_dir: Path = "_out",
     simulations: int = 2,
 ) -> list[dict]:
-    """Submit the inspection frontier without executing preparation or simulation stages.
+    """Submit inspection exploration without executing preparation or simulation stages.
 
     Resolving only ``expand_branches`` expands the graph without a run log or stage artifacts.
     Resolving a ``simulate`` occurrence also executes ``prepare_data`` and that occurrence,

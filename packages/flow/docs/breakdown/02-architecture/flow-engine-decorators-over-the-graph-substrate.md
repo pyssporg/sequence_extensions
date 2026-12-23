@@ -33,7 +33,7 @@ members and executor operations) `INFO-061`. Policy and executor parameters are
 (Flow policy and parameters) `INFO-058`; run semantics, log record kinds, and
 limits are (Flow run semantics and the run log) `INFO-059` and (Flow run-log
 reading and accepted limits) `INFO-062`; the node-body future contract is
-(Node body and future consumption) `INFO-015`; the plan contract is (Flow-plan/3
+(Node body and future consumption) `INFO-015`; the plan contract is (Flow-plan/4
 is the wire contract) `INFO-049`.
 
 This layer excludes the futures library and the use-case catalog. The public

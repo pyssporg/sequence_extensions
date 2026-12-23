@@ -51,24 +51,36 @@ def _flow_runner_command():
 
 def _pipeline_plan(client, simulations=2):
     planned = client.post(
-        "/api/evaluate", json={"flow_file": "flows.py", "flow_name": "pipeline"}
+        "/api/evaluate",
+        json={
+            "flow_file": "flows.py",
+            "flow_name": "pipeline",
+            "root_inputs": {"simulations": simulations},
+            "expand_auto": False,
+        },
     )
     assert planned.status_code == 200
     body = planned.json()
     assert body["ok"] is True, body
     plan = to_engine_plan(body["plan"])
-    if simulations != 2:
-        root = next(param for param in plan["parameters"] if param["name"] == "simulations")
-        root["value"] = simulations
-        replanned = client.post(
-            "/api/evaluate",
-            json={"flow_file": "flows.py", "flow_name": "pipeline", "plan": plan},
-        )
-        assert replanned.status_code == 200
-        body = replanned.json()
-        assert body["ok"] is True, body
-        plan = to_engine_plan(body["plan"])
-    return plan
+    assert plan["schema"] == "flow-plan/4"
+    assert plan["nodes"] == []
+    plan["overrides"] = [
+        {
+            "name": "pipeline",
+            "path": ["pipeline"],
+            "instance": 1,
+            "auto_resolve": True,
+        }
+    ]
+    composed = client.post(
+        "/api/evaluate",
+        json={"flow_file": "flows.py", "flow_name": "pipeline", "plan": plan},
+    )
+    assert composed.status_code == 200
+    body = composed.json()
+    assert body["ok"] is True, body
+    return to_engine_plan(body["plan"])
 
 
 def _execute_plan(client, plan):
@@ -173,10 +185,29 @@ def test_gui_sample_automatic_selection_planning_has_no_child_effects(tmp_path):
 
         planned = client.post(
             "/api/evaluate",
-            json={"flow_file": "flows.py", "flow_name": "pipeline"},
+            json={"flow_file": "flows.py", "flow_name": "pipeline", "expand_auto": False},
         )
         assert planned.status_code == 200
-        result = planned.json()
+        initial = planned.json()
+        assert initial["ok"] is True, initial
+        assert initial["plan"]["schema"] == "flow-plan/4"
+        assert initial["plan"]["nodes"] == []
+
+        root_only = to_engine_plan(initial["plan"])
+        root_only["overrides"] = [
+            {
+                "name": "pipeline",
+                "path": ["pipeline"],
+                "instance": 1,
+                "auto_resolve": True,
+            }
+        ]
+        composed = client.post(
+            "/api/evaluate",
+            json={"flow_file": "flows.py", "flow_name": "pipeline", "plan": root_only},
+        )
+        assert composed.status_code == 200
+        result = composed.json()
         assert result["ok"] is True, result
         assert result["flow_name"] == "pipeline"
         assert [(node["name"], node["instance"]) for node in result["plan"]["nodes"]] == [
@@ -210,30 +241,25 @@ def test_gui_sample_selection_replans_root_only_seed(tmp_path, flow_name):
         assert discovered.status_code == 200
         discovered_body = discovered.json()
         assert discovered_body["ok"] is True, discovered_body
-        card = next(node for node in discovered_body["nodes"] if node["name"] == flow_name)
-
         fresh = client.post(
-            "/api/evaluate", json={"flow_file": "flows.py", "flow_name": flow_name}
+            "/api/evaluate",
+            json={"flow_file": "flows.py", "flow_name": flow_name, "expand_auto": False},
         )
         assert fresh.status_code == 200
         fresh_body = fresh.json()
         assert fresh_body["ok"] is True, fresh_body
 
-        root_plan = {
-            "schema": "flow-plan/3",
-            "parameters": [
-                {
-                    "name": param["name"],
-                    "type": param["type"],
-                    "required": param["required"],
-                    "default": param["default"],
-                    "value": param["default"],
-                }
-                for param in card["params"]
-            ],
-            "nodes": [],
-            "edges": [],
-        }
+        root_plan = to_engine_plan(fresh_body["plan"])
+        assert root_plan["schema"] == "flow-plan/4"
+        assert root_plan["nodes"] == []
+        root_plan["overrides"] = [
+            {
+                "name": flow_name,
+                "path": [flow_name],
+                "instance": 1,
+                "auto_resolve": True,
+            }
+        ]
         replanned = client.post(
             "/api/evaluate",
             json={"flow_file": "flows.py", "flow_name": flow_name, "plan": root_plan},
@@ -251,7 +277,7 @@ def test_gui_sample_branch_count_follows_simulations_and_executes(tmp_path):
     with TestClient(create_app(run_dir)) as client:
         first = client.post(
             "/api/evaluate",
-            json={"flow_file": "flows.py", "flow_name": "pipeline"},
+            json={"flow_file": "flows.py", "flow_name": "pipeline", "expand_auto": False},
         )
         assert first.status_code == 200
         seed_plan = to_engine_plan(first.json()["plan"])
@@ -259,6 +285,14 @@ def test_gui_sample_branch_count_follows_simulations_and_executes(tmp_path):
             param for param in seed_plan["parameters"] if param["name"] == "simulations"
         )
         simulations["value"] = 3
+        seed_plan["overrides"] = [
+            {
+                "name": "pipeline",
+                "path": ["pipeline"],
+                "instance": 1,
+                "auto_resolve": True,
+            }
+        ]
         replanned = client.post(
             "/api/evaluate",
             json={"flow_file": "flows.py", "flow_name": "pipeline", "plan": seed_plan},
@@ -294,11 +328,15 @@ def test_gui_sample_forced_failure_records_retries_and_skips_downstream(tmp_path
         failed = next(
             node for node in plan["nodes"] if node["name"] == "simulate" and node["instance"] == 1
         )
-        force_failure = next(
-            param for param in failed["params"] if param["name"] == "force_failure"
+        plan["overrides"].append(
+            {
+                "name": failed["name"],
+                "path": failed["path"],
+                "instance": failed["instance"],
+                "params": [{"name": "force_failure", "value": True}],
+                "policy": {"retries": 2},
+            }
         )
-        force_failure["value"] = True
-        failed["policy"]["retries"] = 2
 
         status = _execute_plan(client, plan)
         assert status["state"] == "failed", status
@@ -368,8 +406,14 @@ def test_gui_sample_domain_verdict_is_independent_of_execution_status(tmp_path):
             for node in plan["nodes"]
             if node["name"] == "postprocess" and node["instance"] == 1
         )
-        threshold = next(param for param in checked["params"] if param["name"] == "threshold")
-        threshold["value"] = 0.01
+        plan["overrides"].append(
+            {
+                "name": checked["name"],
+                "path": checked["path"],
+                "instance": checked["instance"],
+                "params": [{"name": "threshold", "value": 0.01}],
+            }
+        )
 
         status = _execute_plan(client, plan)
         assert status["state"] == "succeeded", status
@@ -389,10 +433,27 @@ def test_gui_sample_resolve_expands_and_resolves_one_branch(tmp_path):
     with TestClient(create_app(run_dir)) as client:
         planned = client.post(
             "/api/evaluate",
-            json={"flow_file": "flows.py", "flow_name": "inspect_pipeline"},
+            json={"flow_file": "flows.py", "flow_name": "inspect_pipeline", "expand_auto": False},
         )
         assert planned.status_code == 200
-        initial = planned.json()
+        root_only = planned.json()
+        assert root_only["ok"] is True, root_only
+        assert root_only["plan"]["nodes"] == []
+        opened = client.post(
+            "/api/resolve",
+            json={
+                "flow_file": "flows.py",
+                "flow_name": "inspect_pipeline",
+                "plan": to_engine_plan(root_only["plan"]),
+                "target": {
+                    "name": "inspect_pipeline",
+                    "path": ["inspect_pipeline"],
+                    "instance": 1,
+                },
+            },
+        )
+        assert opened.status_code == 200
+        initial = opened.json()
         assert initial["ok"] is True, initial
         initial_nodes = initial["plan"]["nodes"]
         assert [node["name"] for node in initial_nodes] == ["expand_branches"]
@@ -436,12 +497,17 @@ def test_gui_sample_resolve_expands_and_resolves_one_branch(tmp_path):
 
         edited = to_engine_plan(expanded["plan"])
         simulate_one = next(
-            node
-            for node in edited["nodes"]
-            if node["name"] == "simulate" and node["instance"] == 1
+            node for node in edited["nodes"] if node["name"] == "simulate" and node["instance"] == 1
         )
-        gain = next(param for param in simulate_one["params"] if param["name"] == "gain")
-        gain["value"] = 0.5
+        edited["overrides"] = [
+            *edited.get("overrides", []),
+            {
+                "name": simulate_one["name"],
+                "path": simulate_one["path"],
+                "instance": simulate_one["instance"],
+                "params": [{"name": "gain", "value": 0.5}],
+            },
+        ]
         target = {
             "name": simulate_one["name"],
             "path": simulate_one["path"],
@@ -469,11 +535,9 @@ def test_gui_sample_resolve_expands_and_resolves_one_branch(tmp_path):
         resolved_gain = next(
             param for param in resolved_sim_one["params"] if param["name"] == "gain"
         )
-        assert resolved_gain["value"] == 0.5
+        assert resolved_gain["value"] == {"$flow": "float", "value": "0.5"}
 
-        snapshots = {
-            (entry["name"], entry["instance"]): entry for entry in resolved["resolved"]
-        }
+        snapshots = {(entry["name"], entry["instance"]): entry for entry in resolved["resolved"]}
         sim_one = snapshots[("simulate", 1)]
         assert sim_one["provisional"] is True
         assert isinstance(sim_one["value"], str)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 
+from ..occurrences import occurrence_of
 from .attempt import AttemptExecution, AttemptRecords, AttemptState
 from .gather import Gather
 from .node_future import NodeFuture
@@ -88,6 +89,12 @@ class Pass:
             process_worker=False,
             before=before,
         )
+        node._structural_expanded = True
+        returned = occurrence_of(result)
+        node._construct_return_refs = (returned,) if returned is not None else ()
+        node._structural_unsupported_return = returned is None and Gather.contains_dependency(
+            result
+        )
         if Gather.contains_dependency(result):
             state.returned = result
         return result
@@ -130,8 +137,7 @@ class Pass:
         future = self.future_for(node)
         arguments = future.arguments if future is not None else {}
         fallback_args = tuple(
-            arguments[key]
-            for key in sorted(key for key in arguments if isinstance(key, int))
+            arguments[key] for key in sorted(key for key in arguments if isinstance(key, int))
         )
         fallback_kwargs = {
             key: value for key, value in arguments.items() if not isinstance(key, int)

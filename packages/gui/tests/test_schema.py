@@ -30,7 +30,7 @@ def test_wrong_schema_const_is_rejected(sample_plan: dict[str, Any]) -> None:
     message = _invalid(document)
 
     assert "data.schema" in message
-    assert "flow-plan/3" in message
+    assert "flow-plan/4" in message
 
 
 def test_missing_required_key_is_rejected(sample_plan: dict[str, Any]) -> None:
@@ -65,13 +65,13 @@ def test_error_message_names_the_offending_path(sample_plan: dict[str, Any]) -> 
 def test_missing_artifact_is_reported_with_the_install_hint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(schema, "_read_artifact", lambda: None)
+    monkeypatch.setattr(schema, "_read_artifact", lambda *_: None)
 
     try:
         schema._schema.cache_clear()
         schema._validator.cache_clear()
         schema.schema_marker.cache_clear()
-        with pytest.raises(RuntimeError, match="flow-plan-3.schema.json"):
+        with pytest.raises(RuntimeError, match="flow-plan-4.schema.json"):
             schema._schema()
     finally:
         schema._schema.cache_clear()
@@ -95,51 +95,32 @@ def test_policy_and_param_forms_come_from_the_published_schema() -> None:
     assert by_name["save_payloads"]["type"] == "boolean"
     assert by_name["save_payloads"]["nullable"] is False
 
-    assert schema.policy_defaults() == {
-        "retries": 0,
-        "retry_delay_seconds": 0.0,
-        "timeout": None,
-        "save_payloads": False,
-    }
     param_names = [field["name"] for field in schema.param_form()]
     assert {"name", "type", "required", "default", "value", "read_only", "reason"} <= set(
         param_names
     )
-    assert schema.schema_marker() == "flow-plan/3"
+    assert schema.schema_marker() == "flow-plan/4"
 
 
-def test_partial_seed_is_not_treated_as_a_complete_plan(
-    sample_plan: dict[str, Any],
-) -> None:
-    assert schema.has_required_keys(sample_plan)
-    partial = copy.deepcopy(sample_plan)
-    partial["nodes"] = [{"name": "scale", "path": ["root", "scale"], "instance": 1}]
-    assert not schema.has_required_keys(partial)
+def test_removed_structural_fields_are_rejected(sample_plan) -> None:
+    for field in ("frontier", "supplied", "propagated"):
+        document = copy.deepcopy(sample_plan)
+        if field == "frontier":
+            document[field] = []
+        else:
+            document["nodes"][0]["policy"][field] = True
+        message = _invalid(document)
+        assert field in message or "additional" in message
 
 
-def test_absent_optional_policy_field_normalises_to_a_boolean() -> None:
-    document = {
-        "schema": "flow-plan/3",
-        "parameters": [],
-        "nodes": [
-            {
-                "id": 0,
-                "name": "scale",
-                "kind": "node",
-                "path": ["root", "scale"],
-                "instance": 1,
-                "auto_resolve": False,
-                "policy": {"retries": 0, "retry_delay_seconds": 0.0, "timeout": None},
-                "params": [],
-            }
-        ],
-        "edges": [],
-    }
+def test_absent_optional_policy_field_stays_absent(sample_plan) -> None:
+    document = copy.deepcopy(sample_plan)
+    document["nodes"][0]["policy"].pop("save_payloads", None)
 
     result = WorkerResult(ok=True, plan=document)
 
     assert result.plan is not None
-    assert result.plan["nodes"][0]["policy"]["save_payloads"] is False
+    assert "save_payloads" not in result.plan["nodes"][0]["policy"]
     validate_plan(result.plan)
 
     document["nodes"][0]["policy"]["save_payloads"] = True

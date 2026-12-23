@@ -43,7 +43,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--plan",
         type=Path,
-        help="flow-plan/3 document (default: PROJECT_DIR/plan.json)",
+        help="flow-plan/4 document (default: PROJECT_DIR/plan.json)",
     )
     parser.add_argument(
         "--log-dir",

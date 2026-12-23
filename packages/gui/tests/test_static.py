@@ -109,25 +109,23 @@ def test_plan_module_pure_helpers(tmp_path: Path) -> None:
         pytest.skip("node is not installed")
     plan_uri = (STATIC / "plan.js").as_uri()
     source = read("plan.js")
-    for field in ("schema", "parameters", "nodes", "edges"):
+    for field in ("SCHEMA_MARKER", "root", "parameters", "nodes", "edges"):
         assert field in source, f"plan.js omits {field}"
-    assert "flow-plan/3" in source
-    assert "auto_resolve" in source
-    assert "read_only" in source and "reason" in source
-    assert "provisional" not in source and "resolved_value" not in source
+    assert "normalizePlan" not in source and "buildRootPlan" not in source
 
     script = tmp_path / "plan_module.mjs"
     script.write_text(
         f"""
 import {{
-  buildRootPlan,
-  clonePlan,
   downstreamNodeKeys,
+  editedParamValue,
   indexResolved,
   nodeKey,
-  normalizePlan,
+  occurrenceParams,
   paramDisplay,
   planDocument,
+  planOccurrences,
+  upsertOverride,
 }} from {plan_uri!r};
 
 function check(value, message) {{
@@ -139,36 +137,82 @@ check(nodeKey(node) !== nodeKey({{ ...node, instance: 3 }}), "nodeKey ignores in
 check(nodeKey(node) !== nodeKey({{ ...node, path: ["x", "simulate"] }}), "nodeKey ignores path");
 
 const raw = {{
-  parameters: [{{ name: "n", value: 2 }}],
-  nodes: [{{ id: 1, name: "simulate", params: [{{ name: "gain", value: 0.8 }}] }}],
-  edges: [{{ source: 1, target: 2, param: "x" }}],
+  schema: "flow-plan/4",
+  root: {{ id: 0, name: "pipeline", path: ["pipeline"], instance: 1 }},
+  parameters: [{{ name: "n", value: {{ $flow: "tuple", items: [1, 2] }} }}],
+  nodes: [{{ ...node, params: [{{ name: "gain", value: 0.8 }}] }}],
+  edges: [{{ from: 0, to: 1, param: "x" }}],
+  returned: [{{ from: 1, to: 0 }}],
+  overrides: [],
 }};
-const normalized = normalizePlan(raw);
-check(normalized !== raw && raw.nodes[0].kind === undefined, "normalizePlan mutates input");
-check(normalized.nodes[0].kind === "node", "kind default");
-check(normalized.nodes[0].auto_resolve === false, "auto_resolve default");
-check(normalized.nodes[0].path.length === 0, "path default");
-check(normalized.edges[0].from === 1 && normalized.edges[0].to === 2, "edge alias lost");
-check(!("editable" in normalized.parameters[0]), "display field added to plan");
-check(!("provisional" in normalized.nodes[0]), "provisional added to plan");
+const occurrences = planOccurrences(raw);
+check(occurrences.length === 2 && occurrences[0] === raw.root && occurrences[1] === raw.nodes[0],
+  "real root occurrence view");
+check(occurrenceParams(raw, raw.root) === raw.parameters, "root parameters not adapted");
+check(occurrenceParams(raw, raw.nodes[0]) === raw.nodes[0].params,
+  "occurrence parameters not adapted");
 
-const doc = planDocument(normalized);
-check(doc !== normalized, "planDocument must copy");
+const doc = planDocument(raw);
+check(doc !== raw && JSON.stringify(doc) === JSON.stringify(raw), "lossless deep clone");
 doc.nodes[0].name = "changed";
-check(normalized.nodes[0].name === "simulate", "planDocument copy shares nodes");
+check(raw.nodes[0].name === "simulate", "planDocument copy shares nodes");
+check(planDocument(null) === null, "null document clone");
 
 check(
   paramDisplay({{ read_only: true, reason: "bound" }}).editable === false &&
     paramDisplay({{ read_only: true, reason: "bound" }}).note === "bound",
   "read_only display lost",
 );
-check(paramDisplay({{}}).editable === true && paramDisplay({{}}).note === null, "editable display");
+check(paramDisplay({{}}).editable === true, "primitive value should be editable");
+check(paramDisplay({{ value: {{ $flow: "tuple", items: [] }} }}).editable === false,
+  "tagged container must stay read-only");
+const pathParam = {{ value: {{ $flow: "path", value: "before" }} }};
+const editedPath = editedParamValue(pathParam, "after");
+check(editedPath.$flow === "path" && editedPath.value === "after" &&
+  pathParam.value.value === "before", "path tag was not preserved");
+const numericDocument = {{
+  schema: "flow-plan/4",
+  parameters: [
+    {{ name: "whole", value: {{ $flow: "float", value: "1.0" }} }},
+    {{ name: "signedZero", value: {{ $flow: "float", value: "-0.0" }} }},
+    {{ name: "unsafeInt", value: {{ $flow: "int", value: "9007199254740993" }} }},
+  ],
+}};
+const numericClone = planDocument(numericDocument);
+check(JSON.stringify(numericClone) === JSON.stringify(numericDocument),
+  "tagged numeric document was not cloned losslessly");
+check(numericClone.parameters[0].value.value === "1.0" &&
+  numericClone.parameters[1].value.value === "-0.0" &&
+  numericClone.parameters[2].value.value === "9007199254740993",
+  "tagged numeric strings changed");
+check(paramDisplay(numericDocument.parameters[0]).editable === false &&
+  paramDisplay(numericDocument.parameters[1]).editable === false &&
+  paramDisplay(numericDocument.parameters[2]).editable === false,
+  "tagged numeric values became coercible form values");
+check(paramDisplay({{ default_note: "unsafe integer" }}).editable === false &&
+  paramDisplay({{ default_note: "unsafe integer" }}).note === "unsafe integer",
+  "unsafe discovery integer is not read-only");
 
-const root = buildRootPlan({{
-  params: [{{ name: "n", type: "int", required: false, default: 2 }}],
+const overrideDocument = {{ overrides: [] }};
+upsertOverride(overrideDocument, raw.root, {{ auto_resolve: true, policy: {{ retries: 2 }} }});
+upsertOverride(overrideDocument, raw.root, {{ policy: {{ timeout: 1.5 }} }});
+upsertOverride(overrideDocument, raw.root, {{ policy: {{ retries: 3 }} }});
+upsertOverride(overrideDocument, node, {{ params: [{{ name: "gain", value: 0.5 }}] }});
+const sibling = {{ ...node, instance: 3 }};
+upsertOverride(overrideDocument, sibling, {{
+  params: [{{ name: "gain", value: 0.7 }}],
+  policy: {{ retries: 4 }},
+  auto_resolve: false,
 }});
-check(root.parameters[0].name === "n" && root.parameters[0].value === 2, "root parameter");
-check(root.nodes.length === 0 && root.edges.length === 0, "root plan has child nodes");
+check(overrideDocument.overrides.length === 3, "override upsert duplicated identity");
+const rootOverride = overrideDocument.overrides.find((entry) => entry.name === "pipeline");
+check(rootOverride.auto_resolve === true && rootOverride.policy.retries === 3 &&
+  rootOverride.policy.timeout === 1.5, "root override did not merge partial policy");
+const firstGain = overrideDocument.overrides.find((entry) => entry.instance === 2);
+const siblingGain = overrideDocument.overrides.find((entry) => entry.instance === 3);
+check(firstGain.params[0].value === 0.5 && siblingGain.params[0].value === 0.7 &&
+  siblingGain.policy.retries === 4 && siblingGain.auto_resolve === false,
+  "independent occurrence overrides were not preserved");
 
 const map = indexResolved([
   {{ name: "simulate", path: ["pipeline", "simulate"], instance: 2, provisional: true, value: 3 }},
@@ -176,6 +220,7 @@ const map = indexResolved([
 check(map.size === 1 && map.get(nodeKey(node)).value === 3, "resolved snapshot key");
 
 const chain = {{
+  root: {{ id: 0, name: "root", path: ["root"], instance: 1 }},
   nodes: [
     {{ id: 1, name: "upstream", path: ["root", "upstream"], instance: 1 }},
     {{ id: 2, name: "downstream", path: ["root", "downstream"], instance: 1 }},
@@ -215,96 +260,25 @@ def test_execute_payload_and_endpoints() -> None:
     assert "content: state.configText" not in source
 
 
-def test_plan_import_recovers_the_flow_root(tmp_path: Path) -> None:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is not installed")
+def test_v4_import_uses_document_root_without_inference() -> None:
     source = read("app.js")
-    body = function_body(source, "planFlowName")
-
     import_body = function_body(source, "importPlanText")
-    assert "await inventoryReady" in import_body, "import must wait for discovery"
-    assert "planFlowName(document)" in import_body, "import must recover the plan root"
-    assert import_body.index("planFlowName(document)") < import_body.index("applyPlan(document"), (
-        "the root must be known before the plan is applied"
-    )
-
-    script = tmp_path / "plan_root.mjs"
-    script.write_text(
-        "const state = { nodes: [], flowName: null };\n"
-        "function planFlowName(plan) {\n"
-        + body
-        + "\n}\n"
-        + """
-function check(actual, expected, message) {
-  if (actual !== expected) throw new Error(`${message}: ${actual}`);
-}
-const plan = {
-  nodes: [
-    { name: "prepare_data", path: ["pipeline", "prepare_data"] },
-    { name: "simulate", path: ["pipeline", "simulate"] },
-  ],
-};
-state.nodes = [{ name: "pipeline" }, { name: "prepare_data" }, { name: "simulate" }];
-check(planFlowName(plan), "pipeline", "root recovered from unused flow names");
-state.nodes = [{ name: "pipeline" }, { name: "inspect_pipeline" }];
-check(planFlowName(plan), "pipeline", "hidden implementation children keep the path root");
-state.nodes = [{ name: "simulate" }, { name: "postprocess" }];
-check(planFlowName(plan), null, "foreign plan node rejected");
-state.nodes = [{ name: "pipeline" }];
-check(
-  planFlowName({
-    nodes: [
-      { name: "pipeline", path: ["a", "x"] },
-      { name: "pipeline", path: ["b", "y"] },
-    ],
-  }),
-  null,
-  "ambiguous roots rejected",
-);
-state.nodes = [{ name: "pipeline" }, { name: "other" }];
-check(planFlowName({ nodes: [] }), null, "rootless plan stays ambiguous");
-
-state.nodes = [
-  { name: "campaign" },
-  { name: "evaluate" },
-  { name: "simulate" },
-  { name: "summarize" },
-];
-const gather_plan = {
-  nodes: [
-    { name: "simulate", path: ["campaign", "simulate"] },
-    { name: "evaluate", path: ["campaign", "evaluate"] },
-    { name: "gather", kind: "gather", path: ["gather"] },
-    { name: "summarize", path: ["campaign", "summarize"] },
-  ],
-};
-check(planFlowName(gather_plan), "campaign", "engine gather node is not a root");
-state.nodes = [
-  { name: "campaign" },
-  { name: "report" },
-  { name: "evaluate" },
-  { name: "simulate" },
-  { name: "summarize" },
-];
-check(planFlowName(gather_plan), "campaign", "path fallback when two flows are unused");
-""",
-        encoding="utf-8",
-    )
-    proc = subprocess.run([node, str(script)], capture_output=True, text=True)
-    assert proc.returncode == 0, f"plan root recovery test failed:\n{proc.stderr}"
+    assert "await inventoryReady" in import_body
+    assert "document.root?.name" in import_body
+    assert "does not match document root" in import_body
+    for removed in ("planFlowName", "buildRootPlan", "normalizePlan", "ROOT_NODE_ID"):
+        assert removed not in source, f"superseded root mapping remains: {removed}"
 
 
-def test_hidden_child_plan_import_evaluates_the_local_document(tmp_path: Path) -> None:
+def test_v4_import_evaluates_with_real_root_and_values(tmp_path: Path) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
     source = read("app.js")
     plan_uri = (STATIC / "plan.js").as_uri()
-    script = tmp_path / "hidden_plan_import.mjs"
+    script = tmp_path / "v4_import.mjs"
     script.write_text(
-        f"import {{ SCHEMA_MARKER }} from {plan_uri!r};\n"
-        "const ROOT_NODE_ID = 'root';\n"
+        f"import {{ SCHEMA_MARKER, nodeKey }} from {plan_uri!r};\n"
         "const state = {\n"
         "  nodes: [{ name: 'pipeline' }, { name: 'inspect_pipeline' }],\n"
         "  flowName: null, flowFile: 'flows.py', plan: null, inspection: new Map(),\n"
@@ -317,14 +291,12 @@ def test_hidden_child_plan_import_evaluates_the_local_document(tmp_path: Path) -
         "let planToken = 0;\n"
         "let applied = null;\n"
         "const requests = [];\n"
-        "function planFlowName(plan) {\n"
-        + function_body(source, "planFlowName")
-        + "\n}\n"
         "async function importPlanText(text, label, artifactGeneration = null) {\n"
         + function_body(source, "importPlanText")
         + "\n}\n"
         + """
-function showEvalError(text) { throw new Error(text); }
+const errors = [];
+function showEvalError(text) { errors.push(String(text)); }
 function hideEvalError() {}
 function syncNodeSelection() {}
 function applyPlan(plan, options) {
@@ -338,37 +310,40 @@ async function evaluate() {
   requests.push({ path: "/api/evaluate", payload: state.plan });
   state.draft = false;
 }
-async function postJson(path, payload) {
-  requests.push({ path, payload });
-  throw new Error(`unexpected engine request: ${path}`);
-}
 function check(value, message) { if (!value) throw new Error(message); }
 
 const imported = {
   schema: SCHEMA_MARKER,
+  root: { id: 0, name: "pipeline", path: ["pipeline"], instance: 1 },
   parameters: [{ name: "simulations", type: "int", value: 4 }],
   nodes: [
-    { name: "prepare_data", path: ["pipeline", "prepare_data"], instance: 1 },
-    { name: "simulate", path: ["pipeline", "simulate"], instance: 1 },
+    { id: 1, name: "prepare_data", path: ["pipeline", "prepare_data"], instance: 1 },
+    { id: 2, name: "simulate", path: ["pipeline", "simulate"], instance: 1 },
   ],
-  edges: [],
+  edges: [], returned: [], overrides: [],
 };
 await importPlanText(JSON.stringify(imported), "plan.json", artifactToken);
-check(state.flowName === "pipeline", "hidden-child root was not selected");
+check(state.flowName === "pipeline", "real document root was not selected");
 check(applied && applied.options.draft === true, "import is not an editable draft");
 check(applied.options.status.includes("synchronizing"), "import status is not clear");
 check(applied.plan.parameters[0].value === 4, "imported root input was lost");
 check(applied.plan.nodes.length === 2, "root selection replaced the imported plan");
-check(applied.plan.nodes[0].name === "prepare_data", "hidden child was lost");
 check(state.planning === false && state.resolving === false, "old busy state survived import");
 check(requests.length === 1 && requests[0].path === "/api/evaluate",
   "import did not reconcile through exactly one evaluation");
 check(requests[0].payload.parameters[0].value === 4, "evaluation lost imported value");
+const activeBeforeOldImport = state.plan;
+await importPlanText(
+  JSON.stringify({ ...imported, schema: "flow-plan/3" }), "old.json", artifactToken
+);
+check(state.plan === activeBeforeOldImport, "old import changed active plan");
+check(requests.length === 1, "old import evaluated or composed work");
+check(errors.at(-1).includes("unsupported plan version"), "old import error is unclear");
 """,
         encoding="utf-8",
     )
     proc = subprocess.run([node, str(script)], capture_output=True, text=True)
-    assert proc.returncode == 0, f"hidden-child plan import failed:\n{proc.stderr}"
+    assert proc.returncode == 0, f"v4 import failed:\n{proc.stderr}"
 
 
 def test_artifact_generation_drops_stale_display_and_import(tmp_path: Path) -> None:
@@ -399,9 +374,7 @@ def test_artifact_generation_drops_stale_display_and_import(tmp_path: Path) -> N
         "};\n"
         "function api() { return new Promise((resolve) => { resolveRead = resolve; }); }\n"
         "function showEvalError() { errors += 1; }\n"
-        "async function openArtifact(path) {\n"
-        + function_body(source, "openArtifact")
-        + "\n}\n"
+        "async function openArtifact(path) {\n" + function_body(source, "openArtifact") + "\n}\n"
         "async function importPlanText(text, label, artifactGeneration = null) {\n"
         + function_body(source, "importPlanText")
         + "\n}\n"
@@ -413,7 +386,7 @@ function check(value, message) { if (!value) throw new Error(message); }
 
 const pending = openArtifact("plan.json");
 artifactToken += 1;
-resolveRead({ path: "plan.json", content: '{"schema":"flow-plan/3"}' });
+resolveRead({ path: "plan.json", content: '{"schema":"flow-plan/4"}' });
 await pending;
 check(shown === 0 && state.viewedFile === null, "stale artifact reopened the viewer");
 check(errors === 0, "stale artifact displayed an error");
@@ -479,8 +452,7 @@ def test_resolve_ui_controls_and_target_identity(tmp_path: Path) -> None:
     plan_uri = (STATIC / "plan.js").as_uri()
     script = tmp_path / "resolve_target.mjs"
     script.write_text(
-        f"import {{ nodeKey }} from {plan_uri!r};\n"
-        "const ROOT_NODE_ID = 'root';\n"
+        f"import {{ nodeKey, planOccurrences, SCHEMA_MARKER }} from {plan_uri!r};\n"
         "const node = {\n"
         "  id: 7,\n"
         "  name: 'simulate',\n"
@@ -521,9 +493,7 @@ def test_resolve_ui_controls_and_target_identity(tmp_path: Path) -> None:
         "function markAllInspectionStale() {}\n"
         "function syncControls() {}\n"
         "function renderCurrentPlan() {}\n"
-        "function selectedPlanNode() {\n"
-        + function_body(source, "selectedPlanNode")
-        + "\n}\n"
+        "function selectedPlanNode() {\n" + function_body(source, "selectedPlanNode") + "\n}\n"
         "async function resolveSelectedNode() {\n"
         + function_body(source, "resolveSelectedNode")
         + "\n}\n"
@@ -560,7 +530,6 @@ def test_resolve_merges_snapshots_and_preserves_selection(tmp_path: Path) -> Non
     script = tmp_path / "resolve_merge.mjs"
     script.write_text(
         f"import {{ indexResolved, nodeKey }} from {plan_uri!r};\n"
-        "const ROOT_NODE_ID = 'root';\n"
         "const selected = {\n"
         "  id: 2, name: 'simulate', path: ['inspect_pipeline', 'simulate'], instance: 1,\n"
         "};\n"
@@ -621,7 +590,7 @@ const result = {
 handleResolveResult(result);
 check(warnings && warnings[0] === "warn", "warnings not rendered");
 check(applied && applied.options.selectedKey === state.selectedKey, "selection key not preserved");
-check(applied.options.status.includes("resolution"), "resolution status missing");
+check(applied.options.status.includes("synchronized"), "synchronized status missing");
 check(state.inspection.size === 2, "resolved snapshots not indexed separately");
 check(
   state.inspection.get(nodeKey(selected)).value === "a.json",
@@ -688,8 +657,8 @@ def test_plan_import_export_controls() -> None:
     assert "plan-actions" not in html
 
     assert "function importPlanText" in source
-    assert "document.schema !== SCHEMA_MARKER" in source
-    assert "flow-plan/3" in source
+    assert "unsupported plan version" in source
+    assert "flow-plan/4" in source
     assert "function exportPlan" in source
     assert "JSON.stringify(planDocument(state.plan), null, 2)" in source
     assert '"plan.json"' in source
@@ -750,11 +719,11 @@ def test_artifact_viewer_has_an_explicit_plan_import_action() -> None:
     ):
         assert f'id="{element_id}"' in html
     assert "Read-only file viewer" in html
-    assert "Import flow-plan/3 plan" in html
+    assert "Import flow plan" in html
     assert "Opening JSON shows data only" in html
     assert 'ui.importViewedPlan.addEventListener("click"' in source
     assert "importPlanText(viewed.content, viewed.path, viewed.token)" in source
-    assert "document.schema !== SCHEMA_MARKER" in function_body(source, "importPlanText")
+    assert "document?.schema" in function_body(source, "importPlanText")
 
 
 def test_finished_run_history_replays_results_and_logs() -> None:
@@ -865,28 +834,36 @@ def test_synchronized_plan_controller_and_request_races(tmp_path: Path) -> None:
     assert "buildRootPreview" not in source
     assert "applyPreviewPlan" not in source
     assert "state.preview" not in source
-    assert "function buildRootPlan" in plan_source
+    assert "function planOccurrences" in plan_source
+    assert "buildRootPlan" not in plan_source
+    assert "normalizePlan" not in plan_source
     assert "function validateRequiredInputs" in source
     assert "Missing required flow parameter(s): " in source
     assert "function scheduleEvaluate" in source
     assert "replanTimer" in source
     assert "setTimeout" in source
     select_flow = function_body(source, "selectFlow")
-    assert "applyPlan(buildRootPlan(card)" in select_flow
+    assert "state.rootInputs" in select_flow
     assert "await evaluate()" in select_flow
     assert "ui.planFlow" not in source
     evaluate_body = function_body(source, "evaluate")
     assert 'postJson("/api/evaluate"' in evaluate_body
     assert "if (token !== planToken) return" in evaluate_body
-    for editor in ("buildAutoResolveToggle", "renderNodeEditor", "buildPolicyEditor"):
+    for editor in ("renderNodeEditor", "buildPolicyEditor"):
         body = function_body(source, editor)
         assert "staleInspectionForKey(nodeKey(node))" in body
+        assert "upsertOverride(state.plan, node" in body
         assert "invalidatePendingWorkForNodeEdit()" in body
+    auto_toggle = function_body(source, "buildAutoResolveToggle")
+    assert "staleInspectionForKey(nodeKey(node))" in auto_toggle
+    assert "upsertOverride(state.plan, node" in auto_toggle
+    assert "scheduleEvaluate()" in auto_toggle
     import_body = function_body(source, "importPlanText")
     assert "inventoryGeneration !== nodeInventoryToken" in import_body
     assert "!state.flowName && !state.plan" in function_body(source, "discoverNodes")
 
     plan_uri = (STATIC / "plan.js").as_uri()
+    run_uri = (STATIC / "run.js").as_uri()
     functions = []
     for name, args in (
         ("selectedPlanNode", ""),
@@ -894,7 +871,7 @@ def test_synchronized_plan_controller_and_request_races(tmp_path: Path) -> None:
         ("syncResolveButton", ""),
         ("runActive", ""),
         ("syncControls", ""),
-        ("buildPayload", ""),
+        ("buildPayload", "document = undefined"),
         ("applyPlan", "plan, options = {}"),
         ("selectNode", "key"),
         ("clearPlan", ""),
@@ -904,16 +881,20 @@ def test_synchronized_plan_controller_and_request_races(tmp_path: Path) -> None:
         ("markAllInspectionStale", ""),
         ("invalidatePendingWorkForNodeEdit", ""),
         ("flowSelectionError", ""),
-        ("planFlowName", "plan"),
         ("handleEvaluateResult", "result"),
         ("handleResolveResult", "result"),
         ("exportPlan", ""),
+        ("displayParamValue", "value, type"),
+        ("startRunGraph", ""),
+        ("applyRunRecord", "record"),
+        ("finishRunGraph", "plan = null"),
+        ("finishRun", "data, jobId, replay = false"),
     ):
         functions.append(f"function {name}({args}) {{\n{function_body(source, name)}\n}}\n")
     for name, args in (
         ("discoverNodes", "path, token"),
         ("selectFlow", "name"),
-        ("evaluate", ""),
+        ("evaluate", "document = undefined"),
         ("execute", ""),
         ("resolveSelectedNode", ""),
         ("loadNodeInventory", "path"),
@@ -924,21 +905,30 @@ def test_synchronized_plan_controller_and_request_races(tmp_path: Path) -> None:
 
     script = tmp_path / "synchronized_plan_controller.mjs"
     script.write_text(
-        f"import {{ buildRootPlan, downstreamNodeKeys, indexResolved, nodeKey, normalizePlan, "
-        f"planDocument, SCHEMA_MARKER }} from {plan_uri!r};\n"
+        f"import {{ downstreamNodeKeys, editedParamValue, indexResolved, "
+        f"nodeKey, occurrenceParams, planDocument, planOccurrences, SCHEMA_MARKER "
+        f"}} from {plan_uri!r};\n"
+        f"import {{ buildRunState, applyRunRecord as applyRunStateRecord }} from {run_uri!r};\n"
         + """
-const ROOT_NODE_ID = "root";
 let activeBlock = null;
 const state = {
-  flowFile: "flows.py", flowName: null, nodes: [], plan: null,
+  flowFile: "flows.py", flowName: null, nodes: [], plan: null, rootInputs: null,
   inspection: new Map(), draft: false, selectedKey: null,
   planning: false, resolving: false, source: null, jobId: null,
+  run: null, runRecords: [], viewedJobId: null,
 };
 const ui = {
   planStatus: { textContent: "select a flow" },
   execute: { disabled: true },
   exportPlan: { disabled: true }, resolveNode: { disabled: true, textContent: "" },
-  cancel: { classList: { contains(name) { return name === "hidden"; } } },
+  cancel: {
+    disabled: false,
+    classList: {
+      contains(name) { return name === "hidden"; },
+      add() {},
+      remove() {},
+    },
+  },
   graph: {},
   graphEmpty: {
     classList: { remove() {}, add() {} },
@@ -990,15 +980,23 @@ const pipeline = {
   params: [{ name: "n", type: "int", required: false, default: 2 }],
 };
 const other = { name: "other", params: [] };
+const root = {
+  id: 0, name: "pipeline", path: ["pipeline"], instance: 1,
+  auto_resolve: true, policy: { retries: 0, retry_delay_seconds: 0.0, timeout: null },
+};
+const rootKey = nodeKey(root);
 const child = {
-  id: 1, name: "child", path: ["pipeline", "child"], instance: 1,
-  params: [], policy: {}, auto_resolve: false,
+  id: 1, name: "child", kind: "node", path: ["pipeline", "child"], instance: 1,
+  params: [], policy: { retries: 0, retry_delay_seconds: 0.0, timeout: null },
+  auto_resolve: false,
 };
 function planned(value, sourceNode = child) {
   return {
     schema: SCHEMA_MARKER,
-    parameters: [{ name: "n", type: "int", required: false, default: 2, value }],
-    nodes: [{ ...child, ...sourceNode }], edges: [],
+    root: { ...root },
+    parameters: [{ name: "n", type: "int", required: false, read_only: false, default: 2, value }],
+    nodes: [{ ...child, ...sourceNode }],
+    edges: [], returned: [{ from: 1, to: 0 }], overrides: [],
   };
 }
 async function postJson(path, payload) {
@@ -1012,18 +1010,23 @@ async function postJson(path, payload) {
       deferResolution = false;
       return new Promise((resolve) => { releaseResolution = resolve; });
     }
-    return { ok: true, flow_name: "pipeline", plan: payload.plan, resolved: [] };
+    return {
+      ok: true, flow_name: "pipeline", plan_synchronized: true,
+      plan: payload.plan, resolved: [],
+    };
   }
   if (path !== "/api/evaluate") throw new Error(`unexpected request: ${path}`);
   if (deferEvaluation) {
     deferEvaluation = false;
     return new Promise((resolve) => { releaseEvaluation = resolve; });
   }
-  const sourceNode = payload.plan.nodes[0] || child;
+  const sourceNode = payload.plan?.nodes?.[0] || child;
+  const value = payload.plan?.parameters?.[0]?.value ?? payload.root_inputs.n;
   return {
     ok: true,
     flow_name: "pipeline",
-    plan: planned(payload.plan.parameters[0].value, sourceNode),
+    plan_synchronized: true,
+    plan: planned(value, sourceNode),
   };
 }
 function check(value, message) { if (!value) throw new Error(message); }
@@ -1042,6 +1045,14 @@ function renderGraph() {}
 function renderTree() {}
 function renderNodeEditor() {}
 function selectGraphNode() {}
+let lastGraphStates = new Map();
+function setGraphNodeStates(svg, states) { lastGraphStates = new Map(states); }
+function refreshRunGraph() {}
+function setRunIdentity() {}
+function showResult() {}
+function setJobStatus() {}
+function refreshJobHistory() { return Promise.resolve(); }
+function unlockRootAfterRun() {}
 function renderWarnings() {}
 function showEvalError(text) { errors.push(String(text)); }
 function hideEvalError() {}
@@ -1053,9 +1064,19 @@ function buildInspectionDetails(info) {
 """
         + "\n".join(functions)
         + """
+check(displayParamValue({ $flow: "float", value: "1.0" }, "float") === "1.0",
+  "tagged 1.0 display lost its float form");
+check(displayParamValue({ $flow: "float", value: "-0.0" }, "float") === "-0.0",
+  "tagged negative zero display lost its sign");
+check(displayParamValue({ $flow: "int", value: "9007199254740993" }, "int") ===
+  "9007199254740993", "tagged unsafe integer display lost precision");
+
 await discoverNodes("flows.py", 1);
 check(state.flowName === "pipeline", "single root was not auto-selected");
 check(evaluationCount() === 1, "single-root auto-selection did not evaluate automatically");
+const firstEvaluation = requests.find((request) => request.path === "/api/evaluate");
+check(firstEvaluation.payload.plan === null && firstEvaluation.payload.root_inputs.n === 2,
+  "fresh selection did not use transient root_inputs");
 check(state.draft === false && state.plan.nodes.length === 1,
   "automatic selection did not synchronize the plan");
 check(!requests.some((request) => ["/api/resolve", "/api/execute"].includes(request.path)),
@@ -1110,7 +1131,7 @@ check(evaluationCount() === 4 && state.planning === true,
   "root synchronization did not start");
 state.plan.parameters[0].value = 6;
 scheduleEvaluate();
-releaseEvaluation({ ok: true, flow_name: "pipeline", plan: planned(5) });
+releaseEvaluation({ ok: true, flow_name: "pipeline", plan_synchronized: true, plan: planned(5) });
 await flushPromises();
 check(state.draft === true, "outdated completion cleared the current draft");
 check(state.plan.parameters[0].value === 6, "outdated completion overwrote an edit");
@@ -1140,7 +1161,7 @@ editedNode.policy.retries = 7;
 invalidatePendingWorkForNodeEdit();
 editedNode.auto_resolve = true;
 invalidatePendingWorkForNodeEdit();
-releaseEvaluation({ ok: true, flow_name: "pipeline", plan: planned(6) });
+releaseEvaluation({ ok: true, flow_name: "pipeline", plan_synchronized: true, plan: planned(6) });
 await flushPromises();
 check(state.draft === true && state.planning === false,
   "node edit did not invalidate pending Plan");
@@ -1210,7 +1231,7 @@ check(state.inspection.get(nodeKey(child))?.value === "artifact.json",
 check(state.inspection.get(nodeKey(child))?.provisional === true,
   "resolved occurrence is not provisional");
 check(!("provisional" in state.plan.nodes[0]) && !("resolved_value" in state.plan.nodes[0]),
-  "resolution data leaked into flow-plan/3");
+  "resolution data leaked into flow-plan/4");
 check(state.draft === false && state.resolving === false,
   "successful Resolve left plan or resolution busy");
 check(evaluationCount() === beforeResolveEvaluations,
@@ -1234,6 +1255,7 @@ const unrelatedUpstream = {
 };
 applyPlan({
   schema: SCHEMA_MARKER,
+  root: { ...root, path: ["pipeline"] },
   parameters: [],
   nodes: [upstream, downstream, downstreamTarget, unrelatedUpstream],
   edges: [
@@ -1279,11 +1301,10 @@ state.inspection = new Map();
 gateDiscovery = true;
 const firstDiscovery = discoverNodes("flows.py", ++nodeInventoryToken);
 inventoryReady = firstDiscovery;
-const imported = {
-  schema: SCHEMA_MARKER,
-  parameters: [{ name: "n", type: "int", required: false, default: 2, value: 9 }],
-  nodes: [], edges: [],
-};
+const imported = planned(9);
+imported.nodes = [];
+imported.returned = [];
+imported.overrides = [];
 const importing = importPlanText(JSON.stringify(imported), "nine.json");
 const secondDiscovery = discoverNodes("flows.py", ++nodeInventoryToken);
 inventoryReady = secondDiscovery;
@@ -1340,6 +1361,118 @@ check(preFileEvaluation.payload.plan.parameters[0].value === 9,
 check(!requests.slice(preFileRequestStart).some((request) =>
   ["/api/resolve", "/api/execute"].includes(request.path)),
   "selection/import synchronized through resolve or execute");
+
+const executionInput = planned(2);
+executionInput.nodes = [];
+executionInput.returned = [];
+executionInput.overrides = [];
+state.plan = executionInput;
+state.selectedKey = rootKey;
+state.inspection = new Map([[rootKey, { provisional: true, value: "old-root" }]]);
+state.draft = false;
+startRunGraph();
+applyRunRecord({
+  record: "node", node: "child", path: ["pipeline", "child"], instance: 1,
+  status: "ok", attempt: 1, args: [0],
+});
+check(state.runRecords.length === 1, "actual child record was not retained");
+const completedPlan = planned(2);
+const completion = {
+  state: "succeeded",
+  result: {
+    ok: true, flow_name: "pipeline", plan_synchronized: true,
+    plan: completedPlan, warnings: [],
+  },
+};
+finishRun(completion, "job-1", false);
+check(state.planSynchronized === true && ui.planStatus.textContent.includes("synchronized"),
+  "successful execution was not marked synchronized");
+check(state.plan.nodes.length === 1, "root-only Execute did not reveal executed child");
+check(state.inspection.get(rootKey).stale === true &&
+  state.inspection.get(rootKey).provisional === false,
+  "completion presented provisional inspection as current");
+check(lastGraphStates.get(nodeKey(child)) === "ok",
+  "actual child run outcome was not applied to recomposed plan");
+check(state.selectedKey === rootKey, "completion lost active real root");
+check(!("provisional" in state.plan.nodes[0]) && !("resolved_value" in state.plan.nodes[0]),
+  "post-execution export contains provisional values");
+
+state.selectedKey = nodeKey(child);
+state.inspection.set(nodeKey(child), { provisional: true, value: "current-child" });
+finishRun(completion, "job-2", false);
+check(state.selectedKey === nodeKey(child), "completion lost surviving occurrence identity");
+check(state.inspection.get(nodeKey(child)).stale === true,
+  "surviving occurrence inspection was not marked stale");
+
+state.plan = executionInput;
+state.selectedKey = rootKey;
+state.inspection = new Map([[rootKey, { provisional: true, value: "old-root" }]]);
+startRunGraph();
+applyRunRecord({
+  record: "node", node: "child", path: ["pipeline", "child"], instance: 1,
+  status: "error", attempt: 1, args: [0],
+});
+const failedCompletion = {
+  state: "failed",
+  result: {
+    ok: false,
+    flow_name: "pipeline",
+    plan_synchronized: true,
+    plan: completedPlan,
+    run: { status: "error", error: "kaboom", failed_nodes: [["pipeline", "child"]] },
+    error: "kaboom",
+  },
+};
+finishRun(failedCompletion, "job-failed", false);
+check(state.planSynchronized === true && ui.planStatus.textContent.includes("synchronized"),
+  "actual run failure was not marked synchronized");
+check(state.plan.nodes.length === 1 && state.plan !== executionInput,
+  "failed completion kept stale root-only structure");
+check(lastGraphStates.get(nodeKey(child)) === "error",
+  "failed completion did not expose actual child failure state");
+check(state.inspection.get(rootKey).stale === true &&
+  state.inspection.get(rootKey).provisional === false,
+  "failed completion presented inspection as current");
+check(!("provisional" in state.plan.nodes[0]),
+  "failed post-execution plan contains provisional values");
+state.plan = planDocument(completedPlan);
+state.planSynchronized = false;
+ui.planStatus.textContent = "saved exploration · unvalidated";
+finishRun({
+  state: "failed",
+  result: {
+    ok: false,
+    plan_synchronized: false,
+    plan: completedPlan,
+    run: null,
+    error: "before sync",
+  },
+}, "job-pre-sync", false);
+check(state.planSynchronized === false &&
+  ui.planStatus.textContent === "saved exploration · unvalidated",
+  "pre-sync failure falsely claimed synchronization");
+const strictDocument = planDocument(completedPlan);
+state.plan = strictDocument;
+state.planSynchronized = false;
+state.draft = false;
+ui.planStatus.textContent = "saved exploration · unvalidated";
+syncControls();
+check(state.draft === false && ui.exportPlan.disabled === false,
+  "unmodified strict restore did not remain available");
+check(JSON.stringify(planDocument(state.plan)) === JSON.stringify(strictDocument),
+  "strict display did not reproduce its input document");
+state.plan.parameters[0].value = 7;
+scheduleEvaluate();
+check(state.draft === true && state.planSynchronized === false &&
+  ui.planStatus.textContent === "edited · unvalidated",
+  "edit was not marked unvalidated");
+await runReplanTimer();
+check(state.draft === false && state.planSynchronized === true &&
+  ui.planStatus.textContent.includes("synchronized"),
+  "successful synchronization was not reported");
+const planBeforeReplay = state.plan;
+finishRun(completion, "history-1", true);
+check(state.plan === planBeforeReplay, "history replay replaced the active plan");
 """,
         encoding="utf-8",
     )
@@ -1357,10 +1490,10 @@ def test_plan_has_no_run_options_surface() -> None:
         "function readOptions",
         "run-options",
     ):
-        assert removed not in source, f"flow-plan/3 has no options surface: {removed}"
+        assert removed not in source, f"flow-plan/4 has no options surface: {removed}"
     for removed_id in ("run-options", "opt-max-workers", "opt-retries", "opt-timeout"):
         assert f'id="{removed_id}"' not in layout, f"removed option control remains: {removed_id}"
-    assert "flow-plan/3" in source
+    assert "flow-plan/4" in source
 
 
 def test_parameter_edits_use_the_plan_not_overrides() -> None:
@@ -1375,14 +1508,14 @@ def test_parameter_edits_use_the_plan_not_overrides() -> None:
     assert "param.note" not in source
     for removed in ("reconcileOverrides", "deleteOverride", "state.overrides", "emptyOverrides"):
         assert removed not in source, f"stale override helper remains: {removed}"
-    assert "param.value = value" in source
+    assert "param.value = editedParamValue(param, value)" in source
 
 
 def test_node_edits_target_one_occurrence() -> None:
     source = read("app.js")
     assert "edits apply to all of them" not in source
     assert "candidate.name !== node.name" not in source
-    assert "setNodeParamValue(node, param.name, value)" in source
+    assert "param.value = editedParamValue(param, value)" in source
     assert "setPolicyValue(node, key, parsed.value)" in source
 
 
@@ -1394,7 +1527,7 @@ def test_policy_editor_handles_boolean_and_numeric_fields(tmp_path: Path) -> Non
     builder = function_body(source, "buildPolicyEditor")
     assert 'field.type === "boolean"' in builder
     assert 'input.type = "checkbox"' in builder
-    assert 'input.checked = policy[key] === true' in builder
+    assert "input.checked = policy[key] === true" in builder
 
     script = tmp_path / "policy_fields.mjs"
     script.write_text(
@@ -1430,6 +1563,7 @@ const retries = parsePolicyField("2", intField);
 check(retries.value === 2 && typeof retries.value === "number", "integer is not numeric");
 check(parsePolicyField("2.5", intField).error === "not an integer", "fraction accepted as integer");
 check(parsePolicyField("-1", intField).error, "negative integer accepted");
+check(parsePolicyField("9007199254740993", intField).error, "unsafe integer accepted");
 const numberField = { type: "number", minimum: 0, nullable: true };
 const delay = parsePolicyField("0.5", numberField);
 check(delay.value === 0.5 && typeof delay.value === "number", "number is not numeric");
@@ -1448,9 +1582,8 @@ def test_edit_one_instance_leaves_sibling_unchanged(tmp_path: Path) -> None:
     source = read("app.js")
     script = tmp_path / "instance_edit.mjs"
     script.write_text(
-        "function setNodeParamValue(node, name, value) {\n"
-        + function_body(source, "setNodeParamValue")
-        + "\n}\nfunction setPolicyValue(node, key, value) {\n"
+        f"import {{ editedParamValue }} from {(STATIC / 'plan.js').as_uri()!r};\n"
+        "function setPolicyValue(node, key, value) {\n"
         + function_body(source, "setPolicyValue")
         + "\n}\n"
         + """
@@ -1469,7 +1602,7 @@ const second = {
   policy: { retries: 0 },
 };
 const plan = { nodes: [first, second] };
-setNodeParamValue(plan.nodes[0], "factor", 10);
+plan.nodes[0].params[0].value = editedParamValue(plan.nodes[0].params[0], 10);
 setPolicyValue(plan.nodes[0], "retries", 2);
 if (first.params[0].value !== 10) throw new Error("selected param not updated");
 if (first.policy.retries !== 2) throw new Error("selected policy not updated");
@@ -1482,27 +1615,19 @@ if (second.policy.retries !== 0) throw new Error("sibling policy changed");
     assert proc.returncode == 0, f"single-instance edit test failed:\n{proc.stderr}"
 
 
-def test_synthetic_root_is_gui_only() -> None:
+def test_real_root_replaces_all_synthetic_root_mapping() -> None:
     html = read("index.html")
     app = read("app.js")
     graph = read("graph.js")
 
-    # The root is synthesized in the view layer; the plan schema has no root.
-    assert "export const ROOT_NODE_ID" in graph
-    assert "export function withRootNode" in graph
-    assert 'kind: "root"' in graph
-    assert "rootEdges" in graph
-    assert "from: ROOT_NODE_ID" in graph
-    assert "to: node.id" in graph
-    assert "plan.root" not in app
-    assert "plan.root" not in graph
+    for removed in ("ROOT_NODE_ID", "withRootNode", "buildRootPlan", "planFlowName"):
+        assert removed not in app
+        assert removed not in graph
+    assert "planOccurrences" in graph
+    assert "occurrenceParams" in graph
+    assert "document?.root" in app
+    assert "rootLabel" not in app
 
-    # Apply selects the root and passes the flow label to the renderer.
-    assert "ROOT_NODE_ID" in app
-    assert "state.selectedKey = planHasKey(normalized, wanted) ? wanted : ROOT_NODE_ID" in app
-    assert "rootLabel: state.flowName" in app
-
-    # The standalone flow-inputs panel is replaced by the root node editor.
     for dead in ("root-editor", "root-node"):
         assert dead not in html
         assert dead not in app
@@ -1527,7 +1652,7 @@ def test_graph_layout_edge_cases(tmp_path: Path) -> None:
     script = tmp_path / "layout.mjs"
     script.write_text(
         f"""
-import {{ buildGraphView, computeLayout, withRootNode }} from {module.as_uri()!r};
+import {{ buildGraphView, computeLayout }} from {module.as_uri()!r};
 import {{ nodeKey }} from {(STATIC / "plan.js").as_uri()!r};
 
 function check(value, message) {{
@@ -1538,27 +1663,32 @@ const empty = computeLayout(null);
 check(empty.nodes.length === 0 && empty.positions.size === 0, "empty plan");
 
 const raw = {{
+  root: {{ id: 0, name: "demo", path: ["demo"], instance: 1 }},
   parameters: [{{ name: "alpha", type: "int", value: 3 }}],
   nodes: [
-    {{ id: 1, name: "entry" }},
-    {{ id: 2, name: "dependent" }},
+    {{ id: 1, name: "entry", path: ["demo", "entry"], instance: 1 }},
+    {{ id: 2, name: "dependent", path: ["demo", "dependent"], instance: 1 }},
   ],
-  edges: [{{ from: 1, to: 2 }}],
+  edges: [{{ from: 1, to: 2, param: "x" }}],
+  returned: [{{ from: 2, to: 0 }}],
+  overrides: [],
 }};
-const view = withRootNode(raw, "demo");
-check(view !== raw && raw.nodes.length === 2, "withRootNode is non-destructive");
-check(view.nodes.length === 3, "root appended");
-const root = view.nodes.find((node) => node.id === "root");
-check(root && root.kind === "root" && root.name === "demo", "root node shape");
-check(root.params === raw.parameters, "root reuses plan parameters");
-check(view.edges.some((edge) => edge.from === "root" && edge.to === 1), "root to entry");
-check(!view.edges.some((edge) => edge.from === "root" && edge.to === 2), "only entry nodes");
+const view = buildGraphView(raw);
+check(view !== raw && raw.nodes.length === 2, "buildGraphView is non-destructive");
+check(view.nodes.length === 3, "real root and children are present");
+const root = view.nodes.find((node) => node.id === 0);
+check(root && root.kind === "root" && root.name === "demo", "real root shape");
+check(root.params === raw.parameters, "root uses document parameters");
+check(view.edges.some((edge) => edge.from === 2 && edge.to === 0), "returned edge lost");
 const rooted = computeLayout(view);
-check(rooted.positions.get("root").y < rooted.positions.get("1").y, "root above entry");
 check(rooted.positions.get("1").y < rooted.positions.get("2").y, "entry above dependent");
+check(rooted.positions.get("2").y < rooted.positions.get("0").y, "returned work above root");
 
-const bare = withRootNode({{ parameters: [], nodes: [], edges: [] }}, "");
-check(bare.nodes.length === 1 && bare.nodes[0].name === "Flow parameters", "bare root");
+const bare = buildGraphView({{
+  root: {{ id: 0, name: "root", path: ["root"], instance: 1 }},
+  parameters: [], nodes: [], edges: [], returned: [], overrides: [],
+}});
+check(bare.nodes.length === 1 && bare.nodes[0].id === 0, "root-only real document");
 
 const one = computeLayout({{ nodes: [{{ id: 7, name: "solo" }}], edges: [] }});
 const single = one.positions.get("7");
@@ -1588,13 +1718,14 @@ check(alias.links.length === 1, "source/target alias");
 check(alias.links[0].source === "1" && alias.links[0].target === "2", "alias direction");
 
 const overlayPlan = {{
+  root: {{ id: 0, name: "root", path: ["root"], instance: 1 }},
   parameters: [],
   nodes: [
     {{ id: 1, name: "resolved", path: ["root", "resolved"], instance: 1 }},
     {{ id: 2, name: "unresolved", path: ["root", "unresolved"], instance: 1 }},
     {{ id: 3, name: "resolving", path: ["root", "resolving"], instance: 1 }},
     {{ id: 4, name: "stale", path: ["root", "stale"], instance: 1 }},
-    {{ id: 5, name: "frontier", path: ["root", "frontier"], instance: 1 }},
+    {{ id: 5, name: "pending", path: ["root", "pending"], instance: 1 }},
   ],
   edges: [],
 }};
@@ -1609,17 +1740,17 @@ for (const [name, info] of [
   overlayEntries.set(nodeKey(occurrence), info);
 }}
 const overlay = buildGraphView(overlayPlan, {{ inspection: overlayEntries }});
-for (const name of ["resolved", "unresolved", "resolving", "stale", "frontier"]) {{
+for (const name of ["resolved", "unresolved", "resolving", "stale", "pending"]) {{
   const node = overlay.nodes.find((entry) => entry.name === name);
-  const expected = name === "frontier" ? "unresolved" : name;
+  const expected = name === "pending" ? "unresolved" : name;
   check(node.inspectionState === expected, `${{name}} overlay state`);
   check(!("inspectionState" in overlayPlan.nodes.find((entry) => entry.name === name)),
     "overlay leaked into plan data");
 }}
 check(overlay.nodes.find((node) => node.name === "resolved").provisional === true,
   "provisional resolved state lost");
-check(overlay.nodes.find((node) => node.kind === "root").inspectionState === null,
-  "root gained resolution state");
+check(overlay.nodes.find((node) => node.kind === "root").inspectionState === "unresolved",
+  "real root lost its unresolved overlay state");
 """,
         encoding="utf-8",
     )
@@ -1638,20 +1769,20 @@ def test_sample_plan_layers_follow_flow_plan_direction(tmp_path: Path) -> None:
     script.write_text(
         f"""
 import {{ readFileSync }} from "node:fs";
-import {{ computeLayout, withRootNode }} from {module.as_uri()!r};
+import {{ buildGraphView, computeLayout }} from {module.as_uri()!r};
 
 function check(value, message) {{
   if (!value) throw new Error(message);
 }}
 
 const plan = JSON.parse(readFileSync({str(SAMPLE_PLAN)!r}, "utf-8"));
-const view = withRootNode(plan, "pipeline");
+const view = buildGraphView(plan);
 const layout = computeLayout(view);
 const byKey = new Map(
   plan.nodes.map((node) => [`${{node.name}}#${{node.instance}}`, String(node.id)]),
 );
 function id(key) {{
-  const found = key === "root" ? "root" : byKey.get(key);
+    const found = key === "root" ? "0" : byKey.get(key);
   check(found, `missing node ${{key}}`);
   return found;
 }}
@@ -1697,13 +1828,9 @@ for (const instance of branches) {{
     check(!link(sim, "postprocess#" + other), `${{sim}} cross-branch link`);
   }}
 }}
-check(nodeY("root") < nodeY("prepare_data#1"), "root above entry node");
-const rootEdges = view.edges.filter((edge) => edge.from === "root");
-check(
-  rootEdges.length === 1 && String(rootEdges[0].to) === id("prepare_data#1"),
-  "root edge points to entry node",
-);
-check(layout.links.length === 1 + branches.length * 3, "root plus branch links");
+check(nodeY("gather#1") < nodeY("root"), "returned gather above real root");
+check(planEdge("gather#1", "root"), "returned relationship reaches real root");
+check(layout.links.length === 1 + branches.length * 3, "branch and returned links");
 """,
         encoding="utf-8",
     )
@@ -1717,10 +1844,14 @@ def test_run_graph_dependencies_follow_flow_plan_direction(tmp_path: Path) -> No
         pytest.skip("node is not installed")
     plan_uri = (STATIC / "plan.js").as_uri()
     run_uri = (STATIC / "run.js").as_uri()
+    run_source = read("run.js")
+    for removed in ("bindingScore", "bestScored", "recordValues", "assigned", "nodesByPath"):
+        assert removed not in run_source, f"obsolete run mapping remains: {removed}"
     script = tmp_path / "run_graph.mjs"
     script.write_text(
         f'import {{ readFileSync }} from "node:fs";\n'
-        f"import {{ buildRunState, computeRunStates }} from {run_uri!r};\n"
+        f"import {{ applyRunRecord, buildRunState, computeRunStates, matchRunNode }} "
+        f"from {run_uri!r};\n"
         f"import {{ nodeKey }} from {plan_uri!r};\n"
         f"const plan = JSON.parse(readFileSync({str(SAMPLE_PLAN)!r}, 'utf-8'));\n"
         + """
@@ -1740,6 +1871,7 @@ const post2 = key("postprocess", 2);
 const gather = key("gather", 1);
 
 const run = buildRunState(plan);
+check(run.nodesByKey.has(nodeKey(plan.root)), "real root missing from run state");
 const deps = run.deps;
 check(deps.get(prep).length === 0, "entry node has no dependencies");
 for (const sim of [sim1, sim2]) {
@@ -1760,6 +1892,7 @@ check(
   "gather depends on both postprocess branches",
 );
 let states = computeRunStates(run);
+check(states.get(nodeKey(plan.root)) === "running", "real root is not running");
 check(states.get(prep) === "running", "entry node starts running");
 check(
   ![sim1, sim2, post1, post2, gather].some((key) => states.has(key)),
@@ -1788,6 +1921,28 @@ run.outcomes.set(post1, "ok");
 run.outcomes.set(post2, "ok");
 states = computeRunStates(run);
 check(states.get(gather) === "running", "gather becomes ready after both postprocess branches");
+
+const exact = buildRunState(plan);
+const secondRecord = {
+  record: "node", node: "simulate", path: ["pipeline", "simulate"], instance: 2,
+  status: "ok", attempt: 1, args: ["same-argument"],
+};
+check(matchRunNode(exact, secondRecord) === sim2,
+  "instance 2 record did not resolve exact identity");
+applyRunRecord(exact, secondRecord);
+check(exact.outcomes.get(sim2) === "ok" && !exact.outcomes.has(sim1),
+  "instance 2 record marked instance 1");
+const firstRecord = {
+  record: "node", node: "simulate", path: ["pipeline", "simulate"], instance: 1,
+  status: "error", attempt: 1, args: ["same-argument"],
+};
+check(matchRunNode(exact, firstRecord) === sim1,
+  "out-of-order instance 1 record lost exact identity");
+applyRunRecord(exact, firstRecord);
+check(exact.outcomes.get(sim1) === "error" && exact.outcomes.get(sim2) === "ok",
+  "out-of-order records crossed occurrence outcomes");
+check(matchRunNode(exact, { ...secondRecord, attempt: 2 }) === sim2,
+  "duplicate same-path same-argument record changed occurrence");
 """,
         encoding="utf-8",
     )

@@ -3,7 +3,7 @@ id: INFO-040
 type: info
 title: What the browser UI consists of
 summary: Six static files, pure plan and run modules, plan import/export panel, SVG graph, no build step
-date: 2026-11-12
+date: 2026-12-22
 status: current
 ---
 
@@ -11,29 +11,21 @@ status: current
 
 ## Purpose
 
-The reader modifying the front end uses this leaf to see what the browser UI consists of and how it binds to the plan; without it, the static assets and their state model are unclear.
+The reader modifying the front end uses this leaf to see which static assets own plan display and state; without it, the browser's structural and execution views can diverge.
 
 ---
 
 The UI is six static files of vanilla JavaScript and CSS, loaded directly with no build or network step.
 
-- The files are `index.html`, `styles.css`, `app.js`, `plan.js`, `run.js`, and `graph.js`; `app.js` imports the three ES modules, and `styles.css` styles provisional nodes and resolved values.
-- `plan.js` is pure data helpers — `SCHEMA_MARKER`, `nodeKey`, `clonePlan`, `normalizePlan`, `paramDisplay`, `planDocument`, `buildRootPlan`, and `indexResolved` — with no DOM, network, or plan display fields.
-- `run.js` is pure run-state projection — `pathKey`, `buildRunState`, `matchRunNode`, `applyRunRecord`, and `computeRunStates`; `app.js` owns the controller and DOM.
-- Discovery imports the selected module. Selecting a card, including single-flow auto-selection, builds a root draft and automatically calls `/api/evaluate` to compose the root without executing child node bodies. Selection and editing never call `/api/resolve` or `/api/execute`. The plan stays visible with building or synchronizing status.
-- Root edits debounce for 300 ms into one latest-value evaluation while preserving the current graph. Node edits stay current when idle; during planning they advance `planToken` and schedule reconciliation, while during Resolve they invalidate only the outdated completion and mark inspection stale. Monotonic `planToken` blocks stale overwrites; Execute, Export, and Resolve wait for current synchronization.
-- `state.plan` is a pure engine `flow-plan/3` document; `state.inspection` is a separate Map from `result.resolved`; `state.selectedKey` is an identity key or `ROOT_NODE_ID`.
-- The project-root text field and **Open** button call `PUT /api/root`, clear the old selection, and reload the tree.
-- The project files are a nested `role="tree"` list with lazy, cached directory expansion; **Open** also refreshes the root and expanded directories when the path is unchanged and keeps the selected `.py` highlighted.
-- The toolbar has **Import plan**, **Export plan**, and plan status; inputs and policy bind to `state.plan` (What the HTTP API exposes) `INFO-037`. Import checks `schema === "flow-plan/3"`, follows the latest inventory generation, infers the root, applies imported values, and automatically evaluates them. Import before file selection retains one draft through discovery and evaluates after root inference. Single-node auto-selection never replaces an imported draft.
-- `graph.js` renders `buildGraphView(plan, {label, inspection})` and reports non-executing identity selection through `onSelect(key)`; only double-click resolves through `onResolve(key)`. `inspectionStatus` derives provisional resolved, unresolved, resolving, and stale classes and labels solely from the `inspection` Map. `setGraphNodeStates` uses the same node keys.
-- The node editor's **Resolve node** button and graph double-click post `/api/resolve` with the plan and target `{name, path, instance}` for the current selection, update the same plan, preserve active occurrence identity when it still exists, and replace `state.inspection`. Resolution can execute dependencies and write artifacts but writes no run log. Parameter, policy, and `auto_resolve` edits mark the edited occurrence and every transitive downstream inspection entry stale through current plan edges. Unrelated and upstream resolved values stay current; active stale displays are replaced and graph classes rerender immediately.
-- The node editor renders an `auto_resolve` checkbox for the selected occurrence; toggling it edits `state.plan.nodes[].auto_resolve` locally.
-- Plan and resolve warnings appear in a separate left-panel list, not beside the affected value, so a dropped edit is missed until after planning.
-- The graph keeps the last plan render's policy text until re-planning, so an edited policy can disagree with the graph.
-- The verdict banner shows status, result, duration, node, attempt, error, failed nodes, log, and run id; values over 600 characters are abbreviated to 597 plus an ellipsis, with the full value in the tooltip.
-- Parameters use type-driven widgets — checkbox, number, text, JSON textarea; `paramDisplay` derives editability and notes from `read_only`/`reason`, and read-only fields are disabled with that reason. A node list selects the root; the plan never stores it.
-- Per-node policy fields come from the published `flow-plan/3` schema served by `/api/schema` and edit `state.plan.nodes[].policy`.
-- An `EventSource` appends `log` records and shows `status` and `done`.
-- Engine text reaches the DOM through `textContent`; the UI uses no `innerHTML` or CDN.
-- `planDocument()` returns a deep copy; the plan carries no GUI annotation keys, so export and execution strip nothing.
+- `index.html` and `styles.css` provide the shell and presentation. `app.js` owns the controller and DOM and imports `plan.js`, `run.js`, and `graph.js`.
+- `plan.js` holds pure helpers for real occurrence identity, parameters, downstream edits, deep-copy export, and display limits. `run.js` projects run state; `matchRunNode` uses only exact record `(node, path, instance)` identity, never argument scores, assignment heuristics, or arrival order.
+- Discovery imports the selected module. Selecting a card uses transient discovery inputs and automatically calls `/api/evaluate`. An `auto_resolve=false` root starts root-only with zero child bodies; enabling it or targeted root Resolve expands exploration. Selection and editing never call `/api/resolve` or `/api/execute`.
+- Root-input edits update `parameters`; non-root parameter, policy, and `auto_resolve` edits upsert exact-identity `overrides` entries and update cached display values only. Partial policies and dormant overrides survive. Status distinguishes `saved exploration · unvalidated`, `edited · unvalidated`, and synchronized results from the additive result flag. Monotonic `planToken` blocks stale overwrites.
+- `state.plan` holds authoritative root inputs, explicit overrides, exploration, and cached view data. Cached `read_only`, `reason`, and effective values never decide execution authority. `state.rootInputs` exists only before the first valid plan. `state.planSynchronized` records saved versus synchronized display status. `state.inspection` is a separate root-inclusive Map, and `state.selectedKey` is full occurrence identity, including root id `0`.
+- The toolbar imports and exports plans. V4 import selects `document.root.name` and evaluates preserved values after discovery; older versions are rejected as unsupported without changing active state. Export deep-copies the active structure without provisional values.
+- `graph.js` renders real occurrences, argument edges, and returned relationships. Selection changes only active identity; double-click or **Resolve node** resolves that identity. Resolve updates the same enlarged plan and inspection overlay. Edits mark the edited occurrence and transitive downstream inspection entries stale while preserving unrelated and upstream values.
+- Execute completion applies post-execution `result.plan`, reveals actual recomposed children, preserves surviving selection and overrides, marks prior inspection stale, and replays records by exact identity. Failed completion prefers exception-carried partial structure and actual failure states over stale input. Completion status follows `plan_synchronized`: false before current-code synchronization stays saved or edited/unvalidated, while an actual Run remains synchronized. History replay does not replace the active plan.
+- In structural form, every `$flow`-tagged value except `path` is read-only. Float tags display exact strings, including finite `1.0`, `-0.0`, `nan`, and infinities; unsafe integers retain exact decimal text. A path edit changes only the string inside its existing tag. Untagged primitives remain editable. Unsafe discovery defaults also stay exact read-only decimal strings until fresh construction decodes them.
+- Engine `read_only` and `reason` metadata disables code-bound inputs with its reason. Policy fields come from the published v4 schema; root edits use `state.plan.root.policy`, and other occurrences use `plan.nodes[].policy`.
+- The verdict banner shows run status, result, identity, timing, error, failures, and log. Values over 600 characters are abbreviated with the full value in the tooltip.
+- Engine text reaches the DOM through `textContent`, never `innerHTML`; no CDN or project-file write path exists.

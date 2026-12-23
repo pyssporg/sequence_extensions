@@ -2,8 +2,8 @@
 id: CP-031
 type: capability
 title: See a flow before it runs
-summary: The complete pre-run shape — steps, run order, copies, dependencies, and policy — as one plan that exports as stable text; nothing executed and no run record written
-date: 2026-11-13
+summary: Saved root inputs, explicit overrides, and exploration display deterministically; operational views synchronize from current code before fresh work
+date: 2026-12-22
 status: current
 ---
 
@@ -11,24 +11,24 @@ status: current
 
 ## Purpose
 
-A non-programmer handed a predefined campaign uses this capability to see the run's full shape before it starts; without it, the only way to learn what will run is to start it.
+A non-programmer handed a predefined campaign uses this capability to inspect saved intent and exploration before execution; without it, cached display data could be mistaken for what current code will do.
 
 ---
 
-A non-programmer handed a predefined campaign asks what the run will do before it starts: which steps, in what order, how many copies of each, what each waits on, and what policy applies. The answer is one plan describing the whole shape; it is a description, not a run: producing it executes no step, touches no run data, and writes no run record.
+A non-programmer asks what a saved plan intends and which composite work was explored. The answer is a deterministic override-and-exploration document. Root inputs and explicit overrides are authoritative; explored returned relationships record prior inspection. Cached occurrences, edges, effective values, and editability are display data only.
 
-**The request** is "show me the whole shape of this run before it starts, and let me compare it with another plan."
+**The request** is "show me the saved inputs, overrides, and exploration, then show me what current code does with them."
 
-**The goal** is a complete picture of the run with no step executed, no run data touched, no record written, and a stable text export for ordinary comparison.
+**The goal** is a clear separation between unvalidated saved display, current-code synchronization, and a fresh executed run.
 
-**The observable outcome** is that one plan lists every step the run would take in run order, with the policy that will apply, what each step waits on, and how many copies of a repeated step will run. The plan exports as stable text in the same published format, so an ordinary diff shows added, removed, or rewired steps and changed values; two identical plans produce no difference, and a change only inside a step's work does not appear.
+**The observable outcome** is that strict display restore reproduces saved intent and exploration without executing a step or writing a run record. The display is explicitly unvalidated. Before Resolve, permitted expansion, or Execute, current code recomposes necessary composition and applies explicit overrides with code-wins. Operational exports are synchronized views, not executable effective state, and contain no outcomes.
 
-1. Every scheduled step appears in run order with its applicable policy, what it waits on, and its copy count.
-2. Two plans built from the same flow and inputs are the same.
-3. The plan exports as stable text in the same published format; an ordinary diff shows added, removed, or rewired steps and changed values, identical plans produce no difference, and a change only inside a step's work does not appear.
-4. Producing the plan runs no step's work, touches no run data, and leaves no run record.
-5. The plan describes one run for the inputs it was given; the product provides plans, not the comparison, and changing inputs can change the shape.
+1. Selected root identity, root inputs, explicit parameter, policy, and automatic-expansion intent, plus explored returned relationships, survive deterministically.
+2. Strict display restore invokes no body and preserves the saved document without trusting cached metadata.
+3. Current code decides composition and code-wins before any operational expansion; stale saved identities fail instead of executing silently.
+4. Manual Resolve executes only required prerequisites without a run record, while Execute recomposes everything fresh with a complete record.
+5. Saved and operational views contain no provisional values or outcomes, and ordinary external diff tools can compare their JSON text.
 
-**Where it fits.** It sits before execution; what can be tuned is (See the settable inputs of a flow before a run) `CP-086`, choosing a value and previewing its effect is (Override an input for one node occurrence) `CP-033`, and the executed truth after a run is (See what a run did) `CP-024`.
+**Where it fits.** What can be tuned is (See the settable inputs of a flow before a run) `CP-086`, choosing a value is (Override an input for one node occurrence) `CP-033`, opening nested work is (Inspect a flow before a run) `CP-045`, and the executed truth is (See what a run did) `CP-024`.
 
-**Where it strains.** The plan is only as complete as the work the inputs determine; a run can reveal work the pre-run plan did not show. The product does not decide what counts as added versus moved, offers no semantic step matching, and leaves formatting noise to the reviewer's diff tool.
+**Where it strains.** Cached display can describe stale or forged code state and never proves current behavior. Current code may reject saved identities or explicit overrides. The product does not infer missing exploration or provide a semantic diff tool.

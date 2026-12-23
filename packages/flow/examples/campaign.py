@@ -96,9 +96,7 @@ def run_campaign(
         for marker in markers.iterdir():
             marker.unlink()
     with FlowExecutor(max_workers=workers, log=out_dir / "runs") as flow:
-        graph = flow.construct(
-            flow.lazy_root(campaign, cases_dir, out_dir, tolerance), expand=True
-        )
+        graph = flow.construct(flow.lazy_root(campaign, cases_dir, out_dir, tolerance))
         run = flow.run(graph)
     summary = RunLog.summarize(run.log)
     retried = RunLog.filter(run.log, record="node", node="simulate", status="error")

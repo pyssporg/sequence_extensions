@@ -1,10 +1,10 @@
 """Nodes driven by ``plan.json`` — the plan-file flow-runner example.
 
-The runner imports this module, discovers the ``@node`` functions, and runs
-the root named by ``--flow`` (``campaign`` here).  The committed ``plan.json``
-is a ``flow-plan/3`` document: it carries the root inputs, every node's
-effective policy, and the edges.  Selection is external, so the same
-plan can run any root the module exposes.
+The runner imports this module, discovers the ``@node`` functions, and restores
+the real root named by the committed ``flow-plan/4`` document (``campaign``).
+The plan carries the known frontier, root inputs, occurrence identities and
+policies, argument and gather edges, and returned relationships. ``--flow`` is
+optional and must match that root when supplied.
 """
 
 from __future__ import annotations

@@ -36,7 +36,7 @@ def shapes_root():
 def gather_shapes(*, workers: int = 1) -> dict:
     """Run one graph that gathers every supported container shape."""
     with FlowExecutor(max_workers=workers, log=None) as flow:
-        run = flow.run(flow.construct(flow.lazy_root(shapes_root), expand=True))
+        run = flow.run(flow.construct(flow.lazy_root(shapes_root)))
     result = run.result
     return {
         "bare": result["bare"],

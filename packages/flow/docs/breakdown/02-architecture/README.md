@@ -1,6 +1,6 @@
 # 02-architecture — flow architecture
 
-The flow engine's design: one node primitive over the futures library, the node-body future contract, the `flow-plan/3` wire contract, and the private subpackages and seams that realize them.
+The flow engine's design: one node primitive over the futures library, the node-body future contract, the `flow-plan/4` wire contract, and the private subpackages and seams that realize them.
 
 ## Ask
 
@@ -15,5 +15,5 @@ The flow engine's design: one node primitive over the futures library, the node-
 
 - Holds architecture only.
 - Per-symbol signatures are the flow reference at `packages/flow/docs/reference.md`.
-- The execution model is Flow engine — graph value, executor service, and the run log `INFO-011`; the node-body contract is Node body and future consumption `INFO-015`; the plan contract is Flow-plan/3 is the wire contract `INFO-049`; the internal decomposition is Engine internal components `INFO-054`; policy and parameters are Flow policy and parameters `INFO-058`; run semantics and the log are Flow run semantics and the run log `INFO-059`.
+- The execution model is Flow engine — graph value, executor service, and the run log `INFO-011`; the node-body contract is Node body and future consumption `INFO-015`; the plan contract is Flow-plan/4 is the only plan wire contract `INFO-049`; the internal decomposition is Engine internal components `INFO-054`; policy and parameters are Flow policy and parameters `INFO-058`; run semantics and the log are Flow run semantics and the run log `INFO-059`.
 - Capabilities are `01-product/`; the package's other layers are `03-implementation/` and `04-verification/`; implementation and verification facts are the package breakdown root.

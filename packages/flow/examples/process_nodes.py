@@ -31,7 +31,7 @@ def process_workers_example(
     out_dir = Path(out_dir)
     sizes = [size] * tasks
     with FlowExecutor(process_workers=workers, log=out_dir / "runs") as flow:
-        run = flow.run(flow.construct(flow.lazy_root(cpu_campaign, sizes), expand=True))
+        run = flow.run(flow.construct(flow.lazy_root(cpu_campaign, sizes)))
     records = RunLog.records(run.log)
     burn_records = RunLog.filter(records, record="node", node="burn")
     return {
